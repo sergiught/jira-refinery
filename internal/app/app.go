@@ -37,10 +37,13 @@ type Service struct {
 
 	mu sync.Mutex
 	c  cache
+
+	pushMu   sync.Mutex
+	inFlight map[string]bool
 }
 
 func New(j JiraAPI, s *store.Store, h *events.Hub, folder string) *Service {
-	return &Service{jira: j, store: s, hub: h, folder: folder,
+	return &Service{jira: j, store: s, hub: h, folder: folder, inFlight: map[string]bool{},
 		c: cache{children: map[string][]jira.Issue{}, tickets: map[string]ticketEntry{}}}
 }
 

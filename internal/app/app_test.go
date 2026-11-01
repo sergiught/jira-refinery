@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -305,9 +306,124 @@ func TestNoJiraWritesOutsidePush(t *testing.T) {
 	if err := e.svc.DiscardEdit("PAY-12"); err != nil {
 		t.Fatal(err)
 	}
+	if len(e.fake.Requests()) == 0 {
+		t.Fatal("no requests recorded; test is vacuous")
+	}
 	for _, r := range e.fake.Requests() {
 		if (r.Method == http.MethodPost || r.Method == http.MethodPut) && strings.HasPrefix(r.Path, "/rest/api/3/issue") {
 			t.Fatalf("write: %s %s", r.Method, r.Path)
 		}
+	}
+}
+
+func TestPushDraftConcurrentGuard(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	id, err := e.svc.CreateDraft(store.Draft{EpicKey: "PAY-3", Summary: "Once"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate := make(chan struct{})
+	e.fake.Mutate(func() { e.fake.CreateGate = gate })
+	e.fake.ResetRequests()
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	run := func(i int) {
+		defer wg.Done()
+		_, errs[i] = e.svc.PushDraft(context.Background(), id)
+	}
+	wg.Add(1)
+	go run(0)
+	deadline := time.Now().Add(2 * time.Second)
+	for len(e.fake.Requests()) == 0 || !hasPost(e.fake) {
+		if time.Now().After(deadline) {
+			t.Fatal("first create never reached JIRA")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if _, err := e.svc.PushDraft(context.Background(), id); !errors.Is(err, ErrPushInProgress) {
+		t.Fatalf("second push err = %v", err)
+	}
+	close(gate)
+	wg.Wait()
+	if errs[0] != nil {
+		t.Fatal(errs[0])
+	}
+	posts := 0
+	for _, r := range e.fake.Requests() {
+		if r.Method == http.MethodPost && r.Path == "/rest/api/3/issue" {
+			posts++
+		}
+	}
+	if posts != 1 {
+		t.Fatalf("posts = %d", posts)
+	}
+}
+
+func hasPost(f *jiratest.Fake) bool {
+	for _, r := range f.Requests() {
+		if r.Method == http.MethodPost && r.Path == "/rest/api/3/issue" {
+			return true
+		}
+	}
+	return false
+}
+
+// closingAPI closes the store right after a successful JIRA write.
+type closingAPI struct {
+	JiraAPI
+	st *store.Store
+}
+
+func (c closingAPI) CreateIssue(ctx context.Context, f jira.IssueFields) (string, error) {
+	k, err := c.JiraAPI.CreateIssue(ctx, f)
+	c.st.Close()
+	return k, err
+}
+
+func (c closingAPI) UpdateIssue(ctx context.Context, k string, f jira.IssueFields) error {
+	err := c.JiraAPI.UpdateIssue(ctx, k, f)
+	c.st.Close()
+	return err
+}
+
+func TestPushDraftDeleteFailureStillCompletes(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	id, _ := e.svc.CreateDraft(store.Draft{EpicKey: "PAY-3", Summary: "Made"})
+	e.svc.jira = closingAPI{e.svc.jira, e.st}
+	ch, cancel := e.hub.Subscribe()
+	defer cancel()
+	key, err := e.svc.PushDraft(context.Background(), id)
+	if key == "" || err == nil {
+		t.Fatalf("key=%q err=%v", key, err)
+	}
+	waitEvent(t, ch, "draft.pushed")
+	rows := e.svc.c.children["PAY-3"]
+	found := false
+	for _, r := range rows {
+		found = found || r.Key == key
+	}
+	if !found {
+		t.Fatal("children not refreshed")
+	}
+}
+
+func TestPushEditDeleteFailureStillCompletes(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	ctx := context.Background()
+	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{Summary: str("Gone")}); err != nil {
+		t.Fatal(err)
+	}
+	e.svc.jira = closingAPI{e.svc.jira, e.st}
+	ch, cancel := e.hub.Subscribe()
+	defer cancel()
+	if err := e.svc.PushEdit(ctx, "PAY-12", PushOpts{}); err == nil {
+		t.Fatal("want delete error")
+	}
+	waitEvent(t, ch, "edit.pushed")
+	if is, _ := e.svc.CachedIssue("PAY-12"); is.Summary != "Gone" {
+		t.Fatalf("cache = %q", is.Summary)
 	}
 }

@@ -12,10 +12,11 @@ import (
 )
 
 var (
-	ErrValidation    = errors.New("validation failed")
-	ErrOrphanedDraft = errors.New("orphaned draft")
-	ErrStale         = errors.New("ticket changed in JIRA since edit was proposed")
-	ErrLossyPush     = errors.New("push would drop unsupported content")
+	ErrValidation     = errors.New("validation failed")
+	ErrOrphanedDraft  = errors.New("orphaned draft")
+	ErrStale          = errors.New("ticket changed in JIRA since edit was proposed")
+	ErrPushInProgress = errors.New("push already in progress")
+	ErrLossyPush      = errors.New("push would drop unsupported content")
 )
 
 func validateChoice(what, v string, allowed []string) error {

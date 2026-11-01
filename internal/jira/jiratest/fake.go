@@ -84,7 +84,9 @@ type Fake struct {
 	Sizes         []string
 	Priorities    []string
 	IssueTypes    []FakeIssueType
-	MetaPageSize  int // page size for createmeta endpoints (default 2)
+	// CreateGate, when non-nil, blocks POST /rest/api/3/issue until it is closed or receives.
+	CreateGate   chan struct{}
+	MetaPageSize int // page size for createmeta endpoints (default 2)
 
 	requests   []RecordedRequest
 	failAll    int
@@ -633,6 +635,12 @@ func (f *Fake) applyFields(i *FakeIssue, fields map[string]json.RawMessage) {
 }
 
 func (f *Fake) handleCreate(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	gate := f.CreateGate
+	f.mu.Unlock()
+	if gate != nil {
+		<-gate
+	}
 	var b writeBody
 	if err := json.NewDecoder(r.Body).Decode(&b); err != nil || b.Fields == nil {
 		writeJSON(w, 400, map[string]any{"errorMessages": []string{"bad body"}})

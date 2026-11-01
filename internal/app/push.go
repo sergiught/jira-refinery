@@ -20,7 +20,29 @@ func nonEmpty(v string) *string {
 	return &v
 }
 
+// acquire marks id in flight; the returned release must be deferred.
+func (s *Service) acquire(id string) (func(), error) {
+	s.pushMu.Lock()
+	defer s.pushMu.Unlock()
+	if s.inFlight[id] {
+		return nil, ErrPushInProgress
+	}
+	s.inFlight[id] = true
+	return func() {
+		s.pushMu.Lock()
+		delete(s.inFlight, id)
+		s.pushMu.Unlock()
+	}, nil
+}
+
+// PushDraft creates the draft in JIRA. A non-empty key means the issue was
+// created in JIRA even if err is non-nil (e.g. the local draft delete failed).
 func (s *Service) PushDraft(ctx context.Context, id int64) (string, error) {
+	release, err := s.acquire(fmt.Sprintf("draft:%d", id))
+	if err != nil {
+		return "", err
+	}
+	defer release()
 	d, err := s.store.Draft(id)
 	if err != nil {
 		return "", err
@@ -47,8 +69,9 @@ func (s *Service) PushDraft(ctx context.Context, id int64) (string, error) {
 	if err != nil {
 		return "", s.wrap(err)
 	}
-	if err := s.store.DeleteDraft(id); err != nil {
-		return key, err
+	delErr := s.store.DeleteDraft(id)
+	if delErr != nil {
+		delErr = fmt.Errorf("issue %s created but draft %d not deleted: %w", key, id, delErr)
 	}
 	kids, refreshErr := s.jira.Children(ctx, []string{epic.Key})
 	if refreshErr == nil {
@@ -60,10 +83,18 @@ func (s *Service) PushDraft(ctx context.Context, id int64) (string, error) {
 		s.mu.Unlock()
 	}
 	s.publish("draft.pushed", map[string]any{"id": id, "key": key})
+	if delErr != nil {
+		return key, delErr
+	}
 	return key, s.wrap(refreshErr)
 }
 
 func (s *Service) PushEdit(ctx context.Context, key string, opts PushOpts) error {
+	release, err := s.acquire("edit:" + key)
+	if err != nil {
+		return err
+	}
+	defer release()
 	e, err := s.store.Edit(key)
 	if err != nil {
 		return err
@@ -95,9 +126,7 @@ func (s *Service) PushEdit(ctx context.Context, key string, opts PushOpts) error
 	if err := s.jira.UpdateIssue(ctx, key, f); err != nil {
 		return s.wrap(err)
 	}
-	if err := s.store.DeleteEdit(key); err != nil {
-		return err
-	}
+	delErr := s.store.DeleteEdit(key)
 	// Refresh the ticket cache entry and the cached issue.
 	if d, err := s.fetchIssue(ctx, key); err == nil {
 		s.mu.Lock()
@@ -109,5 +138,8 @@ func (s *Service) PushEdit(ctx context.Context, key string, opts PushOpts) error
 		s.mu.Unlock()
 	}
 	s.publish("edit.pushed", map[string]any{"key": key})
+	if delErr != nil {
+		return fmt.Errorf("issue %s updated but edit not deleted: %w", key, delErr)
+	}
 	return nil
 }
