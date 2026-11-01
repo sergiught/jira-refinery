@@ -4,7 +4,7 @@
 // ordinary lines go to stdout, {"sleep":N} sleeps N seconds and
 // {"mcp_call":{"tool":T,"args":{...}}} performs a real MCP tool call using
 // the --mcp-config found in argv. It exits with FAKECLAUDE_EXIT (default 0)
-// and appends {argv,cwd} to FAKECLAUDE_ARGV when that is set.
+// and appends {argv,cwd,stdin,env} to FAKECLAUDE_ARGV when that is set.
 package main
 
 import (
@@ -33,7 +33,7 @@ func run() int {
 	if p := os.Getenv("FAKECLAUDE_ARGV"); p != "" {
 		cwd, _ := os.Getwd()
 		stdin, _ := io.ReadAll(os.Stdin)
-		b, _ := json.Marshal(map[string]any{"argv": argv, "cwd": cwd, "stdin": string(stdin)})
+		b, _ := json.Marshal(map[string]any{"argv": argv, "cwd": cwd, "stdin": string(stdin), "env": os.Environ()})
 		if f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
 			f.Write(append(b, '\n'))
 			f.Close()

@@ -124,6 +124,7 @@ func run() int {
 		MCPURL:        fmt.Sprintf("http://127.0.0.1:%d/mcp", actualPort),
 		MCPToken:      mcpToken,
 		DenyReadPaths: denyReadPaths(cfgPath, storePath, home),
+		Env:           childEnv(os.Environ(), cfg.JiraToken),
 	})
 
 	baseCtx, cancelBase := context.WithCancel(context.Background())
@@ -237,6 +238,22 @@ func denyReadPaths(configPath, storePath, home string) []string {
 				}
 			}
 		}
+	}
+	// The parent's /proc/<pid>/environ still holds the JIRA token.
+	add("//proc/**")
+	return out
+}
+
+// childEnv returns environ without the JIRA token variables and without any
+// entry whose value equals the resolved token, so the claude child never sees it.
+func childEnv(environ []string, token string) []string {
+	out := make([]string, 0, len(environ))
+	for _, e := range environ {
+		name, val, _ := strings.Cut(e, "=")
+		if name == "JIRA_API_TOKEN" || name == "JIRA_TOKEN" || (token != "" && val == token) {
+			continue
+		}
+		out = append(out, e)
 	}
 	return out
 }

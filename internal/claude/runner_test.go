@@ -393,3 +393,28 @@ func TestRunMCPCall(t *testing.T) {
 		t.Errorf("events = %+v", evs)
 	}
 }
+
+func TestRunEnvOverride(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "argv.jsonl")
+	t.Setenv("FAKECLAUDE_ARGV", log)
+	t.Setenv("TLJV_TEST_CANARY", "s3cret-canary")
+	script(t, lineResult)
+	r := fakeRunner(t)
+	r.Env = slices.DeleteFunc(os.Environ(), func(e string) bool { return strings.HasPrefix(e, "TLJV_TEST_CANARY=") })
+	if _, err := r.Run(context.Background(), Request{Mode: ModeChat, Prompt: "x"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(log)
+	var rec struct{ Env []string }
+	if err := json.Unmarshal(b, &rec); err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.Env) == 0 {
+		t.Fatal("child env not recorded")
+	}
+	for _, e := range rec.Env {
+		if strings.Contains(e, "s3cret-canary") {
+			t.Errorf("child saw canary: %q", e)
+		}
+	}
+}

@@ -14,11 +14,11 @@ func TestDenyReadPaths(t *testing.T) {
 		want             []string
 	}{
 		{"xdg under home", "/home/u/.config/tl-jira-view/config.yaml", "/home/u/.local/share/tl-jira-view/state.db", "/home/u",
-			[]string{"//home/u/.config/tl-jira-view/**", "~/.config/tl-jira-view/**", "//home/u/.local/share/tl-jira-view/**", "~/.local/share/tl-jira-view/**"}},
+			[]string{"//home/u/.config/tl-jira-view/**", "~/.config/tl-jira-view/**", "//home/u/.local/share/tl-jira-view/**", "~/.local/share/tl-jira-view/**", "//proc/**"}},
 		{"outside home", "/etc/tljv/config.yaml", "/var/lib/tljv/state.db", "/home/u",
-			[]string{"//etc/tljv/**", "//var/lib/tljv/**"}},
+			[]string{"//etc/tljv/**", "//var/lib/tljv/**", "//proc/**"}},
 		{"same dir", "/home/u/x/config.yaml", "/home/u/x/state.db", "/home/u",
-			[]string{"//home/u/x/**", "~/x/**"}},
+			[]string{"//home/u/x/**", "~/x/**", "//proc/**"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -44,8 +44,23 @@ func TestDenyReadPathsSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := denyReadPaths(filepath.Join(link, "config.yaml"), filepath.Join(link, "state.db"), tmp)
-	want := []string{"/" + link + "/**", "~/link/**", "/" + real + "/**", "~/real/**"}
+	want := []string{"/" + link + "/**", "~/link/**", "/" + real + "/**", "~/real/**", "//proc/**"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v want %v", got, want)
+	}
+}
+
+func TestChildEnv(t *testing.T) {
+	const tok = "s3cret-canary"
+	environ := []string{"PATH=/bin", "JIRA_API_TOKEN=" + tok, "JIRA_TOKEN=other", "FOO=" + tok, "HOME=/h", "EMPTY="}
+	got := childEnv(environ, tok)
+	want := []string{"PATH=/bin", "HOME=/h", "EMPTY="}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v want %v", got, want)
+	}
+	got = childEnv(environ, "")
+	want = []string{"PATH=/bin", "FOO=" + tok, "HOME=/h", "EMPTY="}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("empty token: got %v want %v", got, want)
 	}
 }

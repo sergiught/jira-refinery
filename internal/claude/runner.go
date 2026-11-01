@@ -22,6 +22,7 @@ type Runner struct {
 	Bin, Dir, Model  string
 	MCPURL, MCPToken string
 	DenyReadPaths    []string // e.g. ~/.config/tl-jira-view/**, ~/.local/share/tl-jira-view/**
+	Env              []string // child environment; nil inherits ours
 }
 
 type Mode int
@@ -130,7 +131,10 @@ func (r *Runner) Run(ctx context.Context, req Request, onEvent func(Event)) (Res
 	// stdin would make the CLI wait 3s, and a prompt in argv could be parsed
 	// as a flag.
 	cmd.Stdin = strings.NewReader(req.Prompt)
-	// cmd.Env is deliberately nil: the child inherits our environment.
+	// A nil Env means the child inherits our environment.
+	if r.Env != nil {
+		cmd.Env = r.Env
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 2 * time.Second
