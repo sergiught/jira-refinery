@@ -224,10 +224,17 @@ func denyReadPaths(configPath, storePath, home string) []string {
 		if abs, err := filepath.Abs(dir); err == nil {
 			dir = abs
 		}
-		add("/" + dir + "/**")
-		if home != "" {
-			if rel, err := filepath.Rel(home, dir); err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, "../") {
-				add("~/" + filepath.ToSlash(rel) + "/**")
+		dirs := []string{dir}
+		// Also deny the symlink-resolved path; skip silently if it can't be resolved.
+		if res, err := filepath.EvalSymlinks(dir); err == nil && res != dir {
+			dirs = append(dirs, res)
+		}
+		for _, d := range dirs {
+			add("/" + d + "/**")
+			if home != "" {
+				if rel, err := filepath.Rel(home, d); err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, "../") {
+					add("~/" + filepath.ToSlash(rel) + "/**")
+				}
 			}
 		}
 	}
