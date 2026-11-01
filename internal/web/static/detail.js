@@ -41,6 +41,12 @@ function renderOverview() {
     const b = el("button", { text: "Assess epic", attrs: { type: "button", id: "assess-epic" } });
     b.addEventListener("click", () => hooks.assessEpic && hooks.assessEpic(ev.Epic.Key));
     box.append(b);
+    const h2 = ev.Health || {};
+    if (h2.Assessed > 0 && (h2.Assessed < h2.Total || h2.Stale)) {
+      const r = el("button", { text: "Resume (only missing/changed)", attrs: { type: "button", id: "assess-resume" } });
+      r.addEventListener("click", () => hooks.assessEpic && hooks.assessEpic(ev.Epic.Key, true));
+      box.append(document.createTextNode(" "), r);
+    }
   }
   p.append(box);
 }

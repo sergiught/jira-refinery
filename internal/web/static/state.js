@@ -24,6 +24,7 @@ export const state = {
   dividerRatio: ratio > 0.1 && ratio < 0.9 ? ratio : 0.6,
   epics: [],
   groups: [],
+  assess: { running: false, epics: {} }, // from /api/assess/status and assess.progress
 };
 
 const subs = new Set();
@@ -48,5 +49,5 @@ export const hooks = {
   assessEpic: null, // (epicKey) => void
   assessAll: null, // () => void
   onSelection: null, // ({epicKey, ticketKey}) => void
-  onEvent: () => {}, // (type) => void, called for every SSE event
+  onEvent: () => {}, // (type, data) => void, called for every SSE event
 };

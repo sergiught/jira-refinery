@@ -55,3 +55,23 @@ main { flex: 1; min-height: 0; display: grid; grid-template-columns: 18fr 34fr 4
 .html img { max-width: 100%; }
 .html pre { overflow: auto; background: var(--bg2); padding: 6px; }
 a { color: var(--accent); }
+
+/* assessments */
+.progress { font-size: 12px; margin-top: 2px; }
+.progress.running, .progress.queued { color: var(--accent); }
+.progress.failed { color: var(--warn); }
+.progress.done { color: var(--ok); }
+.progress.cancelled { color: var(--muted); }
+.pane-head button + button { margin-left: 0; }
+
+/* chat */
+#claude-pane { display: flex; flex-direction: column; overflow: hidden; }
+#claude-pane .pane-head { flex: none; }
+.link { border: 0; background: none; color: var(--accent); text-decoration: underline; padding: 0; }
+.chat-log { flex: 1; min-height: 0; overflow: auto; padding: 6px 12px; }
+.chat-item { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0; }
+.chat-user { background: var(--sel); padding: 4px 8px; border-radius: 6px; }
+.chat-tool { color: var(--muted); font-size: 12px; }
+.chat-error { color: #c9372c; font-weight: 600; }
+.chat-input { flex: none; padding: 6px 12px; border-top: 1px solid var(--border); }
+.chat-input textarea { width: 100%; resize: none; background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 3px; font: inherit; padding: 4px 6px; }

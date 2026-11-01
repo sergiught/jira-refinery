@@ -28,6 +28,11 @@ export function renderEpics() {
   const all = el("button", { text: "Assess all", attrs: { type: "button", id: "assess-all" } });
   all.addEventListener("click", () => hooks.assessAll && hooks.assessAll());
   head.append(all);
+  if (state.assess.running) {
+    const c = el("button", { text: "Cancel", attrs: { type: "button", id: "assess-cancel" } });
+    c.addEventListener("click", () => hooks.cancelAssess && hooks.cancelAssess());
+    head.append(c);
+  }
   p.append(head);
   const list = el("ul", { class: "list" });
   for (const ev of state.epics) {
@@ -37,6 +42,11 @@ export function renderEpics() {
       el("div", {}, [el("span", { class: "key", text: key === "_orphans" ? "" : key }), el("span", { text: key === "_orphans" ? "Orphaned drafts" : " " + ev.Epic.Summary })]),
     );
     const t = healthText(ev.Health);
+    const pr = state.assess.epics[key];
+    if (pr) {
+      const counts = pr.total ? " · " + pr.done + "/" + pr.total : "";
+      li.append(el("div", { class: "progress " + pr.state, text: key + counts + " · " + pr.state }));
+    }
     li.append(el("div", { class: "health " + (t === "good" ? "good" : t.includes("weak") ? "weak" : "muted"), text: t }));
     li.addEventListener("click", () => set({ epicKey: key, ticketKey: null }));
     list.append(li);

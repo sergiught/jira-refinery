@@ -7,9 +7,14 @@ export class ApiError extends Error {
   }
 }
 
-const authListeners = [];
-export function onAuthError(fn) {
-  authListeners.push(fn);
+const AUTH_MSG = "JIRA rejected the token — check ~/.config/tl-jira-view/config.yaml";
+
+// showAuthBanner reveals the persistent auth banner. Called for jira_auth API errors and jira.auth_error events.
+export function showAuthBanner() {
+  const b = document.getElementById("auth-banner");
+  if (!b) return;
+  b.textContent = AUTH_MSG;
+  b.hidden = false;
 }
 
 async function request(method, path, body) {
@@ -27,7 +32,7 @@ async function request(method, path, body) {
   }
   if (!resp.ok) {
     const err = new ApiError((data && data.error) || resp.statusText, data && data.code, resp.status);
-    if (err.code === "jira_auth") authListeners.forEach((f) => f(err));
+    if (err.code === "jira_auth") showAuthBanner();
     throw err;
   }
   return data;
@@ -41,8 +46,11 @@ export const api = {
 };
 
 // events opens the SSE stream and calls onEvent(type, data) for every named event.
-export function events(onEvent, types = defaultTypes) {
+// onOpen fires on every (re)connect, since the hub can drop events while disconnected.
+export function events(onEvent, onOpen) {
+  const types = defaultTypes;
   const es = new EventSource("/api/events");
+  if (onOpen) es.addEventListener("open", () => onOpen());
   for (const t of types) {
     es.addEventListener(t, (e) => {
       let d = null;
@@ -51,6 +59,7 @@ export function events(onEvent, types = defaultTypes) {
       } catch (_) {
         /* ignore */
       }
+      if (t === "jira.auth_error") showAuthBanner();
       onEvent(t, d);
     });
   }

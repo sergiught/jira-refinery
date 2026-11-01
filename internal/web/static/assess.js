@@ -1,0 +1,75 @@
+import { api } from "./api.js";
+import { state, hooks } from "./state.js";
+import { loadEpics, renderEpics } from "./epics.js";
+import { loadTickets } from "./tickets.js";
+import { renderDetail } from "./detail.js";
+
+const ACTIVE = new Set(["queued", "running"]);
+
+function toast(msg) {
+  const b = document.getElementById("error-banner");
+  b.textContent = msg;
+  b.hidden = !msg;
+}
+
+function setAssess(running, epics) {
+  state.assess = { running, epics };
+  renderEpics();
+}
+
+// loadAssessStatus syncs progress from the server; used on load and on every SSE (re)open.
+export async function loadAssessStatus() {
+  const st = (await api.get("/api/assess/status")) || {};
+  const epics = {};
+  for (const [k, p] of Object.entries(st.Epics || {})) epics[k] = { done: p.Done, total: p.Total, state: p.State };
+  setAssess(!!st.Running, epics);
+}
+
+let timer = null;
+function refreshSoon() {
+  clearTimeout(timer);
+  timer = setTimeout(async () => {
+    try {
+      await loadEpics();
+      await loadTickets();
+      if (!state.ticketKey) await renderDetail(); // epic overview visible
+    } catch (_) {
+      /* surfaced by next user action */
+    }
+  }, 300);
+}
+
+export function onAssessEvent(type, d) {
+  if (type === "assess.progress" && d) {
+    const epics = { ...state.assess.epics, [d.epic]: { done: d.done, total: d.total, state: d.state } };
+    setAssess(Object.values(epics).some((p) => ACTIVE.has(p.state)), epics);
+  } else if (type === "assessment.saved" || type === "epic.summary") {
+    refreshSoon();
+  }
+}
+
+async function post(body) {
+  try {
+    toast("");
+    await api.post("/api/assess", body);
+  } catch (e) {
+    if (e.code !== "jira_auth") toast(e.message);
+  }
+}
+
+export function initAssess() {
+  hooks.assessEpic = (epic, onlyMissingOrStale) =>
+    post(onlyMissingOrStale ? { epic, only_missing_or_stale: true } : { epic });
+  hooks.assessAll = () => {
+    const n = state.epics.filter((e) => e.Epic.Key !== "_orphans").length;
+    if (!n) return;
+    if (window.confirm("Assess " + n + " epics? This runs Claude over every ticket in each epic and may take a while.")) post({});
+  };
+  hooks.cancelAssess = async () => {
+    try {
+      await api.post("/api/assess/cancel");
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+}

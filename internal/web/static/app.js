@@ -1,8 +1,10 @@
-import { api, events, onAuthError } from "./api.js";
+import { api, events } from "./api.js";
 import { state, set, subscribe, hooks } from "./state.js";
 import { loadEpics, renderEpics } from "./epics.js";
 import { loadTickets, renderTickets, moveSelection } from "./tickets.js";
 import { renderDetail } from "./detail.js";
+import { initAssess, onAssessEvent, loadAssessStatus } from "./assess.js";
+import { initChat, onChatEvent } from "./chat.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -107,18 +109,24 @@ async function reload() {
 }
 
 async function main() {
-  onAuthError(() => ($("auth-banner").hidden = false));
   $("board-picker").addEventListener("change", (e) => guarded(() => api.post("/api/board", { id: Number(e.target.value) })));
   $("refresh").addEventListener("click", () => guarded(() => api.post("/api/refresh")));
   setupDivider();
   setupKeys();
   renderEpics();
   renderTickets();
-  events((type) => {
-    if (type === "board.loaded") guarded(reload);
-    if (type === "jira.auth_error") $("auth-banner").hidden = false;
-    hooks.onEvent(type);
-  });
+  initAssess();
+  initChat();
+  events(
+    (type, data) => {
+      if (type === "board.loaded") guarded(reload);
+      if (type.startsWith("draft.")) guarded(loadTickets);
+      onAssessEvent(type, data);
+      onChatEvent(type, data);
+      hooks.onEvent(type, data);
+    },
+    () => loadAssessStatus().catch(() => {}),
+  );
   await guarded(reload);
 }
 

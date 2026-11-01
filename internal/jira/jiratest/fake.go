@@ -189,9 +189,11 @@ func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, status, map[string]any{"errorMessages": []string{"injected failure"}})
 		return
 	}
-	if _, _, ok := r.BasicAuth(); !ok {
-		writeJSON(w, http.StatusUnauthorized, map[string]any{"errorMessages": []string{"basic auth required"}})
-		return
+	if !strings.HasPrefix(r.URL.Path, "/_dev/") {
+		if _, _, ok := r.BasicAuth(); !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"errorMessages": []string{"basic auth required"}})
+			return
+		}
 	}
 	f.mux.ServeHTTP(w, r)
 }
@@ -210,6 +212,7 @@ func (f *Fake) routes() {
 	f.mux.HandleFunc("POST /rest/api/3/search/jql", f.handleSearch)
 	f.mux.HandleFunc("GET /rest/api/3/issue/createmeta/{project}/issuetypes", f.handleIssueTypes)
 	f.mux.HandleFunc("GET /rest/api/3/issue/createmeta/{project}/issuetypes/{id}", f.handleIssueTypeFields)
+	f.mux.HandleFunc("POST /_dev/touch/{key}", f.handleTouch)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -683,5 +686,18 @@ func (f *Fake) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f.applyFields(i, b.Fields)
+	w.WriteHeader(204)
+}
+
+// handleTouch is a dev-only endpoint (no auth) that bumps an issue's updated time to now.
+func (f *Fake) handleTouch(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	i, ok := f.Issues[r.PathValue("key")]
+	if !ok {
+		notFound(w)
+		return
+	}
+	i.Updated = time.Now().UTC().Truncate(time.Millisecond)
 	w.WriteHeader(204)
 }
