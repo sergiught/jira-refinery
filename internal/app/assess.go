@@ -27,6 +27,7 @@ const (
 type EpicProgress struct {
 	Done, Total int
 	State       string // "queued"|"running"|"done"|"failed"|"cancelled"
+	Message     string // set on failed
 }
 
 type AssessStatus struct {
@@ -50,7 +51,11 @@ func (s *Service) setProgress(epic string, p EpicProgress) {
 	s.asyncMu.Lock()
 	s.progress[epic] = p
 	s.asyncMu.Unlock()
-	s.publish("assess.progress", map[string]any{"epic": epic, "done": p.Done, "total": p.Total, "state": p.State})
+	ev := map[string]any{"epic": epic, "done": p.Done, "total": p.Total, "state": p.State}
+	if p.Message != "" {
+		ev["message"] = p.Message
+	}
+	s.publish("assess.progress", ev)
 }
 
 // claimEpic marks an epic busy. Caller must hold asyncMu.
@@ -235,7 +240,7 @@ func (s *Service) runEpic(ctx context.Context, r ClaudeRunner, epic string, only
 			return
 		}
 		log.Printf("assess %s: %v", epic, err)
-		s.setProgress(epic, EpicProgress{Done: p.Done, Total: p.Total, State: stateFailed})
+		s.setProgress(epic, EpicProgress{Done: p.Done, Total: p.Total, State: stateFailed, Message: s.chatErrMessage(err)})
 	}
 
 	for start := 0; start < len(todo); start += assessBatchSize {

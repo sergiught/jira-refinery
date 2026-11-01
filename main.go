@@ -35,6 +35,57 @@ func main() {
 	os.Exit(run())
 }
 
+// unsafeWorkdir reports whether wd is a folder Claude must not be given: the
+// filesystem root, the home directory, or an ancestor of (or equal to) a
+// protected directory such as the config or data dir.
+func unsafeWorkdir(wd, home string, protected []string) bool {
+	wd = filepath.Clean(wd)
+	if wd == string(filepath.Separator) || (home != "" && wd == filepath.Clean(home)) {
+		return true
+	}
+	for _, p := range protected {
+		rel, err := filepath.Rel(wd, filepath.Clean(p))
+		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
+}
+
+// checkWorkdir refuses to run from a dangerous working directory.
+func checkWorkdir(cfgPath string) error {
+	wd, err := os.Getwd()
+	if err != nil {
+		return fmt.Errorf("cannot determine working directory: %v", err)
+	}
+	if r, err := filepath.EvalSymlinks(wd); err == nil {
+		wd = r
+	}
+	home, _ := os.UserHomeDir()
+	if r, err := filepath.EvalSymlinks(home); err == nil {
+		home = r
+	}
+	var protected []string
+	storePath, _ := store.DefaultPath()
+	for _, p := range []string{cfgPath, storePath} {
+		if p == "" {
+			continue
+		}
+		dir := filepath.Dir(p)
+		if abs, err := filepath.Abs(dir); err == nil {
+			dir = abs
+		}
+		protected = append(protected, dir)
+		if r, err := filepath.EvalSymlinks(dir); err == nil {
+			protected = append(protected, r)
+		}
+	}
+	if unsafeWorkdir(wd, home, protected) {
+		return fmt.Errorf("refusing to run from %s: start it from a project folder (Claude can read everything under the working directory).", wd)
+	}
+	return nil
+}
+
 func fail(format string, a ...any) int {
 	fmt.Fprintf(os.Stderr, "tl-jira-view: "+format+"\n", a...)
 	return 1
@@ -53,6 +104,9 @@ func run() int {
 			return fail("%v", err)
 		}
 		cfgPath = p
+	}
+	if err := checkWorkdir(cfgPath); err != nil {
+		return fail("%v", err)
 	}
 	cfg, err := config.Load(cfgPath)
 	if errors.Is(err, config.ErrNotFound) {

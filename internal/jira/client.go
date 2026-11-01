@@ -82,7 +82,7 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 			return json.Unmarshal(data, out)
 		case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
 			return fmt.Errorf("%w (HTTP %d)", ErrUnauthorized, resp.StatusCode)
-		case (resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable) && attempt < maxAttempts:
+		case (resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode == http.StatusServiceUnavailable && idempotentRetry(method, path))) && attempt < maxAttempts:
 			if err := c.sleep(ctx, retryDelay(resp.Header.Get("Retry-After"))); err != nil {
 				return err
 			}
@@ -90,6 +90,15 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 			return &APIError{Status: resp.StatusCode, Body: string(data)}
 		}
 	}
+}
+
+// idempotentRetry reports whether a 503 may be retried: JIRA may have processed
+// an issue create or update before failing, so those are never replayed.
+func idempotentRetry(method, path string) bool {
+	if method == http.MethodPut {
+		return false
+	}
+	return !(method == http.MethodPost && path == "/rest/api/3/issue")
 }
 
 func retryDelay(h string) time.Duration {

@@ -346,3 +346,34 @@ func TestRetrySleepHonorsContext(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestNo503RetryForCreateAndUpdate(t *testing.T) {
+	c, fake := seeded(t)
+	title := "x"
+	f := IssueFields{ProjectKey: &title, IssueTypeID: &title, Summary: &title}
+	fake.FailNext(1, 503, 0)
+	if _, err := c.CreateIssue(context.Background(), f); err == nil {
+		t.Fatal("create: want error")
+	}
+	if n := countReqs(fake, "POST", "/rest/api/3/issue"); n != 1 {
+		t.Fatalf("create attempts = %d, want 1", n)
+	}
+	fake.FailNext(1, 503, 0)
+	if err := c.UpdateIssue(context.Background(), "PAY-12", IssueFields{Summary: &title}); err == nil {
+		t.Fatal("update: want error")
+	}
+	if n := countReqs(fake, "PUT", "/rest/api/3/issue/PAY-12"); n != 1 {
+		t.Fatalf("update attempts = %d, want 1", n)
+	}
+	fake.FailNext(1, 429, 0)
+	if err := c.UpdateIssue(context.Background(), "PAY-12", IssueFields{Summary: &title}); err != nil {
+		t.Fatalf("429 should still retry: %v", err)
+	}
+}
+
+func TestSanitizerOpensLinksInNewTab(t *testing.T) {
+	out := sanitizer.Sanitize(`<a href="https://x">l</a>`)
+	if !strings.Contains(out, `target="_blank"`) || !strings.Contains(out, "noreferrer") {
+		t.Fatalf("out = %s", out)
+	}
+}

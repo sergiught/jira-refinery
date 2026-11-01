@@ -57,20 +57,27 @@ function renderOverview() {
 
 export function onDetailEvent(type, d) {
   if (type === "draft.deleted" && d && state.draftId && (d.id === state.draftId || d.ID === state.draftId)) set({ draftId: null });
+  if (type === "edit.proposed" && d) staleSeen.delete(d.key);
   if (type === "edit.proposed" && d && state.ticketKey && d.key === state.ticketKey) renderDetail().catch(() => {});
 }
 
-// pushEdit posts the push, answering stale/lossy 409s with a confirm that re-posts with the matching flag.
+// Issue keys whose last push hit a stale 409: the next Push press is the confirmation.
+const staleSeen = new Set();
+
+// pushEdit posts the push. A first stale 409 returns "stale" (caller re-renders so the user can review);
+// the next press sends accept_stale. A lossy 409 is answered with a confirm that re-posts with accept_loss.
 async function pushEdit(key) {
   const opts = {};
+  if (staleSeen.has(key)) opts.accept_stale = true;
   for (;;) {
     try {
       await api.post("/api/edits/" + encodeURIComponent(key) + "/push", opts);
+      staleSeen.delete(key);
       return true;
     } catch (e) {
       if (e.status === 409 && e.code === "stale" && !opts.accept_stale) {
-        if (!window.confirm("This ticket changed in JIRA after Claude proposed this edit. Review the current ticket above. Push anyway?")) return false;
-        opts.accept_stale = true;
+        staleSeen.add(key);
+        return "stale";
       } else if (e.status === 409 && e.code === "lossy" && !opts.accept_loss) {
         const u = (Array.isArray(e.unsupported) ? e.unsupported : []).join(", ");
         if (!window.confirm("Pushing will remove content this tool can't edit: " + u + ". Push anyway?")) return false;
@@ -92,6 +99,9 @@ function editBox(tv) {
   for (const [name, oldV, newV] of rows) {
     if (newV == null) continue;
     box.append(el("div", { text: name + ": " + (oldV || "—") + " → " + newV }));
+  }
+  if (p.DescriptionMD != null && tv.Unsupported && tv.Unsupported.length) {
+    box.append(el("div", { class: "error", text: "Pushing this edit will remove content this tool can't edit: " + tv.Unsupported.join(", ") + "." }));
   }
   if (tv.EditDiff && tv.EditDiff.length) {
     const pre = el("div", { class: "diff" });
@@ -120,7 +130,10 @@ function editBox(tv) {
     }
   };
   push.addEventListener("click", run(async () => {
-    if (await pushEdit(d.Key)) {
+    const r = await pushEdit(d.Key);
+    if (r === "stale") {
+      await renderDetail();
+    } else if (r) {
       toast("Pushed " + d.Key, "draft");
       await renderDetail();
       loadTickets().catch(() => {});
@@ -129,10 +142,14 @@ function editBox(tv) {
   }));
   disc.addEventListener("click", run(async () => {
     await api.del("/api/edits/" + encodeURIComponent(d.Key));
+    staleSeen.delete(d.Key);
     await renderDetail();
     loadTickets().catch(() => {});
     loadEpics().catch(() => {});
   }));
+  if (staleSeen.has(d.Key)) {
+    box.append(el("div", { class: "error", text: "Ticket changed in JIRA. Review the description above, then press Push again." }));
+  }
   box.append(err, el("div", { class: "actions" }, [push, disc]));
   return box;
 }

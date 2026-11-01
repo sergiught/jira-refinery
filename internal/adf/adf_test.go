@@ -95,10 +95,10 @@ func TestToMarkdownInline(t *testing.T) {
 	 {"type":"emoji","attrs":{"shortName":":smile:","text":"😄"}},
 	 {"type":"emoji","attrs":{"shortName":":x:"}}]}]}`
 	md, un, err := ToMarkdown([]byte(doc))
-	if err != nil || len(un) != 0 {
+	if err != nil || !reflect.DeepEqual(un, []string{"emoji", "mention"}) {
 		t.Fatal(err, un)
 	}
-	if want := "@Dana @Bo https://j/x 😄:x:"; strings.TrimSpace(md) != want {
+	if want := "@Dana @Bo <https://j/x> 😄:x:"; strings.TrimSpace(md) != want {
 		t.Fatalf("got %q want %q", md, want)
 	}
 }
@@ -311,4 +311,28 @@ func TestCodeMarkExclusive(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkCodeExclusive(t, doc)
+}
+
+func TestInlineNodesFlaggedAndCardRoundTrips(t *testing.T) {
+	doc := `{"type":"doc","version":1,"content":[{"type":"paragraph","content":[
+	 {"type":"mention","attrs":{"id":"1","text":"@Dana"}},{"type":"text","text":" see "},
+	 {"type":"inlineCard","attrs":{"url":"https://example.com/x"}},{"type":"text","text":" "},
+	 {"type":"emoji","attrs":{"shortName":":smile:","text":"😄"}}]}]}`
+	md, un, err := ToMarkdown([]byte(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(un, []string{"emoji", "mention"}) {
+		t.Fatalf("un=%v", un)
+	}
+	if !strings.Contains(md, "<https://example.com/x>") {
+		t.Fatalf("md=%q", md)
+	}
+	back, err := FromMarkdown(md)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(back), `"type":"link","attrs":{"href":"https://example.com/x"}`) {
+		t.Fatalf("back=%s", back)
+	}
 }

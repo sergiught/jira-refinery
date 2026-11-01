@@ -441,3 +441,32 @@ func TestBlankSummaryRejected(t *testing.T) {
 		t.Fatalf("propose err = %v", err)
 	}
 }
+
+func TestProposeEditRejectsEmptyPriorityAndSize(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	ctx := context.Background()
+	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{Priority: str("")}); !errors.Is(err, ErrValidation) {
+		t.Fatalf("priority err = %v", err)
+	}
+	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{Size: str("")}); !errors.Is(err, ErrValidation) {
+		t.Fatalf("size err = %v", err)
+	}
+}
+
+func TestPushEditMentionIsLossy(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	ctx := context.Background()
+	e.fake.Mutate(func() {
+		e.fake.Issues["PAY-12"].Description = json.RawMessage(`{"type":"doc","version":1,"content":[{"type":"paragraph","content":[{"type":"mention","attrs":{"id":"1","text":"@Dana"}}]}]}`)
+	})
+	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{DescriptionMD: str("Replaced")}); err != nil {
+		t.Fatal(err)
+	}
+	var lp *LossyPushError
+	err := e.svc.PushEdit(ctx, "PAY-12", PushOpts{})
+	if !errors.As(err, &lp) || len(lp.Unsupported) != 1 || lp.Unsupported[0] != "mention" {
+		t.Fatalf("err = %v", err)
+	}
+}

@@ -348,14 +348,16 @@ func (r *renderer) inlines(nodes []node) string {
 			sb.WriteString(text)
 			continue
 		case "mention":
+			r.unsupported[n.Type] = true
 			t := n.str("text")
 			if !strings.HasPrefix(t, "@") {
 				t = "@" + t
 			}
 			text = t
 		case "inlineCard":
-			text = n.str("url")
+			text = "<" + n.str("url") + ">"
 		case "emoji":
+			r.unsupported[n.Type] = true
 			text = n.str("text")
 			if text == "" {
 				text = n.str("shortName")

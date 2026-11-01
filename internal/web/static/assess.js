@@ -29,7 +29,7 @@ function refreshSoon() {
     try {
       await loadEpics();
       await loadTickets();
-      if (!state.ticketKey) await renderDetail(); // epic overview visible
+      if (!state.ticketKey && !state.draftId) await renderDetail(); // epic overview visible; keep open draft editor
     } catch (_) {
       /* surfaced by next user action */
     }
@@ -40,6 +40,7 @@ export function onAssessEvent(type, d) {
   if (type === "assess.progress" && d) {
     const epics = { ...state.assess.epics, [d.epic]: { done: d.done, total: d.total, state: d.state } };
     setAssess(Object.values(epics).some((p) => ACTIVE.has(p.state)), epics);
+    if (d.state === "failed" && d.message) toast(d.epic + ": assessment failed. " + d.message);
   } else if (type === "assessment.saved" || type === "epic.summary") {
     refreshSoon();
   }

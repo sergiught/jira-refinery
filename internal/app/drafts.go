@@ -101,11 +101,18 @@ func (s *Service) ProposeEdit(ctx context.Context, key string, f store.EditField
 		return errSummaryRequired
 	}
 	if f.Priority != nil {
+		if *f.Priority == "" {
+			return fmt.Errorf("%w: priority must not be empty", ErrValidation)
+		}
 		if err := s.validateFields(*f.Priority, ""); err != nil {
 			return err
 		}
 	}
 	if f.Size != nil {
+		// "" would be sent as an empty value, not null, so it is not a "clear".
+		if *f.Size == "" {
+			return fmt.Errorf("%w: size must not be empty", ErrValidation)
+		}
 		if err := s.validateFields("", *f.Size); err != nil {
 			return err
 		}

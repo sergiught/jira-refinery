@@ -105,7 +105,7 @@ async function reload() {
   await loadInfo();
   await loadEpics();
   await loadTickets();
-  await renderDetail();
+  if (!state.draftId) await renderDetail(); // never rebuild an open draft editor
 }
 
 async function main() {

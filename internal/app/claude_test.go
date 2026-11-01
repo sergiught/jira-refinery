@@ -481,3 +481,26 @@ func TestAssessOnlyMissingSkipsRedundantSummary(t *testing.T) {
 		t.Fatalf("runner calls %d -> %d", before, n)
 	}
 }
+
+func TestAssessFailureEventCarriesMessage(t *testing.T) {
+	fr := &fakeRunner{fn: func(context.Context, claude.Request, func(claude.Event)) (claude.Result, error) {
+		return claude.Result{}, claude.ErrNotLoggedIn
+	}}
+	e := withRunner(t, fr)
+	ch, cancel := e.hub.Subscribe()
+	defer cancel()
+	if err := e.svc.AssessEpic("PAY-1", false); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		ev := waitEvent(t, ch, "assess.progress")
+		d := ev.Data.(map[string]any)
+		if d["state"] != "failed" {
+			continue
+		}
+		if m, _ := d["message"].(string); !strings.Contains(m, "not logged in") {
+			t.Fatalf("message = %q", m)
+		}
+		return
+	}
+}

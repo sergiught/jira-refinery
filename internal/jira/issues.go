@@ -38,7 +38,14 @@ type IssueFields struct {
 	DescriptionADF                     json.RawMessage
 }
 
-var sanitizer = bluemonday.UGCPolicy()
+var sanitizer = newSanitizer()
+
+func newSanitizer() *bluemonday.Policy {
+	p := bluemonday.UGCPolicy()
+	p.AddTargetBlankToFullyQualifiedLinks(true)
+	p.RequireNoReferrerOnFullyQualifiedLinks(true)
+	return p
+}
 
 type linkedIssue struct {
 	Key    string `json:"key"`
