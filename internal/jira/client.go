@@ -17,7 +17,7 @@ const maxAttempts = 3
 type Client struct {
 	baseURL, email, token string
 	hc                    *http.Client
-	sleep                 func(time.Duration)
+	sleep                 func(context.Context, time.Duration) error
 	size                  SizeField
 }
 
@@ -30,7 +30,7 @@ func New(baseURL, email, token string, httpClient *http.Client) *Client {
 		email:   email,
 		token:   token,
 		hc:      httpClient,
-		sleep:   time.Sleep,
+		sleep:   sleepCtx,
 	}
 }
 
@@ -83,7 +83,9 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 		case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
 			return fmt.Errorf("%w (HTTP %d)", ErrUnauthorized, resp.StatusCode)
 		case (resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable) && attempt < maxAttempts:
-			c.sleep(retryDelay(resp.Header.Get("Retry-After")))
+			if err := c.sleep(ctx, retryDelay(resp.Header.Get("Retry-After"))); err != nil {
+				return err
+			}
 		default:
 			return &APIError{Status: resp.StatusCode, Body: string(data)}
 		}
@@ -99,4 +101,15 @@ func retryDelay(h string) time.Duration {
 		secs = 10
 	}
 	return time.Duration(secs) * time.Second
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
 }

@@ -5,6 +5,8 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -22,7 +24,7 @@ func setup(t *testing.T) (*Client, *jiratest.Fake, *[]time.Duration) {
 	fake, srv := jiratest.NewServer(t)
 	c := New(srv.URL, testEmail, testToken, srv.Client())
 	var sleeps []time.Duration
-	c.sleep = func(d time.Duration) { sleeps = append(sleeps, d) }
+	c.sleep = func(_ context.Context, d time.Duration) error { sleeps = append(sleeps, d); return nil }
 	return c, fake, &sleeps
 }
 
@@ -260,7 +262,10 @@ func TestChildrenExcludesSubtasks(t *testing.T) {
 	fake.Mutate(func() {
 		fake.Issues["PAY-50"] = &jiratest.FakeIssue{Key: "PAY-50", IssueType: "Subtask", ParentKey: "PAY-1", ProjectKey: "PAY"}
 	})
-	got, _ := c.Children(context.Background(), []string{"PAY-1"})
+	got, err := c.Children(context.Background(), []string{"PAY-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, is := range got {
 		if is.Key == "PAY-50" {
 			t.Fatal("subtask returned")
@@ -270,7 +275,11 @@ func TestChildrenExcludesSubtasks(t *testing.T) {
 
 func TestCreateMetaOrder(t *testing.T) {
 	c, fake := seeded(t)
-	fake.Mutate(func() { fake.Sizes = []string{"S", "M", "L"}; fake.Priorities = []string{"High", "Low"} })
+	fake.Mutate(func() {
+		fake.Sizes = []string{"S", "M", "L"}
+		fake.Priorities = []string{"High", "Low"}
+		fake.MetaPageSize = 1
+	}) // 1 per page: types and fields both paginate
 	meta, err := c.CreateMeta(context.Background(), "PAY")
 	if err != nil {
 		t.Fatal(err)
@@ -285,5 +294,55 @@ func TestCreateMetaOrder(t *testing.T) {
 		if strings.Join(it.Sizes, ",") != "S,M,L" || strings.Join(it.Priorities, ",") != "High,Low" {
 			t.Fatalf("%s: sizes %v priorities %v", it.Name, it.Sizes, it.Priorities)
 		}
+	}
+}
+
+func stubClient(t *testing.T, h http.HandlerFunc) *Client {
+	t.Helper()
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	return New(srv.URL, testEmail, testToken, srv.Client())
+}
+
+func TestSearchMalformedFieldsError(t *testing.T) {
+	for name, fields := range map[string]string{
+		"bad updated":     `{"summary":"x","updated":"yesterday"}`,
+		"numeric summary": `{"summary":42}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := stubClient(t, func(w http.ResponseWriter, r *http.Request) {
+				fmt.Fprintf(w, `{"issues":[{"key":"PAY-1","fields":%s}],"isLast":true}`, fields)
+			})
+			if _, err := c.Search(context.Background(), "x"); err == nil {
+				t.Fatal("want error")
+			}
+		})
+	}
+}
+
+func TestCreateMetaValuesKeyVariant(t *testing.T) {
+	c := stubClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/issuetypes") {
+			fmt.Fprint(w, `{"values":[{"id":"1","name":"Story","subtask":false},{"id":"2","name":"Sub","subtask":true}],"startAt":0,"total":2,"isLast":true}`)
+			return
+		}
+		fmt.Fprint(w, `{"values":[{"fieldId":"priority","allowedValues":[{"name":"High"}]},{"fieldId":"customfield_10050","allowedValues":[{"value":"M"}]}],"startAt":0,"total":2}`)
+	})
+	c.SetSizeField(SizeField{ID: "customfield_10050", Kind: "select"})
+	meta, err := c.CreateMeta(context.Background(), "PAY")
+	if err != nil || len(meta.IssueTypes) != 1 {
+		t.Fatalf("meta = %+v, err %v", meta, err)
+	}
+	it := meta.IssueTypes[0]
+	if it.Name != "Story" || len(it.Sizes) != 1 || it.Sizes[0] != "M" || len(it.Priorities) != 1 || it.Priorities[0] != "High" {
+		t.Fatalf("it = %+v", it)
+	}
+}
+
+func TestRetrySleepHonorsContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := sleepCtx(ctx, time.Hour); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v", err)
 	}
 }

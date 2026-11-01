@@ -9,11 +9,12 @@ import (
 )
 
 type pagedMeta struct {
-	StartAt int `json:"startAt"`
-	Total   int `json:"total"`
+	StartAt int  `json:"startAt"`
+	Total   int  `json:"total"`
+	IsLast  bool `json:"isLast"`
 }
 
-func (p pagedMeta) done(n int) bool { return n == 0 || p.StartAt+n >= p.Total }
+func (p pagedMeta) done(n int) bool { return n == 0 || p.IsLast || p.StartAt+n >= p.Total }
 
 // ResolveSizeField finds the size field by exact ID or by (case-insensitive) name.
 func (c *Client) ResolveSizeField(ctx context.Context, nameOrID string) (SizeField, error) {
@@ -78,12 +79,17 @@ func (c *Client) CreateMeta(ctx context.Context, projectKey string) (CreateMeta,
 		var page struct {
 			pagedMeta
 			IssueTypes []typeRaw `json:"issueTypes"`
+			Values     []typeRaw `json:"values"` // alternate key some Cloud responses use
 		}
 		if err := c.do(ctx, http.MethodGet, fmt.Sprintf("%s?startAt=%d", base, startAt), nil, &page); err != nil {
 			return CreateMeta{}, err
 		}
-		types = append(types, page.IssueTypes...)
-		if page.done(len(page.IssueTypes)) {
+		list := page.IssueTypes
+		if list == nil {
+			list = page.Values
+		}
+		types = append(types, list...)
+		if page.done(len(list)) {
 			break
 		}
 		startAt += len(page.IssueTypes)
@@ -95,21 +101,31 @@ func (c *Client) CreateMeta(ctx context.Context, projectKey string) (CreateMeta,
 		}
 		itm := IssueTypeMeta{ID: t.ID, Name: t.Name}
 		for startAt := 0; ; {
+			type fieldRaw struct {
+				FieldID       string `json:"fieldId"`
+				AllowedValues []struct {
+					Value string `json:"value"`
+					Name  string `json:"name"`
+				} `json:"allowedValues"`
+			}
 			var page struct {
 				pagedMeta
-				Fields []struct {
-					FieldID       string `json:"fieldId"`
-					AllowedValues []struct {
-						Value string `json:"value"`
-						Name  string `json:"name"`
-					} `json:"allowedValues"`
-				} `json:"fields"`
+				Fields  []fieldRaw `json:"fields"`
+				Values  []fieldRaw `json:"values"` // alternate keys some Cloud responses use
+				Results []fieldRaw `json:"results"`
 			}
 			path := fmt.Sprintf("%s/%s?startAt=%d", base, url.PathEscape(t.ID), startAt)
 			if err := c.do(ctx, http.MethodGet, path, nil, &page); err != nil {
 				return CreateMeta{}, err
 			}
-			for _, f := range page.Fields {
+			list := page.Fields
+			if list == nil {
+				list = page.Values
+			}
+			if list == nil {
+				list = page.Results
+			}
+			for _, f := range list {
 				for _, av := range f.AllowedValues {
 					switch {
 					case f.FieldID == "priority":
@@ -119,10 +135,10 @@ func (c *Client) CreateMeta(ctx context.Context, projectKey string) (CreateMeta,
 					}
 				}
 			}
-			if page.done(len(page.Fields)) {
+			if page.done(len(list)) {
 				break
 			}
-			startAt += len(page.Fields)
+			startAt += len(list)
 		}
 		meta.IssueTypes = append(meta.IssueTypes, itm)
 	}

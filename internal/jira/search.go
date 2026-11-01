@@ -29,8 +29,8 @@ type searchResponse struct {
 }
 
 type rawIssue struct {
-	Key    string                     `json:"key"`
-	Fields map[string]json.RawMessage `json:"fields"`
+	Key    string          `json:"key"`
+	Fields json.RawMessage `json:"fields"`
 }
 
 func (c *Client) searchFields() []string {
@@ -52,7 +52,11 @@ func (c *Client) Search(ctx context.Context, jql string) ([]Issue, error) {
 			return nil, err
 		}
 		for _, ri := range resp.Issues {
-			out = append(out, c.parseIssue(ri))
+			is, err := c.parseIssue(ri)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, is)
 		}
 		if resp.IsLast || resp.NextPageToken == "" {
 			return out, nil
@@ -81,9 +85,8 @@ func (c *Client) Children(ctx context.Context, epicKeys []string) ([]Issue, erro
 	return out, nil
 }
 
-func (c *Client) parseIssue(ri rawIssue) Issue {
+func (c *Client) parseIssue(ri rawIssue) (Issue, error) {
 	is := Issue{Key: ri.Key}
-	f := ri.Fields
 	var s struct {
 		Summary   string `json:"summary"`
 		IssueType *struct {
@@ -107,11 +110,11 @@ func (c *Client) parseIssue(ri rawIssue) Issue {
 		Project *struct {
 			Key string `json:"key"`
 		} `json:"project"`
-		Updated string `json:"updated"`
+		Updated     string          `json:"updated"`
+		Description json.RawMessage `json:"description"`
 	}
-	// Re-marshal the field map so one typed decode handles all standard fields.
-	if b, err := json.Marshal(f); err == nil {
-		_ = json.Unmarshal(b, &s)
+	if err := json.Unmarshal(ri.Fields, &s); err != nil {
+		return Issue{}, fmt.Errorf("jira: parse issue %s: %w", ri.Key, err)
 	}
 	is.Summary = s.Summary
 	if s.IssueType != nil {
@@ -133,16 +136,24 @@ func (c *Client) parseIssue(ri rawIssue) Issue {
 	if s.Project != nil {
 		is.ProjectKey = s.Project.Key
 	}
-	if t, err := time.Parse(jiraTimeLayout, s.Updated); err == nil {
+	if s.Updated != "" {
+		t, err := time.Parse(jiraTimeLayout, s.Updated)
+		if err != nil {
+			return Issue{}, fmt.Errorf("jira: parse issue %s updated: %w", ri.Key, err)
+		}
 		is.Updated = t
 	}
-	if d := f["description"]; len(d) > 0 && string(d) != "null" {
-		is.DescriptionADF = d
+	if len(s.Description) > 0 && string(s.Description) != "null" {
+		is.DescriptionADF = s.Description
 	}
 	if c.size.ID != "" {
-		is.Size = parseSize(f[c.size.ID])
+		var m map[string]json.RawMessage
+		if err := json.Unmarshal(ri.Fields, &m); err != nil {
+			return Issue{}, fmt.Errorf("jira: parse issue %s: %w", ri.Key, err)
+		}
+		is.Size = parseSize(m[c.size.ID])
 	}
-	return is
+	return is, nil
 }
 
 // parseSize reads a select ({"value":..}), text ("..") or number size value.
