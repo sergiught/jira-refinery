@@ -1,0 +1,312 @@
+// Package adf converts between Atlassian Document Format (ADF) and Markdown.
+package adf
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+)
+
+// node is a generic ADF node (and mark: Type + Attrs).
+type node struct {
+	Type    string         `json:"type"`
+	Attrs   map[string]any `json:"attrs,omitempty"`
+	Content []node         `json:"content,omitempty"`
+	Text    string         `json:"text,omitempty"`
+	Marks   []node         `json:"marks,omitempty"`
+}
+
+func (n node) str(key string) string {
+	s, _ := n.Attrs[key].(string)
+	return s
+}
+
+type renderer struct {
+	unsupported map[string]bool
+}
+
+// ToMarkdown converts ADF JSON to Markdown. unsupported lists node types that had no
+// Markdown equivalent (deduped, sorted); their text content is kept as plain paragraphs.
+func ToMarkdown(doc json.RawMessage) (md string, unsupported []string, err error) {
+	if len(bytes.TrimSpace(doc)) == 0 || string(bytes.TrimSpace(doc)) == "null" {
+		return "", nil, nil
+	}
+	var root node
+	if err := json.Unmarshal(doc, &root); err != nil {
+		return "", nil, fmt.Errorf("parse adf: %w", err)
+	}
+	r := &renderer{unsupported: map[string]bool{}}
+	md = r.blocks(root.Content)
+	for t := range r.unsupported {
+		unsupported = append(unsupported, t)
+	}
+	sort.Strings(unsupported)
+	return md, unsupported, nil
+}
+
+func (r *renderer) blocks(nodes []node) string {
+	var parts []string
+	for _, n := range nodes {
+		if s, ok := r.block(n); ok {
+			parts = append(parts, s)
+		}
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+func (r *renderer) block(n node) (string, bool) {
+	switch n.Type {
+	case "paragraph":
+		return r.inlines(n.Content), true
+	case "heading":
+		level := 1
+		if f, ok := n.Attrs["level"].(float64); ok && f >= 1 && f <= 6 {
+			level = int(f)
+		}
+		return strings.Repeat("#", level) + " " + r.inlines(n.Content), true
+	case "bulletList":
+		return r.list(n, false), true
+	case "orderedList":
+		return r.list(n, true), true
+	case "codeBlock":
+		var sb strings.Builder
+		for _, c := range n.Content {
+			sb.WriteString(c.Text)
+		}
+		code := strings.TrimSuffix(sb.String(), "\n")
+		fence := "```"
+		for strings.Contains(code, fence) {
+			fence += "`"
+		}
+		return fence + n.str("language") + "\n" + code + "\n" + fence, true
+	case "blockquote":
+		inner := r.blocks(n.Content)
+		lines := strings.Split(inner, "\n")
+		for i, l := range lines {
+			if l == "" {
+				lines[i] = ">"
+			} else {
+				lines[i] = "> " + l
+			}
+		}
+		return strings.Join(lines, "\n"), true
+	case "rule":
+		return "---", true
+	case "table":
+		r.unsupported[n.Type] = true
+		var rows []string
+		for _, row := range n.Content {
+			var cells []string
+			for _, cell := range row.Content {
+				cells = append(cells, strings.TrimSpace(plain(cell)))
+			}
+			rows = append(rows, strings.Join(cells, " | "))
+		}
+		return strings.Join(rows, "\n\n"), len(rows) > 0
+	default:
+		r.unsupported[n.Type] = true
+		if len(n.Content) > 0 {
+			s := r.blocks(n.Content)
+			return s, s != ""
+		}
+		if t := n.str("text"); t != "" {
+			return t, true
+		}
+		return "", false
+	}
+}
+
+// plain flattens a node to its text, joining blocks with spaces.
+func plain(n node) string {
+	if n.Type == "hardBreak" {
+		return " "
+	}
+	if n.Text != "" {
+		return n.Text
+	}
+	if t := n.str("text"); t != "" {
+		return t
+	}
+	var parts []string
+	for _, c := range n.Content {
+		if s := plain(c); s != "" {
+			parts = append(parts, s)
+		}
+	}
+	sep := ""
+	if len(n.Content) > 0 && n.Content[0].Type == "paragraph" || n.Type == "tableCell" || n.Type == "tableHeader" {
+		sep = " "
+	}
+	return strings.Join(parts, sep)
+}
+
+func (r *renderer) list(n node, ordered bool) string {
+	start := 1
+	if f, ok := n.Attrs["order"].(float64); ok {
+		start = int(f)
+	}
+	var items []string
+	for i, item := range n.Content {
+		marker := "- "
+		if ordered {
+			marker = fmt.Sprintf("%d. ", start+i)
+		}
+		var parts []string
+		sep := "\n\n"
+		for j, c := range item.Content {
+			s, ok := r.block(c)
+			if !ok {
+				continue
+			}
+			if j > 0 {
+				if c.Type == "bulletList" || c.Type == "orderedList" {
+					sep = "\n"
+				} else {
+					sep = "\n\n"
+				}
+				parts = append(parts, sep)
+			}
+			parts = append(parts, s)
+		}
+		body := strings.Join(parts, "")
+		pad := strings.Repeat(" ", len(marker))
+		lines := strings.Split(body, "\n")
+		for k := range lines {
+			if k == 0 {
+				lines[k] = marker + lines[k]
+			} else if lines[k] != "" {
+				lines[k] = pad + lines[k]
+			}
+		}
+		items = append(items, strings.Join(lines, "\n"))
+	}
+	return strings.Join(items, "\n")
+}
+
+func markRank(t string) int {
+	switch t {
+	case "link":
+		return 0
+	case "strong":
+		return 1
+	case "em":
+		return 2
+	}
+	return -1
+}
+
+func markOpen(m node) string {
+	switch m.Type {
+	case "strong":
+		return "**"
+	case "em":
+		return "*"
+	case "link":
+		return "["
+	}
+	return ""
+}
+
+func markClose(m node) string {
+	switch m.Type {
+	case "strong":
+		return "**"
+	case "em":
+		return "*"
+	case "link":
+		return "](" + m.str("href") + ")"
+	}
+	return ""
+}
+
+var escaper = strings.NewReplacer(`\`, `\\`, `*`, `\*`, "`", "\\`", `[`, `\[`, `]`, `\]`)
+
+func (r *renderer) inlines(nodes []node) string {
+	var sb strings.Builder
+	var stack []node
+	closeTo := func(n int) {
+		for len(stack) > n {
+			sb.WriteString(markClose(stack[len(stack)-1]))
+			stack = stack[:len(stack)-1]
+		}
+	}
+	for _, n := range nodes {
+		var text string
+		var marks []node
+		code := false
+		switch n.Type {
+		case "text":
+			text = n.Text
+			for _, m := range n.Marks {
+				if m.Type == "code" {
+					code = true
+				} else if markRank(m.Type) >= 0 {
+					marks = append(marks, m)
+				}
+			}
+			sort.SliceStable(marks, func(i, j int) bool { return markRank(marks[i].Type) < markRank(marks[j].Type) })
+		case "hardBreak":
+			text = "\\\n"
+			closeTo(0)
+			sb.WriteString(text)
+			continue
+		case "mention":
+			t := n.str("text")
+			if !strings.HasPrefix(t, "@") {
+				t = "@" + t
+			}
+			text = t
+		case "inlineCard":
+			text = n.str("url")
+		case "emoji":
+			text = n.str("text")
+			if text == "" {
+				text = n.str("shortName")
+			}
+		default:
+			r.unsupported[n.Type] = true
+			text = n.Text
+			if text == "" {
+				text = n.str("text")
+			}
+		}
+		if n.Type != "text" {
+			closeTo(0)
+			sb.WriteString(text)
+			continue
+		}
+		common := 0
+		for common < len(stack) && common < len(marks) && sameMark(stack[common], marks[common]) {
+			common++
+		}
+		closeTo(common)
+		for _, m := range marks[common:] {
+			sb.WriteString(markOpen(m))
+			stack = append(stack, m)
+		}
+		if code {
+			sb.WriteString(codeSpan(text))
+		} else {
+			sb.WriteString(escaper.Replace(text))
+		}
+	}
+	closeTo(0)
+	return sb.String()
+}
+
+func sameMark(a, b node) bool {
+	return a.Type == b.Type && a.str("href") == b.str("href")
+}
+
+func codeSpan(s string) string {
+	fence := "`"
+	for strings.Contains(s, fence) {
+		fence += "`"
+	}
+	if strings.HasPrefix(s, "`") || strings.HasSuffix(s, "`") {
+		s = " " + s + " "
+	}
+	return fence + s + fence
+}
