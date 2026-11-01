@@ -1,0 +1,289 @@
+package jira
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"tl-jira-view/internal/jira/jiratest"
+)
+
+const (
+	testEmail = "me@example.com"
+	testToken = "s3cret"
+)
+
+func setup(t *testing.T) (*Client, *jiratest.Fake, *[]time.Duration) {
+	t.Helper()
+	fake, srv := jiratest.NewServer(t)
+	c := New(srv.URL, testEmail, testToken, srv.Client())
+	var sleeps []time.Duration
+	c.sleep = func(d time.Duration) { sleeps = append(sleeps, d) }
+	return c, fake, &sleeps
+}
+
+func seeded(t *testing.T) (*Client, *jiratest.Fake) {
+	t.Helper()
+	c, fake, _ := setup(t)
+	fake.Seed()
+	sf, err := c.ResolveSizeField(context.Background(), "T-Shirt Size")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.SetSizeField(sf)
+	return c, fake
+}
+
+func countReqs(f *jiratest.Fake, method, path string) int {
+	n := 0
+	for _, r := range f.Requests() {
+		if r.Method == method && r.Path == path {
+			n++
+		}
+	}
+	return n
+}
+
+func TestBasicAuthHeader(t *testing.T) {
+	c, fake, _ := setup(t)
+	if err := c.Myself(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	reqs := fake.Requests()
+	want := "Basic " + base64.StdEncoding.EncodeToString([]byte(testEmail+":"+testToken))
+	if len(reqs) != 1 || reqs[0].Auth != want {
+		t.Fatalf("requests = %+v, want auth %q", reqs, want)
+	}
+}
+
+func TestUnauthorized(t *testing.T) {
+	c, fake, _ := setup(t)
+	fake.FailAll(401)
+	if err := c.Myself(context.Background()); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("err = %v, want ErrUnauthorized", err)
+	}
+}
+
+func TestRetryOn429(t *testing.T) {
+	c, fake, sleeps := setup(t)
+	fake.FailNext(2, 429, 2)
+	if err := c.Myself(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := *sleeps; len(got) != 2 || got[0] != 2*time.Second || got[1] != 2*time.Second {
+		t.Fatalf("sleeps = %v, want [2s 2s]", got)
+	}
+}
+
+func TestRetryGivesUpAfterThreeAttempts(t *testing.T) {
+	c, fake, sleeps := setup(t)
+	fake.FailNext(5, 429, 0)
+	err := c.Myself(context.Background())
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.Status != 429 {
+		t.Fatalf("err = %v, want APIError 429", err)
+	}
+	if len(*sleeps) != 2 || (*sleeps)[0] != time.Second {
+		t.Fatalf("sleeps = %v, want two 1s sleeps", *sleeps)
+	}
+}
+
+func TestSearchPaginates(t *testing.T) {
+	c, fake := seeded(t)
+	fake.Mutate(func() {
+		for i := range 250 {
+			key := fmt.Sprintf("PAY-%d", 1000+i)
+			fake.Issues[key] = &jiratest.FakeIssue{Key: key, Summary: key, IssueType: "Story", Status: "To Do",
+				StatusCategory: "new", ParentKey: "PAY-9", ProjectKey: "PAY", Rank: 1000 + i}
+		}
+	})
+	fake.ResetRequests()
+	// PAY-9 also has no seeded children, so exactly the 250 are returned.
+	got, err := c.Children(context.Background(), []string{"PAY-9"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 250 {
+		t.Fatalf("len = %d, want 250", len(got))
+	}
+	if n := countReqs(fake, "POST", "/rest/api/3/search/jql"); n != 3 {
+		t.Fatalf("search requests = %d, want 3", n)
+	}
+}
+
+func TestBoardsAndProjects(t *testing.T) {
+	c, _ := seeded(t)
+	boards, err := c.Boards(context.Background())
+	if err != nil || len(boards) != 1 || boards[0] != (Board{ID: 1, Name: "PAY board", Type: "kanban"}) {
+		t.Fatalf("boards = %+v, err %v", boards, err)
+	}
+	keys, err := c.BoardProjects(context.Background(), 1)
+	if err != nil || len(keys) != 1 || keys[0] != "PAY" {
+		t.Fatalf("projects = %v, err %v", keys, err)
+	}
+}
+
+func TestResolveSizeFieldByName(t *testing.T) {
+	c, _, _ := setup(t)
+	sf, err := c.ResolveSizeField(context.Background(), "T-Shirt Size")
+	if err != nil || sf != (SizeField{ID: "customfield_10050", Name: "T-Shirt Size", Kind: "select"}) {
+		t.Fatalf("sf = %+v, err %v", sf, err)
+	}
+}
+
+func TestResolveSizeFieldByID(t *testing.T) {
+	c, _, _ := setup(t)
+	sf, err := c.ResolveSizeField(context.Background(), "customfield_10050")
+	if err != nil || sf.Name != "T-Shirt Size" {
+		t.Fatalf("sf = %+v, err %v", sf, err)
+	}
+}
+
+func TestResolveSizeFieldAmbiguous(t *testing.T) {
+	c, fake, _ := setup(t)
+	fake.Mutate(func() {
+		fake.ExtraFields = append(fake.ExtraFields, jiratest.FakeField{ID: "customfield_10099", Name: "T-Shirt Size", SchemaType: "string"})
+	})
+	_, err := c.ResolveSizeField(context.Background(), "T-Shirt Size")
+	if err == nil || !strings.Contains(err.Error(), "customfield_10050") || !strings.Contains(err.Error(), "customfield_10099") {
+		t.Fatalf("err = %v, want both IDs", err)
+	}
+}
+
+func TestResolveSizeFieldNotFound(t *testing.T) {
+	c, _, _ := setup(t)
+	if _, err := c.ResolveSizeField(context.Background(), "Nope"); err == nil {
+		t.Fatal("want error")
+	}
+}
+
+func TestEpicsExcludesDone(t *testing.T) {
+	c, fake := seeded(t)
+	fake.Mutate(func() {
+		fake.Issues["PAY-99"] = &jiratest.FakeIssue{Key: "PAY-99", Summary: "Old", IssueType: "Epic", Status: "Done",
+			StatusCategory: "done", ProjectKey: "PAY", Updated: time.Now()}
+	})
+	got, err := c.Epics(context.Background(), []string{"PAY"})
+	if err != nil || len(got) != 3 {
+		t.Fatalf("epics = %d, err %v", len(got), err)
+	}
+	for _, e := range got {
+		if e.Key == "PAY-99" || e.IssueType != "Epic" {
+			t.Fatalf("unexpected epic %+v", e)
+		}
+	}
+}
+
+func TestEpicsEmpty(t *testing.T) {
+	c, fake := seeded(t)
+	fake.ResetRequests()
+	got, err := c.Epics(context.Background(), nil)
+	if err != nil || len(got) != 0 || len(fake.Requests()) != 0 {
+		t.Fatalf("got %v err %v reqs %d", got, err, len(fake.Requests()))
+	}
+}
+
+func TestChildrenParsesFields(t *testing.T) {
+	c, _ := seeded(t)
+	got, err := c.Children(context.Background(), []string{"PAY-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var is *Issue
+	for i := range got {
+		if got[i].Key == "PAY-4" {
+			is = &got[i]
+		}
+	}
+	if is == nil {
+		t.Fatalf("PAY-4 missing in %d children", len(got))
+	}
+	if is.Summary != "Support 3DS2 challenge flow" || is.Priority != "High" || is.Size != "L" ||
+		is.ParentKey != "PAY-1" || is.ProjectKey != "PAY" || is.Assignee != "Alice Tran" ||
+		is.IssueType != "Story" || is.Status != "To Do" || is.StatusCategory != "new" {
+		t.Fatalf("fields wrong: %+v", is)
+	}
+	if is.Updated.IsZero() || is.DescriptionADF == nil || !strings.Contains(string(is.DescriptionADF), "Acceptance criteria") {
+		t.Fatalf("updated/description wrong: %v %s", is.Updated, is.DescriptionADF)
+	}
+	for _, x := range got {
+		if x.Key == "PAY-8" && (x.DescriptionADF != nil || x.Size != "" || x.Assignee != "") {
+			t.Fatalf("PAY-8 should have empty description/size/assignee: %+v", x)
+		}
+	}
+}
+
+func childSize(t *testing.T, kind, value string) string {
+	t.Helper()
+	c, fake, _ := setup(t)
+	fake.Seed()
+	fake.Mutate(func() {
+		fake.SizeField.Kind = kind
+		fake.Issues["PAY-4"].Size = value
+	})
+	sf, err := c.ResolveSizeField(context.Background(), "T-Shirt Size")
+	if err != nil || sf.Kind != kind {
+		t.Fatalf("sf = %+v, err %v", sf, err)
+	}
+	c.SetSizeField(sf)
+	got, err := c.Children(context.Background(), []string{"PAY-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, is := range got {
+		if is.Key == "PAY-4" {
+			return is.Size
+		}
+	}
+	t.Fatal("PAY-4 missing")
+	return ""
+}
+
+func TestChildrenSizeText(t *testing.T) {
+	if got := childSize(t, "text", "M"); got != "M" {
+		t.Fatalf("size = %q", got)
+	}
+}
+
+func TestChildrenSizeNumber(t *testing.T) {
+	if got := childSize(t, "number", "3"); got != "3" {
+		t.Fatalf("size = %q", got)
+	}
+}
+
+func TestChildrenExcludesSubtasks(t *testing.T) {
+	c, fake := seeded(t)
+	fake.Mutate(func() {
+		fake.Issues["PAY-50"] = &jiratest.FakeIssue{Key: "PAY-50", IssueType: "Subtask", ParentKey: "PAY-1", ProjectKey: "PAY"}
+	})
+	got, _ := c.Children(context.Background(), []string{"PAY-1"})
+	for _, is := range got {
+		if is.Key == "PAY-50" {
+			t.Fatal("subtask returned")
+		}
+	}
+}
+
+func TestCreateMetaOrder(t *testing.T) {
+	c, fake := seeded(t)
+	fake.Mutate(func() { fake.Sizes = []string{"S", "M", "L"}; fake.Priorities = []string{"High", "Low"} })
+	meta, err := c.CreateMeta(context.Background(), "PAY")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(meta.IssueTypes) != 4 { // Subtask excluded, 5 types paginated over 3 pages
+		t.Fatalf("issue types = %+v", meta.IssueTypes)
+	}
+	for _, it := range meta.IssueTypes {
+		if it.Name == "Subtask" {
+			t.Fatal("subtask not excluded")
+		}
+		if strings.Join(it.Sizes, ",") != "S,M,L" || strings.Join(it.Priorities, ",") != "High,Low" {
+			t.Fatalf("%s: sizes %v priorities %v", it.Name, it.Sizes, it.Priorities)
+		}
+	}
+}

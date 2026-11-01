@@ -1,0 +1,168 @@
+package jira
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	jiraTimeLayout = "2006-01-02T15:04:05.000-0700"
+	childChunk     = 50
+)
+
+type searchRequest struct {
+	JQL           string   `json:"jql"`
+	Fields        []string `json:"fields"`
+	MaxResults    int      `json:"maxResults"`
+	NextPageToken string   `json:"nextPageToken,omitempty"`
+}
+
+type searchResponse struct {
+	Issues        []rawIssue `json:"issues"`
+	NextPageToken string     `json:"nextPageToken"`
+	IsLast        bool       `json:"isLast"`
+}
+
+type rawIssue struct {
+	Key    string                     `json:"key"`
+	Fields map[string]json.RawMessage `json:"fields"`
+}
+
+func (c *Client) searchFields() []string {
+	f := []string{"summary", "issuetype", "status", "assignee", "priority", "parent", "project", "updated", "description"}
+	if c.size.ID != "" {
+		f = append(f, c.size.ID)
+	}
+	return f
+}
+
+// Search runs a JQL query, following nextPageToken until the end.
+func (c *Client) Search(ctx context.Context, jql string) ([]Issue, error) {
+	var out []Issue
+	token := ""
+	for {
+		var resp searchResponse
+		req := searchRequest{JQL: jql, Fields: c.searchFields(), MaxResults: 100, NextPageToken: token}
+		if err := c.do(ctx, http.MethodPost, "/rest/api/3/search/jql", req, &resp); err != nil {
+			return nil, err
+		}
+		for _, ri := range resp.Issues {
+			out = append(out, c.parseIssue(ri))
+		}
+		if resp.IsLast || resp.NextPageToken == "" {
+			return out, nil
+		}
+		token = resp.NextPageToken
+	}
+}
+
+func (c *Client) Epics(ctx context.Context, projectKeys []string) ([]Issue, error) {
+	if len(projectKeys) == 0 {
+		return nil, nil
+	}
+	return c.Search(ctx, fmt.Sprintf("project in (%s) AND issuetype = Epic AND statusCategory != Done ORDER BY rank", strings.Join(projectKeys, ",")))
+}
+
+func (c *Client) Children(ctx context.Context, epicKeys []string) ([]Issue, error) {
+	var out []Issue
+	for start := 0; start < len(epicKeys); start += childChunk {
+		end := min(start+childChunk, len(epicKeys))
+		got, err := c.Search(ctx, fmt.Sprintf("parent in (%s) AND issuetype not in subTaskIssueTypes() ORDER BY rank", strings.Join(epicKeys[start:end], ",")))
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, got...)
+	}
+	return out, nil
+}
+
+func (c *Client) parseIssue(ri rawIssue) Issue {
+	is := Issue{Key: ri.Key}
+	f := ri.Fields
+	var s struct {
+		Summary   string `json:"summary"`
+		IssueType *struct {
+			Name string `json:"name"`
+		} `json:"issuetype"`
+		Status *struct {
+			Name           string `json:"name"`
+			StatusCategory struct {
+				Key string `json:"key"`
+			} `json:"statusCategory"`
+		} `json:"status"`
+		Assignee *struct {
+			DisplayName string `json:"displayName"`
+		} `json:"assignee"`
+		Priority *struct {
+			Name string `json:"name"`
+		} `json:"priority"`
+		Parent *struct {
+			Key string `json:"key"`
+		} `json:"parent"`
+		Project *struct {
+			Key string `json:"key"`
+		} `json:"project"`
+		Updated string `json:"updated"`
+	}
+	// Re-marshal the field map so one typed decode handles all standard fields.
+	if b, err := json.Marshal(f); err == nil {
+		_ = json.Unmarshal(b, &s)
+	}
+	is.Summary = s.Summary
+	if s.IssueType != nil {
+		is.IssueType = s.IssueType.Name
+	}
+	if s.Status != nil {
+		is.Status = s.Status.Name
+		is.StatusCategory = s.Status.StatusCategory.Key
+	}
+	if s.Assignee != nil {
+		is.Assignee = s.Assignee.DisplayName
+	}
+	if s.Priority != nil {
+		is.Priority = s.Priority.Name
+	}
+	if s.Parent != nil {
+		is.ParentKey = s.Parent.Key
+	}
+	if s.Project != nil {
+		is.ProjectKey = s.Project.Key
+	}
+	if t, err := time.Parse(jiraTimeLayout, s.Updated); err == nil {
+		is.Updated = t
+	}
+	if d := f["description"]; len(d) > 0 && string(d) != "null" {
+		is.DescriptionADF = d
+	}
+	if c.size.ID != "" {
+		is.Size = parseSize(f[c.size.ID])
+	}
+	return is
+}
+
+// parseSize reads a select ({"value":..}), text ("..") or number size value.
+func parseSize(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var obj struct {
+		Value string `json:"value"`
+	}
+	if json.Unmarshal(raw, &obj) == nil {
+		return obj.Value
+	}
+	var str string
+	if json.Unmarshal(raw, &str) == nil {
+		return str
+	}
+	var num float64
+	if json.Unmarshal(raw, &num) == nil {
+		return strconv.FormatFloat(num, 'f', -1, 64)
+	}
+	return ""
+}
