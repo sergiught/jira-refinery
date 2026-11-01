@@ -1,0 +1,167 @@
+package jira
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+)
+
+func TestIssueDetail(t *testing.T) {
+	c, _ := seeded(t)
+	d, err := c.Issue(context.Background(), "PAY-4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Key != "PAY-4" || d.Summary == "" || d.Size != "L" {
+		t.Fatalf("base fields: %+v", d.Issue)
+	}
+	if len(d.Comments) != 1 || d.Comments[0].Author != "Alice Tran" || d.Comments[0].Created.IsZero() || !strings.Contains(d.Comments[0].HTML, "design review") {
+		t.Fatalf("comments = %+v", d.Comments)
+	}
+	if len(d.Links) != 1 || d.Links[0].Direction != "outward" || d.Links[0].Type != "Blocks" || d.Links[0].Key != "PAY-5" || d.Links[0].Summary == "" {
+		t.Fatalf("links = %+v", d.Links)
+	}
+	if len(d.Subtasks) != 1 || d.Subtasks[0].Key != "PAY-16" {
+		t.Fatalf("subtasks = %+v", d.Subtasks)
+	}
+	if !strings.HasSuffix(d.BrowseURL, "/browse/PAY-4") || !strings.HasPrefix(d.BrowseURL, c.baseURL) {
+		t.Fatalf("BrowseURL = %q", d.BrowseURL)
+	}
+	if !strings.Contains(d.DescriptionHTML, "<p>") {
+		t.Fatalf("description html = %q", d.DescriptionHTML)
+	}
+	d5, err := c.Issue(context.Background(), "PAY-5")
+	if err != nil || len(d5.Links) != 1 || d5.Links[0].Direction != "inward" || d5.Links[0].Key != "PAY-4" {
+		t.Fatalf("inward link: %+v %v", d5.Links, err)
+	}
+}
+
+func TestIssueDetailSanitizes(t *testing.T) {
+	c, _ := seeded(t)
+	d, err := c.Issue(context.Background(), "PAY-14")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(d.DescriptionHTML, "<script") || !strings.Contains(d.DescriptionHTML, "<table") {
+		t.Fatalf("description = %q", d.DescriptionHTML)
+	}
+	if len(d.Comments) != 1 || strings.Contains(d.Comments[0].HTML, "onerror") {
+		t.Fatalf("comments = %+v", d.Comments)
+	}
+}
+
+func TestIssueNotFound(t *testing.T) {
+	c, _ := seeded(t)
+	_, err := c.Issue(context.Background(), "PAY-999")
+	var ae *APIError
+	if !errors.As(err, &ae) || ae.Status != 404 {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func sp(s string) *string { return &s }
+
+func TestCreateIssuePayload(t *testing.T) {
+	c, fake := seeded(t)
+	key, err := c.CreateIssue(context.Background(), IssueFields{
+		ProjectKey: sp("PAY"), IssueTypeID: sp("10001"), ParentKey: sp("PAY-12"),
+		Summary: sp("New thing"), Priority: sp("High"), Size: sp("M"),
+		DescriptionADF: json.RawMessage(`{"type":"doc","version":1,"content":[]}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body struct {
+		Fields map[string]json.RawMessage `json:"fields"`
+	}
+	var found bool
+	for _, r := range fake.Requests() {
+		if r.Method == "POST" && r.Path == "/rest/api/3/issue" {
+			found = true
+			if err := json.Unmarshal(r.Body, &body); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no create request")
+	}
+	var parent struct{ Key string }
+	var size struct{ Value string }
+	var prio struct{ Name string }
+	var it struct{ ID string }
+	var proj struct{ Key string }
+	for k, v := range map[string]any{"parent": &parent, "customfield_10050": &size, "priority": &prio, "issuetype": &it, "project": &proj} {
+		if err := json.Unmarshal(body.Fields[k], v); err != nil {
+			t.Fatalf("%s: %v", k, err)
+		}
+	}
+	if parent.Key != "PAY-12" || size.Value != "M" || prio.Name != "High" || it.ID != "10001" || proj.Key != "PAY" {
+		t.Fatalf("body = %s", body.Fields)
+	}
+	kids, err := c.Children(context.Background(), []string{"PAY-12"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ok bool
+	for _, k := range kids {
+		ok = ok || k.Key == key
+	}
+	if !ok {
+		t.Fatalf("created %s not in children %v", key, kids)
+	}
+	d, err := c.Issue(context.Background(), key)
+	if err != nil || d.Summary != "New thing" || d.Size != "M" {
+		t.Fatalf("fetch created: %+v %v", d.Issue, err)
+	}
+}
+
+func TestUpdateOnlySetFields(t *testing.T) {
+	c, fake := seeded(t)
+	if err := c.UpdateIssue(context.Background(), "PAY-4", IssueFields{Summary: sp("Renamed")}); err != nil {
+		t.Fatal(err)
+	}
+	var body struct {
+		Fields map[string]json.RawMessage `json:"fields"`
+	}
+	for _, r := range fake.Requests() {
+		if r.Method == "PUT" {
+			if err := json.Unmarshal(r.Body, &body); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if len(body.Fields) != 1 || string(body.Fields["summary"]) != `"Renamed"` {
+		t.Fatalf("fields = %v", body.Fields)
+	}
+	d, _ := c.Issue(context.Background(), "PAY-4")
+	if d.Summary != "Renamed" {
+		t.Fatalf("summary = %q", d.Summary)
+	}
+	err := c.UpdateIssue(context.Background(), "PAY-999", IssueFields{Summary: sp("x")})
+	var ae *APIError
+	if !errors.As(err, &ae) || ae.Status != 404 {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestSizeWriteShapes(t *testing.T) {
+	c := New("http://x", "a", "b", nil)
+	for kind, want := range map[string]string{"select": `{"value":"3"}`, "text": `"3"`, "number": `3`} {
+		c.SetSizeField(SizeField{ID: "cf", Kind: kind})
+		m, err := c.fieldsPayload(IssueFields{Size: sp("3")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(m["cf"])
+		if string(b) != want {
+			t.Errorf("%s: %s want %s", kind, b, want)
+		}
+	}
+	c.SetSizeField(SizeField{ID: "cf", Kind: "number"})
+	if _, err := c.fieldsPayload(IssueFields{Size: sp("abc")}); err == nil {
+		t.Error("want error for non-numeric size")
+	}
+}

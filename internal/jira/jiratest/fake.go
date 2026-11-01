@@ -33,6 +33,21 @@ type FakeIssue struct {
 	Updated                         time.Time
 	Description                     json.RawMessage // ADF; nil renders as null
 	Rank                            int             // ORDER BY rank
+	Comments                        []FakeComment
+	Links                           []FakeLink
+	RenderedHTML                    string // returned verbatim as renderedFields.description; crude ADF render when empty
+}
+
+// FakeComment is a comment; HTML is the rendered body, returned unsanitized.
+type FakeComment struct {
+	Author  string
+	Created time.Time
+	HTML    string
+}
+
+// FakeLink is an issue link. Direction is "outward" or "inward"; Key is the other issue.
+type FakeLink struct {
+	Type, Direction, Key string
 }
 
 type FakeIssueType struct {
@@ -186,6 +201,9 @@ func (f *Fake) routes() {
 	})
 	f.mux.HandleFunc("GET /rest/agile/1.0/board", f.handleBoards)
 	f.mux.HandleFunc("GET /rest/agile/1.0/board/{id}/project", f.handleBoardProjects)
+	f.mux.HandleFunc("GET /rest/api/3/issue/{key}", f.handleIssue)
+	f.mux.HandleFunc("POST /rest/api/3/issue", f.handleCreate)
+	f.mux.HandleFunc("PUT /rest/api/3/issue/{key}", f.handleUpdate)
 	f.mux.HandleFunc("GET /rest/api/3/field", f.handleFields)
 	f.mux.HandleFunc("POST /rest/api/3/search/jql", f.handleSearch)
 	f.mux.HandleFunc("GET /rest/api/3/issue/createmeta/{project}/issuetypes", f.handleIssueTypes)
@@ -454,4 +472,208 @@ func (f *Fake) handleIssueTypeFields(w http.ResponseWriter, r *http.Request) {
 	max = min(max, f.MetaPageSize)
 	lo, hi := window(startAt, max, len(fields))
 	writeJSON(w, 200, map[string]any{"fields": fields[lo:hi], "startAt": startAt, "maxResults": max, "total": len(fields)})
+}
+
+func escapeText(s string) string {
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
+}
+
+// adfToHTML crudely renders paragraphs and headings with escaped text.
+func adfToHTML(raw json.RawMessage) string {
+	var doc struct {
+		Content []struct {
+			Type  string `json:"type"`
+			Attrs struct {
+				Level int `json:"level"`
+			} `json:"attrs"`
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"content"`
+	}
+	if json.Unmarshal(raw, &doc) != nil {
+		return ""
+	}
+	var b strings.Builder
+	for _, n := range doc.Content {
+		var txt strings.Builder
+		for _, c := range n.Content {
+			txt.WriteString(escapeText(c.Text))
+		}
+		switch n.Type {
+		case "paragraph":
+			b.WriteString("<p>" + txt.String() + "</p>")
+		case "heading":
+			lvl := max(n.Attrs.Level, 1)
+			b.WriteString("<h" + strconv.Itoa(lvl) + ">" + txt.String() + "</h" + strconv.Itoa(lvl) + ">")
+		}
+	}
+	return b.String()
+}
+
+func notFound(w http.ResponseWriter) {
+	writeJSON(w, 404, map[string]any{"errorMessages": []string{"Issue does not exist or you do not have permission to see it."}})
+}
+
+func (f *Fake) isSubtask(typeName string) bool {
+	for _, t := range f.IssueTypes {
+		if t.Name == typeName {
+			return t.Subtask
+		}
+	}
+	return false
+}
+
+func (f *Fake) handleIssue(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	i, ok := f.Issues[r.PathValue("key")]
+	if !ok {
+		notFound(w)
+		return
+	}
+	want := map[string]bool{}
+	for _, n := range strings.Split(r.URL.Query().Get("fields"), ",") {
+		if n != "" {
+			want[n] = true
+		}
+	}
+	fields := f.fieldsJSON(i, want)
+	comments, rendered := []map[string]any{}, []map[string]any{}
+	for _, c := range i.Comments {
+		comments = append(comments, map[string]any{"author": map[string]any{"displayName": c.Author},
+			"created": c.Created.Format(TimeLayout), "body": commentADF(c.HTML)})
+		rendered = append(rendered, map[string]any{"body": c.HTML})
+	}
+	fields["comment"] = map[string]any{"comments": comments}
+	links := []map[string]any{}
+	for _, l := range i.Links {
+		other := map[string]any{"key": l.Key, "fields": map[string]any{"summary": ""}}
+		if o, ok := f.Issues[l.Key]; ok {
+			other["fields"] = map[string]any{"summary": o.Summary}
+		}
+		links = append(links, map[string]any{"type": map[string]any{"name": l.Type, "inward": "is " + l.Type + " by", "outward": l.Type},
+			l.Direction + "Issue": other})
+	}
+	fields["issuelinks"] = links
+	subs := []map[string]any{}
+	for _, c := range f.Issues {
+		if c.ParentKey == i.Key && f.isSubtask(c.IssueType) {
+			subs = append(subs, map[string]any{"key": c.Key, "fields": f.fieldsJSON(c, nil)})
+		}
+	}
+	sort.Slice(subs, func(a, b int) bool { return subs[a]["key"].(string) < subs[b]["key"].(string) })
+	fields["subtasks"] = subs
+	html := i.RenderedHTML
+	if html == "" {
+		html = adfToHTML(i.Description)
+	}
+	writeJSON(w, 200, map[string]any{"key": i.Key, "id": i.Key, "fields": fields,
+		"renderedFields": map[string]any{"description": html, "comment": map[string]any{"comments": rendered}}})
+}
+
+// commentADF wraps plain text as a minimal ADF doc for comment bodies.
+func commentADF(s string) json.RawMessage {
+	b, _ := json.Marshal(map[string]any{"type": "doc", "version": 1, "content": []any{
+		map[string]any{"type": "paragraph", "content": []any{map[string]any{"type": "text", "text": s}}}}})
+	return b
+}
+
+type writeBody struct {
+	Fields map[string]json.RawMessage `json:"fields"`
+}
+
+// applyFields applies a JIRA write body to an issue. The caller must hold f.mu.
+func (f *Fake) applyFields(i *FakeIssue, fields map[string]json.RawMessage) {
+	name := func(raw json.RawMessage) string {
+		var o struct{ Name, Value, Key, ID string }
+		_ = json.Unmarshal(raw, &o)
+		return o.Name
+	}
+	for k, raw := range fields {
+		switch k {
+		case "summary":
+			_ = json.Unmarshal(raw, &i.Summary)
+		case "priority":
+			i.Priority = name(raw)
+		case "description":
+			i.Description = raw
+			i.RenderedHTML = ""
+		case "parent":
+			var o struct{ Key string }
+			_ = json.Unmarshal(raw, &o)
+			i.ParentKey = o.Key
+		case "issuetype":
+			var o struct{ ID string }
+			_ = json.Unmarshal(raw, &o)
+			for _, t := range f.IssueTypes {
+				if t.ID == o.ID {
+					i.IssueType = t.Name
+				}
+			}
+		case "project":
+			var o struct{ Key string }
+			_ = json.Unmarshal(raw, &o)
+			i.ProjectKey = o.Key
+		case f.SizeField.ID:
+			var o struct{ Value string }
+			var str string
+			var num float64
+			switch {
+			case json.Unmarshal(raw, &o) == nil && o.Value != "":
+				i.Size = o.Value
+			case json.Unmarshal(raw, &str) == nil:
+				i.Size = str
+			case json.Unmarshal(raw, &num) == nil:
+				i.Size = strconv.FormatFloat(num, 'f', -1, 64)
+			}
+		}
+	}
+	i.Updated = time.Now().UTC().Truncate(time.Millisecond)
+}
+
+func (f *Fake) handleCreate(w http.ResponseWriter, r *http.Request) {
+	var b writeBody
+	if err := json.NewDecoder(r.Body).Decode(&b); err != nil || b.Fields == nil {
+		writeJSON(w, 400, map[string]any{"errorMessages": []string{"bad body"}})
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var proj struct{ Key string }
+	_ = json.Unmarshal(b.Fields["project"], &proj)
+	if proj.Key == "" {
+		writeJSON(w, 400, map[string]any{"errors": map[string]string{"project": "project is required"}})
+		return
+	}
+	n := 0
+	for k := range f.Issues {
+		if p, num, ok := strings.Cut(k, "-"); ok && p == proj.Key {
+			if v, err := strconv.Atoi(num); err == nil && v > n {
+				n = v
+			}
+		}
+	}
+	key := proj.Key + "-" + strconv.Itoa(n+1)
+	i := &FakeIssue{Key: key, Status: "To Do", StatusCategory: "new", Rank: len(f.Issues)}
+	f.applyFields(i, b.Fields)
+	f.Issues[key] = i
+	writeJSON(w, 201, map[string]any{"id": strconv.Itoa(10000 + len(f.Issues)), "key": key, "self": "/rest/api/3/issue/" + key})
+}
+
+func (f *Fake) handleUpdate(w http.ResponseWriter, r *http.Request) {
+	var b writeBody
+	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+		writeJSON(w, 400, map[string]any{"errorMessages": []string{"bad body"}})
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	i, ok := f.Issues[r.PathValue("key")]
+	if !ok {
+		notFound(w)
+		return
+	}
+	f.applyFields(i, b.Fields)
+	w.WriteHeader(204)
 }

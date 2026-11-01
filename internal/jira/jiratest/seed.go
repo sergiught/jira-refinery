@@ -112,4 +112,13 @@ func (f *Fake) Seed() {
 		}
 		add(is)
 	}
+
+	t := now.Add(-time.Hour)
+	f.Issues["PAY-14"].RenderedHTML = "<p>Customers ask why payouts are late. <script>alert(1)</script></p><table><tr><th>Region</th><th>Delay</th></tr><tr><td>EU</td><td>1 day</td></tr></table>"
+	f.Issues["PAY-14"].Comments = []FakeComment{{Author: "Bo Kerr", Created: t, HTML: "<p>see <img src=x onerror=alert(1)></p>"}}
+	f.Issues["PAY-4"].Comments = []FakeComment{{Author: "Alice Tran", Created: t, HTML: "<p>Needs design review</p>"}}
+	f.Issues["PAY-4"].Links = []FakeLink{{Type: "Blocks", Direction: "outward", Key: "PAY-5"}}
+	f.Issues["PAY-5"].Links = []FakeLink{{Type: "Blocks", Direction: "inward", Key: "PAY-4"}}
+	f.Issues["PAY-16"] = &FakeIssue{Key: "PAY-16", Summary: "Write 3DS2 test cases", IssueType: "Subtask", Status: "To Do",
+		StatusCategory: "new", Priority: "Low", ParentKey: "PAY-4", ProjectKey: "PAY", Updated: now, Rank: len(f.Issues)}
 }
