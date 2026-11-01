@@ -1,0 +1,1824 @@
+{
+ "issues": [
+  {
+   "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+   "id": "10015",
+   "self": "https://example.atlassian.net/rest/api/3/issue/10015",
+   "key": "TLC-3",
+   "fields": {
+    "summary": "Show batch number in assessment progress",
+    "issuetype": {
+     "self": "https://example.atlassian.net/rest/api/3/issuetype/10005",
+     "id": "10005",
+     "description": "Stories track functionality or features expressed as user goals.",
+     "iconUrl": "https://example.atlassian.net/rest/api/2/universal_avatar/view/type/issuetype/avatar/10300?size=medium",
+     "name": "Story",
+     "subtask": false,
+     "avatarId": 10300,
+     "hierarchyLevel": 0
+    },
+    "parent": {
+     "id": "10013",
+     "key": "TLC-1",
+     "self": "https://example.atlassian.net/rest/api/3/issue/10013",
+     "fields": {
+      "summary": "Assessment quality improvements",
+      "status": {
+       "self": "https://example.atlassian.net/rest/api/3/status/10006",
+       "description": "",
+       "iconUrl": "https://example.atlassian.net/images/icons/statuses/generic.png",
+       "name": "To Do",
+       "id": "10006",
+       "statusCategory": {
+        "self": "https://example.atlassian.net/rest/api/3/statuscategory/2",
+        "id": 2,
+        "key": "new",
+        "colorName": "blue-gray",
+        "name": "To Do"
+       }
+      },
+      "priority": {
+       "self": "https://example.atlassian.net/rest/api/3/priority/3",
+       "iconUrl": "https://example.atlassian.net/images/icons/priorities/medium_new.svg",
+       "name": "Medium",
+       "id": "3"
+      },
+      "issuetype": {
+       "self": "https://example.atlassian.net/rest/api/3/issuetype/10000",
+       "id": "10000",
+       "description": "A big user story that needs to be broken down. Created by Jira Software - do not edit or delete.",
+       "iconUrl": "https://example.atlassian.net/images/icons/issuetypes/epic.svg",
+       "name": "Epic",
+       "subtask": false,
+       "hierarchyLevel": 1
+      }
+     }
+    },
+    "project": {
+     "self": "https://example.atlassian.net/rest/api/3/project/10002",
+     "id": "10002",
+     "key": "TLC",
+     "name": "TLJV Company",
+     "projectTypeKey": "software",
+     "simplified": false,
+     "avatarUrls": {}
+    },
+    "description": {
+     "type": "doc",
+     "version": 1,
+     "content": [
+      {
+       "type": "heading",
+       "attrs": {
+        "level": 2
+       },
+       "content": [
+        {
+         "type": "text",
+         "text": "Context"
+        }
+       ]
+      },
+      {
+       "type": "paragraph",
+       "content": [
+        {
+         "type": "text",
+         "text": "Assessments are batched 20 tickets per claude run (internal/app/assess.go). Large epics with 60+ tickets take several minutes and users cannot tell which batch is running."
+        }
+       ]
+      },
+      {
+       "type": "heading",
+       "attrs": {
+        "level": 2
+       },
+       "content": [
+        {
+         "type": "text",
+         "text": "Ask"
+        }
+       ]
+      },
+      {
+       "type": "paragraph",
+       "content": [
+        {
+         "type": "text",
+         "text": "Show the current batch number next to the per-epic progress in the left pane."
+        }
+       ]
+      },
+      {
+       "type": "heading",
+       "attrs": {
+        "level": 2
+       },
+       "content": [
+        {
+         "type": "text",
+         "text": "Acceptance criteria"
+        }
+       ]
+      },
+      {
+       "type": "bulletList",
+       "content": [
+        {
+         "type": "listItem",
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "Progress reads 'batch 2/3' while running"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "listItem",
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "Cancel still stops the run within 2s"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "listItem",
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "No change to the assess.progress event for existing fields"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "heading",
+       "attrs": {
+        "level": 2
+       },
+       "content": [
+        {
+         "type": "text",
+         "text": "Notes"
+        }
+       ]
+      },
+      {
+       "type": "paragraph",
+       "content": [
+        {
+         "type": "text",
+         "text": "assess.js renders progress; the event is published from setProgress."
+        }
+       ]
+      }
+     ]
+    },
+    "assignee": null,
+    "customfield_10044": {
+     "self": "https://example.atlassian.net/rest/api/3/customFieldOption/10021",
+     "value": "S",
+     "id": "10021"
+    },
+    "priority": {
+     "self": "https://example.atlassian.net/rest/api/3/priority/2",
+     "iconUrl": "https://example.atlassian.net/images/icons/priorities/high_new.svg",
+     "name": "High",
+     "id": "2"
+    },
+    "updated": "2026-11-01T18:29:18.955+0100",
+    "status": {
+     "self": "https://example.atlassian.net/rest/api/3/status/10006",
+     "description": "",
+     "iconUrl": "https://example.atlassian.net/images/icons/statuses/generic.png",
+     "name": "To Do",
+     "id": "10006",
+     "statusCategory": {
+      "self": "https://example.atlassian.net/rest/api/3/statuscategory/2",
+      "id": 2,
+      "key": "new",
+      "colorName": "blue-gray",
+      "name": "To Do"
+     }
+    }
+   }
+  },
+  {
+   "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+   "id": "10016",
+   "self": "https://example.atlassian.net/rest/api/3/issue/10016",
+   "key": "TLC-4",
+   "fields": {
+    "summary": "Use verdict threshold table in assess prompt",
+    "issuetype": {
+     "self": "https://example.atlassian.net/rest/api/3/issuetype/10005",
+     "id": "10005",
+     "description": "Stories track functionality or features expressed as user goals.",
+     "iconUrl": "https://example.atlassian.net/rest/api/2/universal_avatar/view/type/issuetype/avatar/10300?size=medium",
+     "name": "Story",
+     "subtask": false,
+     "avatarId": 10300,
+     "hierarchyLevel": 0
+    },
+    "parent": {
+     "id": "10013",
+     "key": "TLC-1",
+     "self": "https://example.atlassian.net/rest/api/3/issue/10013",
+     "fields": {
+      "summary": "Assessment quality improvements",
+      "status": {
+       "self": "https://example.atlassian.net/rest/api/3/status/10006",
+       "description": "",
+       "iconUrl": "https://example.atlassian.net/images/icons/statuses/generic.png",
+       "name": "To Do",
+       "id": "10006",
+       "statusCategory": {
+        "self": "https://example.atlassian.net/rest/api/3/statuscategory/2",
+        "id": 2,
+        "key": "new",
+        "colorName": "blue-gray",
+        "name": "To Do"
+       }
+      },
+      "priority": {
+       "self": "https://example.atlassian.net/rest/api/3/priority/3",
+       "iconUrl": "https://example.atlassian.net/images/icons/priorities/medium_new.svg",
+       "name": "Medium",
+       "id": "3"
+      },
+      "issuetype": {
+       "self": "https://example.atlassian.net/rest/api/3/issuetype/10000",
+       "id": "10000",
+       "description": "A big user story that needs to be broken down. Created by Jira Software - do not edit or delete.",
+       "iconUrl": "https://example.atlassian.net/images/icons/issuetypes/epic.svg",
+       "name": "Epic",
+       "subtask": false,
+       "hierarchyLevel": 1
+      }
+     }
+    },
+    "project": {
+     "self": "https://example.atlassian.net/rest/api/3/project/10002",
+     "id": "10002",
+     "key": "TLC",
+     "name": "TLJV Company",
+     "projectTypeKey": "software",
+     "simplified": false,
+     "avatarUrls": {}
+    },
+    "description": {
+     "type": "doc",
+     "version": 1,
+     "content": [
+      {
+       "type": "heading",
+       "attrs": {
+        "level": 2
+       },
+       "content": [
+        {
+         "type": "text",
+         "text": "Context"
+        }
+       ]
+      },
+      {
+       "type": "paragraph",
+       "content": [
+        {
+         "type": "text",
+         "text": "Verdict thresholds per missing item, agreed in planning:"
+        }
+       ]
+      },
+      {
+       "type": "table",
+       "attrs": {
+        "isNumberColumnEnabled": false,
+        "layout": "default"
+       },
+       "content": [
+        {
+         "type": "tableRow",
+         "content": [
+          {
+           "type": "tableHeader",
+           "attrs": {},
+           "content": [
+            {
+             "type": "paragraph",
+             "content": [
+              {
+               "type": "text",
+               "text": "Missing"
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "tableHeader",
+           "attrs": {},
+           "content": [
+            {
+             "type": "paragraph",
+             "content": [
+              {
+               "type": "text",
+               "text": "Verdict"
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "tableHeader",
+           "attrs": {},
+           "content": [
+            {
+             "type": "paragraph",
+             "content": [
+              {
+               "type": "text",
+               "text": "Example"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "tableRow",
+         "content": [
+          {
+           "type": "tableCell",
+           "attrs": {},
+           "content": [
+            {
+             "type": "paragraph",
+             "content": [
+              {
+               "type": "text",
+               "text": "context"
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "tableCell",
+           "attrs": {},
+           "content": [
+            {
+             "type": "paragraph",
+             "content": [
+              {
+               "type": "text",
+               "text": "needs_work"
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "tableCell",
+           "attrs": {},
+           "content": [
+            {
+             "type": "paragraph",
+             "content": [
+              {
+               "type": "text",
+               "text": "No background on why"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "tableRow",
+         "content": [
+          {
+           "type": "tableCell",
+           "attrs": {},
+           "content": [
+            {
+             "type": "paragraph",
+             "content": [
+              {
+               "type": "text",
+               "text": "acceptance_criteria"
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "tableCell",
+           "attrs": {},
+           "content": [
+            {
+             "type": "paragraph",
+             "content": [
+              {
+               "type": "text",
+               "text": "not_ready"
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "tableCell",
+           "attrs": {},
+           "content": [
+            {
+             "type": "paragraph",
+             "content": [
+              {
+               "type": "text",
+               "text": "No testable outcome"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "tableRow",
+         "content": [
+          {
+           "type": "tableCell",
+           "attrs": {},
+           "content": [
+            {
+             "type": "paragraph",
+             "content": [
+              {
+               "type": "text",
+               "text": "clear_ask"
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "tableCell",
+           "attrs": {},
+           "content": [
+            {
+             "type": "paragraph",
+             "content": [
+              {
+               "type": "text",
+               "text": "not_ready"
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "tableCell",
+           "attrs": {},
+           "content": [
+            {
+             "type": "paragraph",
+             "content": [
+              {
+               "type": "text",
+               "text": "Says 'look into X'"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "paragraph",
+       "content": [
+        {
+         "type": "text",
+         "text": "Apply these thresholds in the assessment prompt."
+        }
+       ]
+      }
+     ]
+    },
+    "assignee": null,
+    "customfield_10044": {
+     "self": "https://example.atlassian.net/rest/api/3/customFieldOption/10022",
+     "value": "M",
+     "id": "10022"
+    },
+    "priority": {
+     "self": "https://example.atlassian.net/rest/api/3/priority/3",
+     "iconUrl": "https://example.atlassian.net/images/icons/priorities/medium_new.svg",
+     "name": "Medium",
+     "id": "3"
+    },
+    "updated": "2026-11-01T18:29:19.505+0100",
+    "status": {
+     "self": "https://example.atlassian.net/rest/api/3/status/10006",
+     "description": "",
+     "iconUrl": "https://example.atlassian.net/images/icons/statuses/generic.png",
+     "name": "To Do",
+     "id": "10006",
+     "statusCategory": {
+      "self": "https://example.atlassian.net/rest/api/3/statuscategory/2",
+      "id": 2,
+      "key": "new",
+      "colorName": "blue-gray",
+      "name": "To Do"
+     }
+    }
+   }
+  },
+  {
+   "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+   "id": "10017",
+   "self": "https://example.atlassian.net/rest/api/3/issue/10017",
+   "key": "TLC-5",
+   "fields": {
+    "summary": "assessment is slow",
+    "issuetype": {
+     "self": "https://example.atlassian.net/rest/api/3/issuetype/10010",
+     "id": "10010",
+     "description": "A small, distinct piece of work.",
+     "iconUrl": "https://example.atlassian.net/rest/api/2/universal_avatar/view/type/issuetype/avatar/10318?size=medium",
+     "name": "Task",
+     "subtask": false,
+     "avatarId": 10318,
+     "hierarchyLevel": 0
+    },
+    "parent": {
+     "id": "10013",
+     "key": "TLC-1",
+     "self": "https://example.atlassian.net/rest/api/3/issue/10013",
+     "fields": {
+      "summary": "Assessment quality improvements",
+      "status": {
+       "self": "https://example.atlassian.net/rest/api/3/status/10006",
+       "description": "",
+       "iconUrl": "https://example.atlassian.net/images/icons/statuses/generic.png",
+       "name": "To Do",
+       "id": "10006",
+       "statusCategory": {
+        "self": "https://example.atlassian.net/rest/api/3/statuscategory/2",
+        "id": 2,
+        "key": "new",
+        "colorName": "blue-gray",
+        "name": "To Do"
+       }
+      },
+      "priority": {
+       "self": "https://example.atlassian.net/rest/api/3/priority/3",
+       "iconUrl": "https://example.atlassian.net/images/icons/priorities/medium_new.svg",
+       "name": "Medium",
+       "id": "3"
+      },
+      "issuetype": {
+       "self": "https://example.atlassian.net/rest/api/3/issuetype/10000",
+       "id": "10000",
+       "description": "A big user story that needs to be broken down. Created by Jira Software - do not edit or delete.",
+       "iconUrl": "https://example.atlassian.net/images/icons/issuetypes/epic.svg",
+       "name": "Epic",
+       "subtask": false,
+       "hierarchyLevel": 1
+      }
+     }
+    },
+    "project": {
+     "self": "https://example.atlassian.net/rest/api/3/project/10002",
+     "id": "10002",
+     "key": "TLC",
+     "name": "TLJV Company",
+     "projectTypeKey": "software",
+     "simplified": false,
+     "avatarUrls": {}
+    },
+    "description": {
+     "type": "doc",
+     "version": 1,
+     "content": [
+      {
+       "type": "paragraph",
+       "content": [
+        {
+         "type": "text",
+         "text": "make it faster"
+        }
+       ]
+      }
+     ]
+    },
+    "assignee": null,
+    "customfield_10044": null,
+    "priority": {
+     "self": "https://example.atlassian.net/rest/api/3/priority/4",
+     "iconUrl": "https://example.atlassian.net/images/icons/priorities/low_new.svg",
+     "name": "Low",
+     "id": "4"
+    },
+    "updated": "2026-11-01T18:29:19.969+0100",
+    "status": {
+     "self": "https://example.atlassian.net/rest/api/3/status/10006",
+     "description": "",
+     "iconUrl": "https://example.atlassian.net/images/icons/statuses/generic.png",
+     "name": "To Do",
+     "id": "10006",
+     "statusCategory": {
+      "self": "https://example.atlassian.net/rest/api/3/statuscategory/2",
+      "id": 2,
+      "key": "new",
+      "colorName": "blue-gray",
+      "name": "To Do"
+     }
+    }
+   }
+  },
+  {
+   "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+   "id": "10018",
+   "self": "https://example.atlassian.net/rest/api/3/issue/10018",
+   "key": "TLC-6",
+   "fields": {
+    "summary": "Re-assess only changed tickets",
+    "issuetype": {
+     "self": "https://example.atlassian.net/rest/api/3/issuetype/10005",
+     "id": "10005",
+     "description": "Stories track functionality or features expressed as user goals.",
+     "iconUrl": "https://example.atlassian.net/rest/api/2/universal_avatar/view/type/issuetype/avatar/10300?size=medium",
+     "name": "Story",
+     "subtask": false,
+     "avatarId": 10300,
+     "hierarchyLevel": 0
+    },
+    "parent": {
+     "id": "10013",
+     "key": "TLC-1",
+     "self": "https://example.atlassian.net/rest/api/3/issue/10013",
+     "fields": {
+      "summary": "Assessment quality improvements",
+      "status": {
+       "self": "https://example.atlassian.net/rest/api/3/status/10006",
+       "description": "",
+       "iconUrl": "https://example.atlassian.net/images/icons/statuses/generic.png",
+       "name": "To Do",
+       "id": "10006",
+       "statusCategory": {
+        "self": "https://example.atlassian.net/rest/api/3/statuscategory/2",
+        "id": 2,
+        "key": "new",
+        "colorName": "blue-gray",
+        "name": "To Do"
+       }
+      },
+      "priority": {
+       "self": "https://example.atlassian.net/rest/api/3/priority/3",
+       "iconUrl": "https://example.atlassian.net/images/icons/priorities/medium_new.svg",
+       "name": "Medium",
+       "id": "3"
+      },
+      "issuetype": {
+       "self": "https://example.atlassian.net/rest/api/3/issuetype/10000",
+       "id": "10000",
+       "description": "A big user story that needs to be broken down. Created by Jira Software - do not edit or delete.",
+       "iconUrl": "https://example.atlassian.net/images/icons/issuetypes/epic.svg",
+       "name": "Epic",
+       "subtask": false,
+       "hierarchyLevel": 1
+      }
+     }
+    },
+    "project": {
+     "self": "https://example.atlassian.net/rest/api/3/project/10002",
+     "id": "10002",
+     "key": "TLC",
+     "name": "TLJV Company",
+     "projectTypeKey": "software",
+     "simplified": false,
+     "avatarUrls": {}
+    },
+    "description": {
+     "type": "doc",
+     "version": 1,
+     "content": [
+      {
+       "type": "heading",
+       "attrs": {
+        "level": 2
+       },
+       "content": [
+        {
+         "type": "text",
+         "text": "Context"
+        }
+       ]
+      },
+      {
+       "type": "paragraph",
+       "content": [
+        {
+         "type": "text",
+         "text": "The epic detail pane has a "
+        },
+        {
+         "type": "text",
+         "text": "Resume (only missing/changed)",
+         "marks": [
+          {
+           "type": "strong"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "text": " button ("
+        },
+        {
+         "type": "text",
+         "text": "internal/web/static/detail.js:49-53",
+         "marks": [
+          {
+           "type": "code"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "text": "). It calls "
+        },
+        {
+         "type": "text",
+         "text": "AssessEpic(epic, true)",
+         "marks": [
+          {
+           "type": "code"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "text": ", and "
+        },
+        {
+         "type": "text",
+         "text": "runEpic",
+         "marks": [
+          {
+           "type": "code"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "text": " ("
+        },
+        {
+         "type": "text",
+         "text": "internal/app/assess.go:216-222",
+         "marks": [
+          {
+           "type": "code"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "text": ") then re-assesses every non-draft ticket that either has "
+        },
+        {
+         "type": "text",
+         "text": "no assessment",
+         "marks": [
+          {
+           "type": "strong"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "text": " or is "
+        },
+        {
+         "type": "text",
+         "text": "stale",
+         "marks": [
+          {
+           "type": "strong"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "text": ". A ticket is stale when its JIRA "
+        },
+        {
+         "type": "text",
+         "text": "Updated",
+         "marks": [
+          {
+           "type": "code"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "text": " is after the "
+        },
+        {
+         "type": "text",
+         "text": "IssueUpdated",
+         "marks": [
+          {
+           "type": "code"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "text": " stored with its assessment ("
+        },
+        {
+         "type": "text",
+         "text": "internal/app/app.go:249",
+         "marks": [
+          {
+           "type": "code"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "text": ")."
+        }
+       ]
+      },
+      {
+       "type": "paragraph",
+       "content": [
+        {
+         "type": "text",
+         "text": "Users want to refresh only the tickets that changed in JIRA since they were assessed, without also picking up tickets that were never assessed. Large epics often have many unassessed tickets, so today that refresh costs a much longer Claude run. No mode does this yet."
+        }
+       ]
+      },
+      {
+       "type": "heading",
+       "attrs": {
+        "level": 2
+       },
+       "content": [
+        {
+         "type": "text",
+         "text": "Ask"
+        }
+       ]
+      },
+      {
+       "type": "paragraph",
+       "content": [
+        {
+         "type": "text",
+         "text": "Add a third assessment scope, \"changed only\": re-assess non-draft tickets that "
+        },
+        {
+         "type": "text",
+         "text": "have",
+         "marks": [
+          {
+           "type": "strong"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "text": " an assessment "
+        },
+        {
+         "type": "text",
+         "text": "and",
+         "marks": [
+          {
+           "type": "strong"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "text": " are stale. Skip unassessed tickets and up-to-date ones."
+        }
+       ]
+      },
+      {
+       "type": "orderedList",
+       "content": [
+        {
+         "type": "listItem",
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "Backend (",
+             "marks": [
+              {
+               "type": "strong"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": "internal/app/assess.go",
+             "marks": [
+              {
+               "type": "code"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": "):",
+             "marks": [
+              {
+               "type": "strong"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": " replace the "
+            },
+            {
+             "type": "text",
+             "text": "onlyMissingOrStale bool",
+             "marks": [
+              {
+               "type": "code"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": " parameter of "
+            },
+            {
+             "type": "text",
+             "text": "AssessEpic",
+             "marks": [
+              {
+               "type": "code"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": " and "
+            },
+            {
+             "type": "text",
+             "text": "runEpic",
+             "marks": [
+              {
+               "type": "code"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": " with a small scope type that has three values: all, missing-or-stale, changed-only. Update every call site, including "
+            },
+            {
+             "type": "text",
+             "text": "AssessAll",
+             "marks": [
+              {
+               "type": "code"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": ", which keeps using \"all\"."
+            }
+           ]
+          },
+          {
+           "type": "bulletList",
+           "content": [
+            {
+             "type": "listItem",
+             "content": [
+              {
+               "type": "paragraph",
+               "content": [
+                {
+                 "type": "text",
+                 "text": "Changed-only filter: keep a row only if "
+                },
+                {
+                 "type": "text",
+                 "text": "row.Assessment != nil && row.Stale",
+                 "marks": [
+                  {
+                   "type": "code"
+                  }
+                 ]
+                },
+                {
+                 "type": "text",
+                 "text": "."
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "listItem",
+             "content": [
+              {
+               "type": "paragraph",
+               "content": [
+                {
+                 "type": "text",
+                 "text": "If changed-only finds no tickets, set the epic's progress to "
+                },
+                {
+                 "type": "text",
+                 "text": "done",
+                 "marks": [
+                  {
+                   "type": "code"
+                  }
+                 ]
+                },
+                {
+                 "type": "text",
+                 "text": " with "
+                },
+                {
+                 "type": "text",
+                 "text": "Total: 0",
+                 "marks": [
+                  {
+                   "type": "code"
+                  }
+                 ]
+                },
+                {
+                 "type": "text",
+                 "text": " and make "
+                },
+                {
+                 "type": "text",
+                 "text": "no",
+                 "marks": [
+                  {
+                   "type": "strong"
+                  }
+                 ]
+                },
+                {
+                 "type": "text",
+                 "text": " Claude calls. Don't regenerate the summary."
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "listItem",
+             "content": [
+              {
+               "type": "paragraph",
+               "content": [
+                {
+                 "type": "text",
+                 "text": "Otherwise assess the selected tickets in batches as today, then regenerate the epic summary over all rows, as the other scopes do."
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "listItem",
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "API (",
+             "marks": [
+              {
+               "type": "strong"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": "internal/web/api.go",
+             "marks": [
+              {
+               "type": "code"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": ", ",
+             "marks": [
+              {
+               "type": "strong"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": "POST /api/assess",
+             "marks": [
+              {
+               "type": "code"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": "):",
+             "marks": [
+              {
+               "type": "strong"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": " accept a new boolean "
+            },
+            {
+             "type": "text",
+             "text": "only_changed",
+             "marks": [
+              {
+               "type": "code"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": " alongside the existing "
+            },
+            {
+             "type": "text",
+             "text": "only_missing_or_stale",
+             "marks": [
+              {
+               "type": "code"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": "."
+            }
+           ]
+          },
+          {
+           "type": "bulletList",
+           "content": [
+            {
+             "type": "listItem",
+             "content": [
+              {
+               "type": "paragraph",
+               "content": [
+                {
+                 "type": "text",
+                 "text": "If both are true, return 400."
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "listItem",
+             "content": [
+              {
+               "type": "paragraph",
+               "content": [
+                {
+                 "type": "text",
+                 "text": "only_changed",
+                 "marks": [
+                  {
+                   "type": "code"
+                  }
+                 ]
+                },
+                {
+                 "type": "text",
+                 "text": " only applies when "
+                },
+                {
+                 "type": "text",
+                 "text": "epic",
+                 "marks": [
+                  {
+                   "type": "code"
+                  }
+                 ]
+                },
+                {
+                 "type": "text",
+                 "text": " is set. Leave assess-all as it is."
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "listItem",
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "UI (",
+             "marks": [
+              {
+               "type": "strong"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": "internal/web/static/detail.js",
+             "marks": [
+              {
+               "type": "code"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": ", ",
+             "marks": [
+              {
+               "type": "strong"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": "assess.js",
+             "marks": [
+              {
+               "type": "code"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": "):",
+             "marks": [
+              {
+               "type": "strong"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": " when the epic's health has "
+            },
+            {
+             "type": "text",
+             "text": "Stale: true",
+             "marks": [
+              {
+               "type": "code"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": ", show a "
+            },
+            {
+             "type": "text",
+             "text": "Re-assess changed only",
+             "marks": [
+              {
+               "type": "strong"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": " button (id "
+            },
+            {
+             "type": "text",
+             "text": "assess-changed",
+             "marks": [
+              {
+               "type": "code"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": ") next to the existing buttons. It posts "
+            },
+            {
+             "type": "text",
+             "text": "{ epic, only_changed: true }",
+             "marks": [
+              {
+               "type": "code"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": ". Keep the existing Resume button and when it appears unchanged."
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "heading",
+       "attrs": {
+        "level": 2
+       },
+       "content": [
+        {
+         "type": "text",
+         "text": "Acceptance criteria"
+        }
+       ]
+      },
+      {
+       "type": "bulletList",
+       "content": [
+        {
+         "type": "listItem",
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "Setup: an epic with one stale assessed ticket, one fresh assessed ticket and one unassessed ticket. Running changed-only sends exactly one assessment batch, containing only the stale ticket, and then one summary call. Progress ends at "
+            },
+            {
+             "type": "text",
+             "text": "done",
+             "marks": [
+              {
+               "type": "code"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": " with "
+            },
+            {
+             "type": "text",
+             "text": "Total == 1",
+             "marks": [
+              {
+               "type": "code"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": "."
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "listItem",
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "With changed-only and no stale tickets, the epic ends at "
+            },
+            {
+             "type": "text",
+             "text": "done",
+             "marks": [
+              {
+               "type": "code"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": " with "
+            },
+            {
+             "type": "text",
+             "text": "Total == 0",
+             "marks": [
+              {
+               "type": "code"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": ", and the fake runner gets zero requests."
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "listItem",
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "TestAssessResumeOnlyMissingOrStale",
+             "marks": [
+              {
+               "type": "code"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": " ("
+            },
+            {
+             "type": "text",
+             "text": "internal/app/claude_test.go:303",
+             "marks": [
+              {
+               "type": "code"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": ") passes unchanged in behaviour. Only the call signature may change."
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "listItem",
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "POST /api/assess",
+             "marks": [
+              {
+               "type": "code"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": " with "
+            },
+            {
+             "type": "text",
+             "text": "{\"epic\":\"X\",\"only_changed\":true}",
+             "marks": [
+              {
+               "type": "code"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": " starts a changed-only run. With both flags true it returns 400. An API test covers both cases."
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "listItem",
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "The "
+            },
+            {
+             "type": "text",
+             "text": "Re-assess changed only",
+             "marks": [
+              {
+               "type": "strong"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": " button shows only when "
+            },
+            {
+             "type": "text",
+             "text": "Health.Stale",
+             "marks": [
+              {
+               "type": "code"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": " is true, and clicking it posts "
+            },
+            {
+             "type": "text",
+             "text": "only_changed: true",
+             "marks": [
+              {
+               "type": "code"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": "."
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "listItem",
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "go test ./...",
+             "marks": [
+              {
+               "type": "code"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": " passes."
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "heading",
+       "attrs": {
+        "level": 2
+       },
+       "content": [
+        {
+         "type": "text",
+         "text": "Notes"
+        }
+       ]
+      },
+      {
+       "type": "bulletList",
+       "content": [
+        {
+         "type": "listItem",
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "Decision: this is a separate button, not a checkbox on Resume. That matches the existing one-click actions and avoids extra UI state."
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "listItem",
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "Assess-all keeps assessing everything. A changed-only assess-all can be its own ticket if someone asks for it."
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "listItem",
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "Drafts stay excluded through "
+            },
+            {
+             "type": "text",
+             "text": "nonDraft",
+             "marks": [
+              {
+               "type": "code"
+              }
+             ]
+            },
+            {
+             "type": "text",
+             "text": ", as they are today."
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    "assignee": null,
+    "customfield_10044": {
+     "self": "https://example.atlassian.net/rest/api/3/customFieldOption/10022",
+     "value": "M",
+     "id": "10022"
+    },
+    "priority": {
+     "self": "https://example.atlassian.net/rest/api/3/priority/3",
+     "iconUrl": "https://example.atlassian.net/images/icons/priorities/medium_new.svg",
+     "name": "Medium",
+     "id": "3"
+    },
+    "updated": "2026-11-01T18:49:27.473+0100",
+    "status": {
+     "self": "https://example.atlassian.net/rest/api/3/status/10006",
+     "description": "",
+     "iconUrl": "https://example.atlassian.net/images/icons/statuses/generic.png",
+     "name": "To Do",
+     "id": "10006",
+     "statusCategory": {
+      "self": "https://example.atlassian.net/rest/api/3/statuscategory/2",
+      "id": 2,
+      "key": "new",
+      "colorName": "blue-gray",
+      "name": "To Do"
+     }
+    }
+   }
+  },
+  {
+   "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+   "id": "10019",
+   "self": "https://example.atlassian.net/rest/api/3/issue/10019",
+   "key": "TLC-7",
+   "fields": {
+    "summary": "Fix summary",
+    "issuetype": {
+     "self": "https://example.atlassian.net/rest/api/3/issuetype/10010",
+     "id": "10010",
+     "description": "A small, distinct piece of work.",
+     "iconUrl": "https://example.atlassian.net/rest/api/2/universal_avatar/view/type/issuetype/avatar/10318?size=medium",
+     "name": "Task",
+     "subtask": false,
+     "avatarId": 10318,
+     "hierarchyLevel": 0
+    },
+    "parent": {
+     "id": "10013",
+     "key": "TLC-1",
+     "self": "https://example.atlassian.net/rest/api/3/issue/10013",
+     "fields": {
+      "summary": "Assessment quality improvements",
+      "status": {
+       "self": "https://example.atlassian.net/rest/api/3/status/10006",
+       "description": "",
+       "iconUrl": "https://example.atlassian.net/images/icons/statuses/generic.png",
+       "name": "To Do",
+       "id": "10006",
+       "statusCategory": {
+        "self": "https://example.atlassian.net/rest/api/3/statuscategory/2",
+        "id": 2,
+        "key": "new",
+        "colorName": "blue-gray",
+        "name": "To Do"
+       }
+      },
+      "priority": {
+       "self": "https://example.atlassian.net/rest/api/3/priority/3",
+       "iconUrl": "https://example.atlassian.net/images/icons/priorities/medium_new.svg",
+       "name": "Medium",
+       "id": "3"
+      },
+      "issuetype": {
+       "self": "https://example.atlassian.net/rest/api/3/issuetype/10000",
+       "id": "10000",
+       "description": "A big user story that needs to be broken down. Created by Jira Software - do not edit or delete.",
+       "iconUrl": "https://example.atlassian.net/images/icons/issuetypes/epic.svg",
+       "name": "Epic",
+       "subtask": false,
+       "hierarchyLevel": 1
+      }
+     }
+    },
+    "project": {
+     "self": "https://example.atlassian.net/rest/api/3/project/10002",
+     "id": "10002",
+     "key": "TLC",
+     "name": "TLJV Company",
+     "projectTypeKey": "software",
+     "simplified": false,
+     "avatarUrls": {}
+    },
+    "description": null,
+    "assignee": null,
+    "customfield_10044": null,
+    "priority": {
+     "self": "https://example.atlassian.net/rest/api/3/priority/3",
+     "iconUrl": "https://example.atlassian.net/images/icons/priorities/medium_new.svg",
+     "name": "Medium",
+     "id": "3"
+    },
+    "updated": "2026-11-01T18:29:21.005+0100",
+    "status": {
+     "self": "https://example.atlassian.net/rest/api/3/status/10006",
+     "description": "",
+     "iconUrl": "https://example.atlassian.net/images/icons/statuses/generic.png",
+     "name": "To Do",
+     "id": "10006",
+     "statusCategory": {
+      "self": "https://example.atlassian.net/rest/api/3/statuscategory/2",
+      "id": 2,
+      "key": "new",
+      "colorName": "blue-gray",
+      "name": "To Do"
+     }
+    }
+   }
+  }
+ ],
+ "isLast": true
+}

@@ -1,0 +1,366 @@
+{
+ "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+ "id": "10016",
+ "self": "https://example.atlassian.net/rest/api/3/issue/10016",
+ "key": "TLC-4",
+ "renderedFields": {
+  "summary": null,
+  "issuetype": null,
+  "subtasks": null,
+  "description": "<h2><a name=\"Context\"></a>Context</h2>\n\n<p>Verdict thresholds per missing item, agreed in planning:</p>\n\n<div class='table-wrap'>\n<table class='confluenceTable'><tbody>\n<tr>\n<th class='confluenceTh'>Missing</th>\n<th class='confluenceTh'>Verdict</th>\n<th class='confluenceTh'>Example</th>\n</tr>\n<tr>\n<td class='confluenceTd'>context</td>\n<td class='confluenceTd'>needs_work</td>\n<td class='confluenceTd'>No background on why</td>\n</tr>\n<tr>\n<td class='confluenceTd'>acceptance_criteria</td>\n<td class='confluenceTd'>not_ready</td>\n<td class='confluenceTd'>No testable outcome</td>\n</tr>\n<tr>\n<td class='confluenceTd'>clear_ask</td>\n<td class='confluenceTd'>not_ready</td>\n<td class='confluenceTd'>Says 'look into X'</td>\n</tr>\n</tbody></table>\n</div>\n\n\n<p>Apply these thresholds in the assessment prompt.</p>",
+  "project": null,
+  "comment": {
+   "comments": [],
+   "self": "https://example.atlassian.net/rest/api/3/issue/10016/comment",
+   "maxResults": 0,
+   "total": 0,
+   "startAt": 0
+  },
+  "issuelinks": null,
+  "customfield_10044": null,
+  "assignee": null,
+  "priority": null,
+  "updated": "Today 6:29 PM",
+  "status": null
+ },
+ "fields": {
+  "summary": "Use verdict threshold table in assess prompt",
+  "issuetype": {
+   "self": "https://example.atlassian.net/rest/api/3/issuetype/10005",
+   "id": "10005",
+   "description": "Stories track functionality or features expressed as user goals.",
+   "iconUrl": "https://example.atlassian.net/rest/api/2/universal_avatar/view/type/issuetype/avatar/10300?size=medium",
+   "name": "Story",
+   "subtask": false,
+   "avatarId": 10300,
+   "hierarchyLevel": 0
+  },
+  "parent": {
+   "id": "10013",
+   "key": "TLC-1",
+   "self": "https://example.atlassian.net/rest/api/3/issue/10013",
+   "fields": {
+    "summary": "Assessment quality improvements",
+    "status": {
+     "self": "https://example.atlassian.net/rest/api/3/status/10006",
+     "description": "",
+     "iconUrl": "https://example.atlassian.net/images/icons/statuses/generic.png",
+     "name": "To Do",
+     "id": "10006",
+     "statusCategory": {
+      "self": "https://example.atlassian.net/rest/api/3/statuscategory/2",
+      "id": 2,
+      "key": "new",
+      "colorName": "blue-gray",
+      "name": "To Do"
+     }
+    },
+    "priority": {
+     "self": "https://example.atlassian.net/rest/api/3/priority/3",
+     "iconUrl": "https://example.atlassian.net/images/icons/priorities/medium_new.svg",
+     "name": "Medium",
+     "id": "3"
+    },
+    "issuetype": {
+     "self": "https://example.atlassian.net/rest/api/3/issuetype/10000",
+     "id": "10000",
+     "description": "A big user story that needs to be broken down. Created by Jira Software - do not edit or delete.",
+     "iconUrl": "https://example.atlassian.net/images/icons/issuetypes/epic.svg",
+     "name": "Epic",
+     "subtask": false,
+     "hierarchyLevel": 1
+    }
+   }
+  },
+  "subtasks": [],
+  "description": {
+   "type": "doc",
+   "version": 1,
+   "content": [
+    {
+     "type": "heading",
+     "attrs": {
+      "level": 2
+     },
+     "content": [
+      {
+       "type": "text",
+       "text": "Context"
+      }
+     ]
+    },
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "text": "Verdict thresholds per missing item, agreed in planning:"
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "attrs": {
+      "isNumberColumnEnabled": false,
+      "layout": "default"
+     },
+     "content": [
+      {
+       "type": "tableRow",
+       "content": [
+        {
+         "type": "tableHeader",
+         "attrs": {},
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "Missing"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "tableHeader",
+         "attrs": {},
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "Verdict"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "tableHeader",
+         "attrs": {},
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "Example"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "tableRow",
+       "content": [
+        {
+         "type": "tableCell",
+         "attrs": {},
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "context"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "tableCell",
+         "attrs": {},
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "needs_work"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "tableCell",
+         "attrs": {},
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "No background on why"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "tableRow",
+       "content": [
+        {
+         "type": "tableCell",
+         "attrs": {},
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "acceptance_criteria"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "tableCell",
+         "attrs": {},
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "not_ready"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "tableCell",
+         "attrs": {},
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "No testable outcome"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "tableRow",
+       "content": [
+        {
+         "type": "tableCell",
+         "attrs": {},
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "clear_ask"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "tableCell",
+         "attrs": {},
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "not_ready"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "tableCell",
+         "attrs": {},
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "Says 'look into X'"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "paragraph",
+     "content": [
+      {
+       "type": "text",
+       "text": "Apply these thresholds in the assessment prompt."
+      }
+     ]
+    }
+   ]
+  },
+  "project": {
+   "self": "https://example.atlassian.net/rest/api/3/project/10002",
+   "id": "10002",
+   "key": "TLC",
+   "name": "TLJV Company",
+   "projectTypeKey": "software",
+   "simplified": false,
+   "avatarUrls": {}
+  },
+  "customfield_10044": {
+   "self": "https://example.atlassian.net/rest/api/3/customFieldOption/10022",
+   "value": "M",
+   "id": "10022"
+  },
+  "priority": {
+   "self": "https://example.atlassian.net/rest/api/3/priority/3",
+   "iconUrl": "https://example.atlassian.net/images/icons/priorities/medium_new.svg",
+   "name": "Medium",
+   "id": "3"
+  },
+  "comment": {
+   "comments": [],
+   "self": "https://example.atlassian.net/rest/api/3/issue/10016/comment",
+   "maxResults": 0,
+   "total": 0,
+   "startAt": 0
+  },
+  "issuelinks": [],
+  "assignee": null,
+  "updated": "2026-11-01T18:29:19.505+0100",
+  "status": {
+   "self": "https://example.atlassian.net/rest/api/3/status/10006",
+   "description": "",
+   "iconUrl": "https://example.atlassian.net/images/icons/statuses/generic.png",
+   "name": "To Do",
+   "id": "10006",
+   "statusCategory": {
+    "self": "https://example.atlassian.net/rest/api/3/statuscategory/2",
+    "id": 2,
+    "key": "new",
+    "colorName": "blue-gray",
+    "name": "To Do"
+   }
+  }
+ }
+}

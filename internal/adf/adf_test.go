@@ -210,3 +210,105 @@ func TestUnknownMarkAndMisc(t *testing.T) {
 		}
 	}
 }
+
+func checkCodeExclusive(t *testing.T, doc json.RawMessage) {
+	t.Helper()
+	var walk func(v any)
+	walk = func(v any) {
+		switch x := v.(type) {
+		case map[string]any:
+			if x["type"] == "text" {
+				ms, _ := x["marks"].([]any)
+				hasCode, other := false, false
+				for _, m := range ms {
+					switch m.(map[string]any)["type"] {
+					case "code":
+						hasCode = true
+					case "link":
+					default:
+						other = true
+					}
+				}
+				if hasCode && other {
+					t.Errorf("code combined with other mark: %v", x)
+				}
+			}
+			for _, c := range x {
+				walk(c)
+			}
+		case []any:
+			for _, c := range x {
+				walk(c)
+			}
+		}
+	}
+	var v any
+	if err := json.Unmarshal(doc, &v); err != nil {
+		t.Fatal(err)
+	}
+	walk(v)
+}
+
+func markTypes(t *testing.T, doc json.RawMessage, text string) []string {
+	t.Helper()
+	var d struct {
+		Content []struct {
+			Content []struct {
+				Text  string `json:"text"`
+				Marks []struct {
+					Type  string         `json:"type"`
+					Attrs map[string]any `json:"attrs"`
+				} `json:"marks"`
+			} `json:"content"`
+		} `json:"content"`
+	}
+	if err := json.Unmarshal(doc, &d); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range d.Content {
+		for _, n := range p.Content {
+			if n.Text == text {
+				var out []string
+				for _, m := range n.Marks {
+					out = append(out, m.Type)
+					if m.Type == "link" && m.Attrs["href"] != "https://example.com" {
+						t.Errorf("href = %v", m.Attrs["href"])
+					}
+				}
+				return out
+			}
+		}
+	}
+	t.Fatalf("text %q not found in %s", text, doc)
+	return nil
+}
+
+func TestCodeMarkExclusive(t *testing.T) {
+	cases := []struct {
+		md, text string
+		want     []string
+	}{
+		{"**Backend (`x.go`):** y", "x.go", []string{"code"}},
+		{"**Backend (`x.go`):** y", "Backend (", []string{"strong"}},
+		{"**Backend (`x.go`):** y", "):", []string{"strong"}},
+		{"*a `b` c*", "b", []string{"code"}},
+		{"[`pkg`](https://example.com)", "pkg", []string{"link", "code"}},
+		{"**[`pkg`](https://example.com)**", "pkg", []string{"link", "code"}},
+	}
+	for _, c := range cases {
+		doc, err := FromMarkdown(c.md)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkCodeExclusive(t, doc)
+		if got := markTypes(t, doc, c.text); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%q %q: marks = %v, want %v", c.md, c.text, got, c.want)
+		}
+	}
+	multi := "1. **Backend (`internal/app/assess.go`):** replace the flag\n\n*a `b` c* and ***`z` bold***\n\n- [`pkg`](https://example.com) ~~x~~ `q`\n"
+	doc, err := FromMarkdown(multi)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkCodeExclusive(t, doc)
+}

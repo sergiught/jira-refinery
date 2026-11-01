@@ -26,6 +26,7 @@ func writeErr(w http.ResponseWriter, err error) {
 	body := map[string]any{"error": err.Error()}
 	status := http.StatusInternalServerError
 	var lossy *app.LossyPushError
+	var apiErr *jira.APIError
 	switch {
 	case errors.As(err, &lossy):
 		status = http.StatusConflict
@@ -47,6 +48,9 @@ func writeErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, jira.ErrUnauthorized):
 		status = http.StatusBadGateway
 		body["code"] = "jira_auth"
+	case errors.As(err, &apiErr) && apiErr.Status >= 400 && apiErr.Status < 500:
+		status = http.StatusBadGateway
+		body["code"] = "jira_rejected"
 	}
 	writeJSON(w, status, body)
 }

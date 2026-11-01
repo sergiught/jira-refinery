@@ -113,6 +113,7 @@ func (c *converter) inlines(parent ast.Node, marks []node) []node {
 			if n.Text == "" {
 				return
 			}
+			n.Marks = codeExclusive(n.Marks)
 		}
 		if n.Type == "text" && len(out) > 0 {
 			last := &out[len(out)-1]
@@ -177,6 +178,27 @@ func (c *converter) inlines(parent ast.Node, marks []node) []node {
 				sb.Write(s.Value(c.src))
 			}
 			add(node{Type: "text", Text: sb.String(), Marks: marks})
+		}
+	}
+	return out
+}
+
+// codeExclusive drops every mark but link from a code-marked run, as JIRA
+// rejects code combined with any other mark.
+func codeExclusive(marks []node) []node {
+	hasCode := false
+	for _, m := range marks {
+		if m.Type == "code" {
+			hasCode = true
+		}
+	}
+	if !hasCode {
+		return marks
+	}
+	var out []node
+	for _, m := range marks {
+		if m.Type == "code" || m.Type == "link" {
+			out = append(out, m)
 		}
 	}
 	return out

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -480,5 +481,20 @@ func TestStaticServing(t *testing.T) {
 		if resp.StatusCode != 200 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") || !strings.Contains(body, `id="app"`) {
 			t.Fatalf("%s: %d %q %q", p, resp.StatusCode, resp.Header.Get("Content-Type"), body)
 		}
+	}
+}
+
+func TestWriteErrJiraRejected(t *testing.T) {
+	err := fmt.Errorf("push PAY-1: %w", &jira.APIError{Status: 400, Body: `{"errors":{"description":"INVALID_INPUT"}}`})
+	rec := httptest.NewRecorder()
+	writeErr(rec, err)
+	body := rec.Body.String()
+	if rec.Code != 502 || !strings.Contains(body, `"code":"jira_rejected"`) || !strings.Contains(body, "INVALID_INPUT") {
+		t.Fatalf("got %d %s", rec.Code, body)
+	}
+	rec = httptest.NewRecorder()
+	writeErr(rec, fmt.Errorf("x: %w", &jira.APIError{Status: 500, Body: "boom"}))
+	if rec.Code != 500 {
+		t.Fatalf("5xx: got %d", rec.Code)
 	}
 }
