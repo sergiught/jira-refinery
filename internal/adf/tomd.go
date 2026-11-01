@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -216,12 +217,104 @@ func markClose(m node) string {
 	case "em":
 		return "*"
 	case "link":
-		return "](" + m.str("href") + ")"
+		return "](" + hrefDest(m.str("href")) + ")"
 	}
 	return ""
 }
 
-var escaper = strings.NewReplacer(`\`, `\\`, `*`, `\*`, "`", "\\`", `[`, `\[`, `]`, `\]`)
+var escaper = strings.NewReplacer(`\`, `\\`, `*`, `\*`, "`", "\\`", `[`, `\[`, `]`, `\]`, `_`, `\_`, `~`, `\~`, `<`, `\<`)
+
+var entityRe = regexp.MustCompile(`&(#?[A-Za-z0-9]+;)`)
+var listNumRe = regexp.MustCompile(`^(\d+)([.)])`)
+
+// escapeText escapes Markdown literals; lineStart also escapes block markers.
+func escapeText(s string, lineStart bool) string {
+	s = entityRe.ReplaceAllString(escaper.Replace(s), `\&$1`)
+	if lineStart && s != "" {
+		switch s[0] {
+		case '#', '-', '+', '>':
+			s = `\` + s
+		default:
+			if m := listNumRe.FindStringSubmatchIndex(s); m != nil {
+				s = s[:m[4]] + `\` + s[m[4]:]
+			}
+		}
+	}
+	return s
+}
+
+func hrefDest(h string) string {
+	if h == "" || strings.ContainsAny(h, " ()<>\n") {
+		h = strings.NewReplacer("<", "%3C", ">", "%3E", "\n", "%0A").Replace(h)
+		return "<" + h + ">"
+	}
+	return h
+}
+
+// prepInlines merges adjacent same-mark text nodes and moves edge whitespace
+// of marked text outside the marks.
+func prepInlines(nodes []node) []node {
+	for len(nodes) > 0 && nodes[len(nodes)-1].Type == "hardBreak" {
+		nodes = nodes[:len(nodes)-1]
+	}
+	var merged []node
+	for _, n := range nodes {
+		if n.Type == "text" && len(merged) > 0 {
+			l := &merged[len(merged)-1]
+			if l.Type == "text" && marksEqual(l.Marks, n.Marks) {
+				l.Text += n.Text
+				continue
+			}
+		}
+		merged = append(merged, n)
+	}
+	var out []node
+	for i, n := range merged {
+		if n.Type != "text" || len(n.Marks) == 0 {
+			out = append(out, n)
+			continue
+		}
+		var prev, next []node
+		if i > 0 && merged[i-1].Type == "text" {
+			prev = merged[i-1].Marks
+		}
+		if i+1 < len(merged) && merged[i+1].Type == "text" {
+			next = merged[i+1].Marks
+		}
+		lead, trail := "", ""
+		text := n.Text
+		if !marksWithin(n.Marks, prev) {
+			t := strings.TrimLeft(text, " \t\n")
+			lead, text = text[:len(text)-len(t)], t
+		}
+		if !marksWithin(n.Marks, next) {
+			t := strings.TrimRight(text, " \t\n")
+			trail, text = text[len(t):], t
+		}
+		if lead != "" {
+			out = append(out, node{Type: "text", Text: lead})
+		}
+		if text != "" {
+			out = append(out, node{Type: "text", Text: text, Marks: n.Marks})
+		}
+		if trail != "" {
+			out = append(out, node{Type: "text", Text: trail})
+		}
+	}
+	return out
+}
+
+func marksEqual(a, b []node) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Type != b[i].Type || a[i].str("href") != b[i].str("href") {
+			return false
+		}
+	}
+	return true
+}
 
 func (r *renderer) inlines(nodes []node) string {
 	var sb strings.Builder
@@ -232,7 +325,7 @@ func (r *renderer) inlines(nodes []node) string {
 			stack = stack[:len(stack)-1]
 		}
 	}
-	for _, n := range nodes {
+	for _, n := range prepInlines(nodes) {
 		var text string
 		var marks []node
 		code := false
@@ -244,6 +337,8 @@ func (r *renderer) inlines(nodes []node) string {
 					code = true
 				} else if markRank(m.Type) >= 0 {
 					marks = append(marks, m)
+				} else {
+					r.unsupported["mark:"+m.Type] = true
 				}
 			}
 			sort.SliceStable(marks, func(i, j int) bool { return markRank(marks[i].Type) < markRank(marks[j].Type) })
@@ -289,7 +384,8 @@ func (r *renderer) inlines(nodes []node) string {
 		if code {
 			sb.WriteString(codeSpan(text))
 		} else {
-			sb.WriteString(escaper.Replace(text))
+			s := sb.String()
+			sb.WriteString(escapeText(text, s == "" || strings.HasSuffix(s, "\n")))
 		}
 	}
 	closeTo(0)
@@ -309,4 +405,20 @@ func codeSpan(s string) string {
 		s = " " + s + " "
 	}
 	return fence + s + fence
+}
+
+// marksWithin reports whether every mark of a also appears in b.
+func marksWithin(a, b []node) bool {
+	for _, m := range a {
+		found := false
+		for _, o := range b {
+			if sameMark(m, o) {
+				found = true
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
 }

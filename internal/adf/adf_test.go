@@ -137,3 +137,76 @@ func TestTemplateHeadings(t *testing.T) {
 		t.Fatalf("%v", types)
 	}
 }
+
+func paraDoc(inline string) []byte {
+	return []byte(`{"type":"doc","version":1,"content":[{"type":"paragraph","content":[` + inline + `]}]}`)
+}
+
+func canon(t *testing.T, b []byte) string {
+	t.Helper()
+	var v any
+	if err := json.Unmarshal(b, &v); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := json.Marshal(v)
+	return string(out)
+}
+
+func TestLiteralRoundTrip(t *testing.T) {
+	tokens := []string{"*", "_", "[", "]", `\`, "`", "#", "-", "+", ">", "1.", "1)", "&", "~", "&amp;", "<b>", "![](x)", "_foo_"}
+	var texts []string
+	for _, tok := range tokens {
+		texts = append(texts, tok+" x", "x "+tok+" y", "x"+tok+"y", "x "+tok)
+	}
+	for _, text := range texts {
+		t.Run(text, func(t *testing.T) {
+			tj, _ := json.Marshal(text)
+			in := paraDoc(`{"type":"text","text":` + string(tj) + `}`)
+			md, un, err := ToMarkdown(in)
+			if err != nil || len(un) != 0 {
+				t.Fatal(err, un)
+			}
+			out, err := FromMarkdown(md)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if canon(t, in) != canon(t, out) {
+				t.Fatalf("md=%q\nin =%s\nout=%s", md, in, out)
+			}
+		})
+	}
+}
+
+func TestLinkHrefAndEdgeWhitespace(t *testing.T) {
+	href := "https://en.wikipedia.org/wiki/A_(b) c"
+	in := paraDoc(`{"type":"text","text":"w","marks":[{"type":"link","attrs":{"href":"` + href + `"}}]}`)
+	md, _, _ := ToMarkdown(in)
+	out, _ := FromMarkdown(md)
+	if canon(t, in) != canon(t, out) {
+		t.Fatalf("md=%q out=%s", md, out)
+	}
+
+	in = paraDoc(`{"type":"text","text":"bold ","marks":[{"type":"strong"}]},{"type":"text","text":"x"}`)
+	md, _, _ = ToMarkdown(in)
+	if strings.TrimSpace(md) != "**bold** x" {
+		t.Fatalf("%q", md)
+	}
+}
+
+func TestUnknownMarkAndMisc(t *testing.T) {
+	in := paraDoc(`{"type":"text","text":"gone","marks":[{"type":"strike"}]},{"type":"hardBreak"}`)
+	md, un, _ := ToMarkdown(in)
+	if !reflect.DeepEqual(un, []string{"mark:strike"}) || strings.TrimSpace(md) != "gone" {
+		t.Fatalf("%q %v", md, un)
+	}
+	out, _ := FromMarkdown("![](http://i/x.png)")
+	if !strings.Contains(string(out), `"text":"http://i/x.png"`) {
+		t.Fatalf("%s", out)
+	}
+	for _, md := range []string{"a ![](x) b", "**\\*\\***", "`` ``"} {
+		out, _ := FromMarkdown(md)
+		if strings.Contains(string(out), `"text":""`) {
+			t.Fatalf("%q: %s", md, out)
+		}
+	}
+}

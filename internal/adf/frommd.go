@@ -1,12 +1,14 @@
 package adf
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/util"
 )
 
 type doc struct {
@@ -107,6 +109,11 @@ func (c *converter) code(n ast.Node, attrs map[string]any) node {
 func (c *converter) inlines(parent ast.Node, marks []node) []node {
 	var out []node
 	add := func(n node) {
+		if n.Type == "text" {
+			if n.Text == "" {
+				return
+			}
+		}
 		if n.Type == "text" && len(out) > 0 {
 			last := &out[len(out)-1]
 			if last.Type == "text" && sameMarks(last.Marks, n.Marks) {
@@ -122,14 +129,14 @@ func (c *converter) inlines(parent ast.Node, marks []node) []node {
 	for ch := parent.FirstChild(); ch != nil; ch = ch.NextSibling() {
 		switch v := ch.(type) {
 		case *ast.Text:
-			add(node{Type: "text", Text: string(v.Segment.Value(c.src)), Marks: marks})
+			add(node{Type: "text", Text: decode(v.Segment.Value(c.src)), Marks: marks})
 			if v.HardLineBreak() {
 				out = append(out, node{Type: "hardBreak"})
 			} else if v.SoftLineBreak() {
 				add(node{Type: "text", Text: " ", Marks: marks})
 			}
 		case *ast.String:
-			add(node{Type: "text", Text: string(v.Value), Marks: marks})
+			add(node{Type: "text", Text: decode(v.Value), Marks: marks})
 		case *ast.CodeSpan:
 			var sb strings.Builder
 			for t := v.FirstChild(); t != nil; t = t.NextSibling() {
@@ -153,7 +160,11 @@ func (c *converter) inlines(parent ast.Node, marks []node) []node {
 			}
 		case *ast.Image:
 			m := node{Type: "link", Attrs: map[string]any{"href": string(v.Destination)}}
-			for _, n := range c.inlines(ch, with(m)) {
+			kids := c.inlines(ch, with(m))
+			if len(kids) == 0 {
+				kids = []node{{Type: "text", Text: string(v.Destination), Marks: with(m)}}
+			}
+			for _, n := range kids {
 				add(n)
 			}
 		case *ast.AutoLink:
@@ -181,4 +192,33 @@ func sameMarks(a, b []node) bool {
 		}
 	}
 	return true
+}
+
+// decode resolves backslash escapes and character references in a text segment.
+func decode(b []byte) string {
+	var sb strings.Builder
+	for i := 0; i < len(b); i++ {
+		switch {
+		case b[i] == '\\' && i+1 < len(b) && isPunct(b[i+1]):
+			sb.WriteByte(b[i+1])
+			i++
+		case b[i] == '&':
+			if j := bytes.IndexByte(b[i:], ';'); j > 0 && j <= 32 {
+				ref := b[i : i+j+1]
+				if dec := util.ResolveNumericReferences(util.ResolveEntityNames(ref)); !bytes.Equal(dec, ref) {
+					sb.Write(dec)
+					i += j
+					continue
+				}
+			}
+			sb.WriteByte('&')
+		default:
+			sb.WriteByte(b[i])
+		}
+	}
+	return sb.String()
+}
+
+func isPunct(c byte) bool {
+	return c > 32 && c < 127 && !(c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z')
 }
