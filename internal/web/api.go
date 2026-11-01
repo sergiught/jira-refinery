@@ -1,0 +1,240 @@
+package web
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strconv"
+
+	"tl-jira-view/internal/app"
+	"tl-jira-view/internal/jira"
+	"tl-jira-view/internal/store"
+)
+
+const maxBody = 1 << 20
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(v)
+}
+
+// writeErr maps service errors to HTTP statuses.
+func writeErr(w http.ResponseWriter, err error) {
+	body := map[string]any{"error": err.Error()}
+	status := http.StatusInternalServerError
+	var lossy *app.LossyPushError
+	switch {
+	case errors.As(err, &lossy):
+		status = http.StatusConflict
+		body["code"] = "lossy"
+		u := lossy.Unsupported
+		if u == nil {
+			u = []string{}
+		}
+		body["unsupported"] = u
+	case errors.Is(err, app.ErrStale):
+		status = http.StatusConflict
+		body["code"] = "stale"
+	case errors.Is(err, app.ErrValidation):
+		status = http.StatusBadRequest
+	case errors.Is(err, store.ErrNotFound):
+		status = http.StatusNotFound
+	case errors.Is(err, app.ErrBusy), errors.Is(err, app.ErrPushInProgress), errors.Is(err, app.ErrOrphanedDraft):
+		status = http.StatusConflict
+	case errors.Is(err, jira.ErrUnauthorized):
+		status = http.StatusBadGateway
+		body["code"] = "jira_auth"
+	}
+	writeJSON(w, status, body)
+}
+
+type badRequest struct{ msg string }
+
+func (e badRequest) Error() string { return e.msg }
+
+// decode reads a capped JSON body into v. An empty body leaves v untouched.
+func decode(w http.ResponseWriter, r *http.Request, v any) error {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+	dec := json.NewDecoder(r.Body)
+	if err := dec.Decode(v); err != nil && !errors.Is(err, io.EOF) {
+		return badRequest{"invalid JSON body: " + err.Error()}
+	}
+	return nil
+}
+
+// h adapts a handler that returns an error; it writes 200 {"ok":true} when out is nil.
+func h(f func(w http.ResponseWriter, r *http.Request) (status int, out any, err error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		status, out, err := f(w, r)
+		if err != nil {
+			var br badRequest
+			if errors.As(err, &br) {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": br.msg})
+				return
+			}
+			writeErr(w, err)
+			return
+		}
+		if out == nil {
+			out = map[string]bool{"ok": true}
+		}
+		writeJSON(w, status, out)
+	}
+}
+
+func pathID(r *http.Request) (int64, error) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		return 0, badRequest{"invalid id"}
+	}
+	return id, nil
+}
+
+func (s *server) routes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/events", s.events)
+
+	mux.HandleFunc("GET /api/info", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		boards, err := s.svc.Boards(r.Context())
+		if err != nil {
+			return 0, nil, err
+		}
+		return 200, map[string]any{"folder": s.svc.Folder(), "board": s.svc.CurrentBoard(), "boards": boards}, nil
+	}))
+	mux.HandleFunc("POST /api/board", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		var in struct {
+			ID int `json:"id"`
+		}
+		if err := decode(w, r, &in); err != nil {
+			return 0, nil, err
+		}
+		return 200, nil, s.svc.OpenBoard(r.Context(), in.ID)
+	}))
+	mux.HandleFunc("POST /api/refresh", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		return 200, nil, s.svc.Refresh(r.Context())
+	}))
+	mux.HandleFunc("GET /api/epics", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		v, err := s.svc.Epics()
+		return 200, v, err
+	}))
+	mux.HandleFunc("GET /api/epics/{key}/tickets", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		q := r.URL.Query()
+		v, err := s.svc.Tickets(r.PathValue("key"), q.Get("group"), q.Get("weak") == "1")
+		return 200, v, err
+	}))
+	mux.HandleFunc("GET /api/tickets/{key}", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		v, err := s.svc.Ticket(r.Context(), r.PathValue("key"))
+		return 200, v, err
+	}))
+	mux.HandleFunc("GET /api/meta", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		m := s.svc.Meta()
+		return 200, map[string]any{"issue_types": s.svc.IssueTypes(), "sizes": m.Sizes, "priorities": m.Priorities}, nil
+	}))
+
+	mux.HandleFunc("GET /api/drafts/{id}", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		id, err := pathID(r)
+		if err != nil {
+			return 0, nil, err
+		}
+		d, err := s.svc.Draft(id)
+		return 200, d, err
+	}))
+	mux.HandleFunc("PUT /api/drafts/{id}", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		id, err := pathID(r)
+		if err != nil {
+			return 0, nil, err
+		}
+		var d store.Draft
+		if err := decode(w, r, &d); err != nil {
+			return 0, nil, err
+		}
+		d.ID = id
+		return 200, nil, s.svc.UpdateDraft(d)
+	}))
+	mux.HandleFunc("DELETE /api/drafts/{id}", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		id, err := pathID(r)
+		if err != nil {
+			return 0, nil, err
+		}
+		return 200, nil, s.svc.DeleteDraft(id)
+	}))
+	mux.HandleFunc("POST /api/drafts/{id}/push", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		id, err := pathID(r)
+		if err != nil {
+			return 0, nil, err
+		}
+		key, err := s.svc.PushDraft(r.Context(), id)
+		if key != "" {
+			// The issue exists in JIRA; only local cleanup failed.
+			out := map[string]string{"key": key}
+			if err != nil {
+				out["warning"] = err.Error()
+			}
+			return 200, out, nil
+		}
+		if err != nil {
+			return 0, nil, err
+		}
+		return 200, map[string]string{"key": key}, nil
+	}))
+
+	mux.HandleFunc("DELETE /api/edits/{key}", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		return 200, nil, s.svc.DiscardEdit(r.PathValue("key"))
+	}))
+	mux.HandleFunc("POST /api/edits/{key}/push", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		var in struct {
+			AcceptStale bool `json:"accept_stale"`
+			AcceptLoss  bool `json:"accept_loss"`
+		}
+		if err := decode(w, r, &in); err != nil {
+			return 0, nil, err
+		}
+		return 200, nil, s.svc.PushEdit(r.Context(), r.PathValue("key"), app.PushOpts{AcceptStale: in.AcceptStale, AcceptLoss: in.AcceptLoss})
+	}))
+
+	mux.HandleFunc("POST /api/chat", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		var in struct{ Selection, Message string }
+		if err := decode(w, r, &in); err != nil {
+			return 0, nil, err
+		}
+		if err := s.svc.Chat(in.Selection, in.Message); err != nil {
+			return 0, nil, err
+		}
+		return 202, nil, nil
+	}))
+	mux.HandleFunc("POST /api/chat/reset", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		var in struct{ Selection string }
+		if err := decode(w, r, &in); err != nil {
+			return 0, nil, err
+		}
+		return 200, nil, s.svc.ResetChat(in.Selection)
+	}))
+
+	mux.HandleFunc("POST /api/assess", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		var in struct {
+			Epic               string `json:"epic"`
+			OnlyMissingOrStale bool   `json:"only_missing_or_stale"`
+		}
+		if err := decode(w, r, &in); err != nil {
+			return 0, nil, err
+		}
+		var err error
+		if in.Epic != "" {
+			err = s.svc.AssessEpic(in.Epic, in.OnlyMissingOrStale)
+		} else {
+			err = s.svc.AssessAll()
+		}
+		if err != nil {
+			return 0, nil, err
+		}
+		return 202, nil, nil
+	}))
+	mux.HandleFunc("POST /api/assess/cancel", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		s.svc.CancelAssess()
+		return 200, nil, nil
+	}))
+	mux.HandleFunc("GET /api/assess/status", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		return 200, s.svc.AssessStatus(), nil
+	}))
+}

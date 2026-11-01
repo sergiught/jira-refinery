@@ -138,3 +138,25 @@ func (s *Service) DiscardEdit(key string) error {
 	s.publish("edit.discarded", map[string]any{"key": key})
 	return nil
 }
+
+// LossyPushError reports the unsupported node types a push would drop.
+// It matches ErrLossyPush under errors.Is.
+type LossyPushError struct{ Unsupported []string }
+
+func (e *LossyPushError) Error() string {
+	return fmt.Sprintf("%s: %s", ErrLossyPush, strings.Join(e.Unsupported, ", "))
+}
+
+func (e *LossyPushError) Is(target error) bool { return target == ErrLossyPush }
+
+// Draft returns one draft, or a store.ErrNotFound-wrapped error.
+func (s *Service) Draft(id int64) (*store.Draft, error) {
+	d, err := s.store.Draft(id)
+	if err != nil {
+		return nil, err
+	}
+	if d == nil {
+		return nil, fmt.Errorf("draft %d: %w", id, store.ErrNotFound)
+	}
+	return d, nil
+}

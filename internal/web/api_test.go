@@ -1,0 +1,451 @@
+package web
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"tl-jira-view/internal/app"
+	"tl-jira-view/internal/claude"
+	"tl-jira-view/internal/claude/claudetest"
+	"tl-jira-view/internal/events"
+	"tl-jira-view/internal/jira"
+	"tl-jira-view/internal/jira/jiratest"
+	"tl-jira-view/internal/mcpserver"
+	"tl-jira-view/internal/store"
+)
+
+const (
+	uiKey    = "ui-secret-key"
+	mcpToken = "mcp-secret"
+)
+
+type env struct {
+	fake *jiratest.Fake
+	svc  *app.Service
+	st   *store.Store
+	hub  *events.Hub
+	srv  *httptest.Server
+}
+
+func setup(t *testing.T) *env {
+	t.Helper()
+	fake, js := jiratest.NewServer(t)
+	fake.Seed()
+	c := jira.New(js.URL, "me@example.com", "tok", js.Client())
+	sf, err := c.ResolveSizeField(context.Background(), "T-Shirt Size")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.SetSizeField(sf)
+	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	hub := events.NewHub()
+	svc := app.New(c, st, hub, "/tmp/folder")
+	t.Cleanup(svc.Close)
+	srv := httptest.NewServer(NewServer(svc, hub, uiKey, mcpserver.Handler(svc, mcpToken)))
+	t.Cleanup(srv.Close)
+	return &env{fake, svc, st, hub, srv}
+}
+
+func (e *env) open(t *testing.T) {
+	t.Helper()
+	if err := e.svc.OpenBoard(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+}
+
+var noRedirect = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+type opt func(*http.Request)
+
+func withoutCookie(r *http.Request) { r.Header.Del("Cookie") }
+func header(k, v string) opt        { return func(r *http.Request) { r.Header.Set(k, v) } }
+func host(h string) opt             { return func(r *http.Request) { r.Host = h } }
+
+// do sends a request with the auth cookie by default.
+func (e *env) do(t *testing.T, method, path, body string, opts ...opt) (*http.Response, string) {
+	t.Helper()
+	req, err := http.NewRequest(method, e.srv.URL+path, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.AddCookie(&http.Cookie{Name: "tljv", Value: uiKey})
+	for _, o := range opts {
+		o(req)
+	}
+	resp, err := noRedirect.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp, string(b)
+}
+
+func TestAuthCookieFlow(t *testing.T) {
+	e := setup(t)
+	if resp, _ := e.do(t, "GET", "/", "", withoutCookie); resp.StatusCode != 401 {
+		t.Fatalf("no cookie: %d", resp.StatusCode)
+	}
+	resp, body := e.do(t, "GET", "/", "", withoutCookie)
+	if resp.StatusCode != 401 || strings.TrimSpace(body) != "Open the URL printed in the terminal." {
+		t.Fatalf("body = %q", body)
+	}
+	if resp, _ := e.do(t, "GET", "/api/epics", "", withoutCookie); resp.StatusCode != 401 {
+		t.Fatalf("api no cookie: %d", resp.StatusCode)
+	}
+	resp, _ = e.do(t, "GET", "/?key="+uiKey, "", withoutCookie)
+	if resp.StatusCode != http.StatusFound && resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("key: %d", resp.StatusCode)
+	}
+	if loc := resp.Header.Get("Location"); loc != "/" {
+		t.Fatalf("location = %q", loc)
+	}
+	var ck *http.Cookie
+	for _, c := range resp.Cookies() {
+		if c.Name == "tljv" {
+			ck = c
+		}
+	}
+	if ck == nil || ck.Value != uiKey || !ck.HttpOnly || ck.SameSite != http.SameSiteStrictMode || ck.Path != "/" {
+		t.Fatalf("cookie = %+v", ck)
+	}
+	resp, body = e.do(t, "GET", "/", "")
+	if resp.StatusCode != 200 || !strings.Contains(body, `<div id="app">`) {
+		t.Fatalf("with cookie: %d %q", resp.StatusCode, body)
+	}
+	if strings.Contains(body, "<script>") {
+		t.Fatal("inline script in index")
+	}
+}
+
+func TestWrongKeyRejected(t *testing.T) {
+	e := setup(t)
+	resp, _ := e.do(t, "GET", "/?key=nope", "", withoutCookie)
+	if resp.StatusCode != 401 || len(resp.Cookies()) != 0 {
+		t.Fatalf("status %d cookies %v", resp.StatusCode, resp.Cookies())
+	}
+	resp, _ = e.do(t, "GET", "/api/epics", "", header("Cookie", "tljv=wrong"))
+	if resp.StatusCode != 401 {
+		t.Fatalf("wrong cookie: %d", resp.StatusCode)
+	}
+}
+
+func TestCrossOriginPostRejected(t *testing.T) {
+	e := setup(t)
+	resp, _ := e.do(t, "POST", "/api/refresh", "", header("Origin", "http://evil.com"))
+	if resp.StatusCode != 403 {
+		t.Fatalf("evil origin: %d", resp.StatusCode)
+	}
+	resp, _ = e.do(t, "POST", "/api/refresh", "", header("Origin", "http://"+strings.TrimPrefix(e.srv.URL, "http://")))
+	if resp.StatusCode == 403 {
+		t.Fatal("same-origin rejected")
+	}
+	// GET is not subject to the Origin check.
+	if resp, _ := e.do(t, "GET", "/api/epics", "", header("Origin", "http://evil.com")); resp.StatusCode == 403 {
+		t.Fatal("GET with foreign origin rejected")
+	}
+}
+
+func TestWrongHostRejected(t *testing.T) {
+	e := setup(t)
+	for _, p := range []string{"/", "/api/epics", "/mcp"} {
+		resp, _ := e.do(t, "GET", p, "", host("evil.com:80"))
+		if resp.StatusCode != 403 {
+			t.Fatalf("%s host evil.com: %d", p, resp.StatusCode)
+		}
+	}
+	resp, _ := e.do(t, "GET", "/api/epics", "", host("localhost:1234"))
+	if resp.StatusCode == 403 {
+		t.Fatal("localhost rejected")
+	}
+}
+
+func TestSecurityHeaders(t *testing.T) {
+	e := setup(t)
+	want := "default-src 'self'; img-src 'self' data:; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+	for _, p := range []string{"/", "/api/epics", "/nope"} {
+		resp, _ := e.do(t, "GET", p, "", withoutCookie)
+		if resp.Header.Get("Content-Security-Policy") != want ||
+			resp.Header.Get("X-Content-Type-Options") != "nosniff" ||
+			resp.Header.Get("Referrer-Policy") != "no-referrer" {
+			t.Fatalf("%s headers: %v", p, resp.Header)
+		}
+	}
+}
+
+func TestEpicsAndTickets(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	resp, body := e.do(t, "GET", "/api/epics", "")
+	if resp.StatusCode != 200 || !strings.Contains(body, "PAY-1") || !strings.Contains(body, "PAY-3") {
+		t.Fatalf("epics: %d %s", resp.StatusCode, body)
+	}
+	resp, body = e.do(t, "GET", "/api/epics/PAY-3/tickets?group=priority", "")
+	if resp.StatusCode != 200 || !strings.Contains(body, "PAY-12") {
+		t.Fatalf("tickets: %d %s", resp.StatusCode, body)
+	}
+	resp, body = e.do(t, "GET", "/api/tickets/PAY-12", "")
+	if resp.StatusCode != 200 || !strings.Contains(body, "PAY-12") {
+		t.Fatalf("ticket: %d %s", resp.StatusCode, body)
+	}
+	resp, body = e.do(t, "GET", "/api/meta", "")
+	var meta struct {
+		IssueTypes []any    `json:"issue_types"`
+		Sizes      []string `json:"sizes"`
+		Priorities []string `json:"priorities"`
+	}
+	if resp.StatusCode != 200 || json.Unmarshal([]byte(body), &meta) != nil || len(meta.Sizes) == 0 || len(meta.IssueTypes) == 0 {
+		t.Fatalf("meta: %d %s", resp.StatusCode, body)
+	}
+	resp, body = e.do(t, "GET", "/api/info", "")
+	if resp.StatusCode != 200 || !strings.Contains(body, `"folder":"/tmp/folder"`) {
+		t.Fatalf("info: %d %s", resp.StatusCode, body)
+	}
+}
+
+func TestErrorMapping(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	if resp, _ := e.do(t, "GET", "/api/drafts/999", ""); resp.StatusCode != 404 {
+		t.Fatalf("missing draft: %d", resp.StatusCode)
+	}
+	if resp, _ := e.do(t, "POST", "/api/chat", `{not json`); resp.StatusCode != 400 {
+		t.Fatalf("bad json: %d", resp.StatusCode)
+	}
+	if resp, _ := e.do(t, "PUT", "/api/drafts/abc", `{}`); resp.StatusCode != 400 {
+		t.Fatalf("bad id: %d", resp.StatusCode)
+	}
+	big := `{"selection":"epic:PAY-1","message":"` + strings.Repeat("a", 2<<20) + `"}`
+	if resp, _ := e.do(t, "POST", "/api/chat", big); resp.StatusCode != 400 && resp.StatusCode != 413 {
+		t.Fatalf("big body: %d", resp.StatusCode)
+	}
+	e.fake.FailAll(401)
+	resp, body := e.do(t, "GET", "/api/info", "")
+	if resp.StatusCode != 502 || !strings.Contains(body, `"code":"jira_auth"`) {
+		t.Fatalf("jira auth: %d %s", resp.StatusCode, body)
+	}
+}
+
+func TestDraftCRUD(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	id, err := e.svc.CreateDraft(store.Draft{EpicKey: "PAY-3", Summary: "s", DescriptionMD: "## Context\nc"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := "/api/drafts/" + itoa(id)
+	resp, body := e.do(t, "GET", p, "")
+	if resp.StatusCode != 200 || !strings.Contains(body, `"s"`) {
+		t.Fatalf("get: %d %s", resp.StatusCode, body)
+	}
+	resp, body = e.do(t, "PUT", p, `{"ID":999,"EpicKey":"PAY-3","Summary":"changed"}`)
+	if resp.StatusCode != 200 {
+		t.Fatalf("put: %d %s", resp.StatusCode, body)
+	}
+	d, _ := e.svc.Draft(id)
+	if d == nil || d.Summary != "changed" {
+		t.Fatalf("draft = %+v", d)
+	}
+	if resp, _ := e.do(t, "DELETE", p, ""); resp.StatusCode != 200 {
+		t.Fatalf("delete: %d", resp.StatusCode)
+	}
+	if resp, _ := e.do(t, "GET", p, ""); resp.StatusCode != 404 {
+		t.Fatalf("after delete: %d", resp.StatusCode)
+	}
+}
+
+func itoa(i int64) string { b, _ := json.Marshal(i); return string(b) }
+
+func TestPushEditStaleReturns409Code(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	s := "Renamed"
+	if err := e.svc.ProposeEdit(context.Background(), "PAY-12", store.EditFields{Summary: &s}); err != nil {
+		t.Fatal(err)
+	}
+	e.fake.Mutate(func() { e.fake.Issues["PAY-12"].Updated = e.fake.Issues["PAY-12"].Updated.Add(time.Hour) })
+	resp, body := e.do(t, "POST", "/api/edits/PAY-12/push", `{}`)
+	if resp.StatusCode != 409 || !strings.Contains(body, `"code":"stale"`) {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+	resp, body = e.do(t, "POST", "/api/edits/PAY-12/push", `{"accept_stale":true}`)
+	if resp.StatusCode != 200 {
+		t.Fatalf("accept: %d %s", resp.StatusCode, body)
+	}
+}
+
+func TestPushEditLossyReturns409WithUnsupported(t *testing.T) {
+	e := setup(t)
+	e.fake.Mutate(func() {
+		e.fake.Issues["PAY-12"].Description = json.RawMessage(`{"type":"doc","version":1,"content":[{"type":"fancyWidget","content":[]}]}`)
+	})
+	e.open(t)
+	md := "new body"
+	if err := e.svc.ProposeEdit(context.Background(), "PAY-12", store.EditFields{DescriptionMD: &md}); err != nil {
+		t.Fatal(err)
+	}
+	resp, body := e.do(t, "POST", "/api/edits/PAY-12/push", `{}`)
+	var out struct {
+		Code        string
+		Unsupported []string
+	}
+	json.Unmarshal([]byte(body), &out)
+	if resp.StatusCode != 409 || out.Code != "lossy" || len(out.Unsupported) != 1 || out.Unsupported[0] != "fancyWidget" {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+	if resp, body := e.do(t, "POST", "/api/edits/PAY-12/push", `{"accept_loss":true}`); resp.StatusCode != 200 {
+		t.Fatalf("accept: %d %s", resp.StatusCode, body)
+	}
+}
+
+type blockRunner struct{ release chan struct{} }
+
+func (b *blockRunner) Run(ctx context.Context, _ claude.Request, _ func(claude.Event)) (claude.Result, error) {
+	select {
+	case <-b.release:
+	case <-ctx.Done():
+	}
+	return claude.Result{}, nil
+}
+
+func TestChatBusy409(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	br := &blockRunner{release: make(chan struct{})}
+	e.svc.SetRunner(br)
+	var once sync.Once
+	t.Cleanup(func() { once.Do(func() { close(br.release) }) })
+	body := `{"selection":"epic:PAY-1","message":"hi"}`
+	if resp, b := e.do(t, "POST", "/api/chat", body); resp.StatusCode != 202 {
+		t.Fatalf("first: %d %s", resp.StatusCode, b)
+	}
+	if resp, b := e.do(t, "POST", "/api/chat", body); resp.StatusCode != 409 {
+		t.Fatalf("second: %d %s", resp.StatusCode, b)
+	}
+	once.Do(func() { close(br.release) })
+}
+
+func TestSSEDeliversEvent(t *testing.T) {
+	e := setup(t)
+	req, _ := http.NewRequest("GET", e.srv.URL+"/api/events", nil)
+	req.AddCookie(&http.Cookie{Name: "tljv", Value: uiKey})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	resp, err := http.DefaultClient.Do(req.WithContext(ctx))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if ct := resp.Header.Get("Content-Type"); ct != "text/event-stream" || resp.Header.Get("Cache-Control") != "no-cache" {
+		t.Fatalf("headers %v", resp.Header)
+	}
+	e.hub.Publish(events.Event{Type: "draft.created", Data: map[string]any{"id": 7}})
+	sc := bufio.NewScanner(resp.Body)
+	var lines []string
+	for sc.Scan() && len(lines) < 2 {
+		lines = append(lines, sc.Text())
+	}
+	if len(lines) < 2 || lines[0] != "event: draft.created" || lines[1] != `data: {"id":7}` {
+		t.Fatalf("lines = %q", lines)
+	}
+}
+
+func TestSSEPing(t *testing.T) {
+	old := pingInterval
+	pingInterval = 20 * time.Millisecond
+	t.Cleanup(func() { pingInterval = old })
+	e := setup(t)
+	req, _ := http.NewRequest("GET", e.srv.URL+"/api/events", nil)
+	req.AddCookie(&http.Cookie{Name: "tljv", Value: uiKey})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	resp, err := http.DefaultClient.Do(req.WithContext(ctx))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	sc := bufio.NewScanner(resp.Body)
+	if !sc.Scan() || sc.Text() != ": ping" {
+		t.Fatalf("line = %q", sc.Text())
+	}
+}
+
+func TestMCPRouteBypassesCookie(t *testing.T) {
+	e := setup(t)
+	// No bearer: the MCP handler itself answers 401.
+	resp, _ := e.do(t, "POST", "/mcp", `{}`, withoutCookie)
+	if resp.StatusCode != 401 || resp.Header.Get("WWW-Authenticate") != "Bearer" {
+		t.Fatalf("no bearer: %d %v", resp.StatusCode, resp.Header)
+	}
+	// Bearer, no cookie: not stopped by the cookie check (the cookie-check 401 has no WWW-Authenticate).
+	resp, _ = e.do(t, "POST", "/mcp", `{}`, withoutCookie, header("Authorization", "Bearer "+mcpToken))
+	if resp.StatusCode == 401 || resp.StatusCode == 403 {
+		t.Fatalf("with bearer: %d", resp.StatusCode)
+	}
+}
+
+func TestChatCreatesDraftViaMCPEndToEnd(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	sc := filepath.Join(t.TempDir(), "script.jsonl")
+	lines := []string{
+		`{"type":"system","subtype":"init","session_id":"sess-A"}`,
+		`{"mcp_call":{"tool":"create_draft","args":{"epic_key":"PAY-3","summary":"Drafted by claude","description_md":"## Context\nc\n\n## Ask\na\n\n## Acceptance criteria\n- ok"}}}`,
+		`{"type":"result","subtype":"success","is_error":false,"session_id":"sess-A","result":"done","num_turns":1,"permission_denials":[]}`,
+	}
+	if err := os.WriteFile(sc, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAKECLAUDE_SCRIPT", sc)
+	e.svc.SetRunner(&claude.Runner{
+		Bin: claudetest.Build(t), Dir: t.TempDir(),
+		MCPURL: e.srv.URL + "/mcp", MCPToken: mcpToken,
+		DenyReadPaths: []string{filepath.Join(t.TempDir(), "**")},
+	})
+	ch, cancel := e.hub.Subscribe()
+	defer cancel()
+	e.fake.ResetRequests()
+	if resp, b := e.do(t, "POST", "/api/chat", `{"selection":"epic:PAY-3","message":"draft something"}`); resp.StatusCode != 202 {
+		t.Fatalf("chat: %d %s", resp.StatusCode, b)
+	}
+	deadline := time.After(20 * time.Second)
+	var id int64
+wait:
+	for {
+		select {
+		case ev := <-ch:
+			if ev.Type == "draft.created" {
+				id = ev.Data.(map[string]any)["id"].(int64)
+				break wait
+			}
+			if ev.Type == "chat.error" {
+				t.Fatalf("chat.error: %v", ev.Data)
+			}
+		case <-deadline:
+			t.Fatal("no draft.created event")
+		}
+	}
+	d, err := e.st.Draft(id)
+	if err != nil || d == nil || d.EpicKey != "PAY-3" || d.Summary != "Drafted by claude" {
+		t.Fatalf("draft = %+v err=%v", d, err)
+	}
+	for _, r := range e.fake.Requests() {
+		if (r.Method == "POST" || r.Method == "PUT") && strings.Contains(r.Path, "/issue") {
+			t.Fatalf("JIRA write: %s %s", r.Method, r.Path)
+		}
+	}
+}

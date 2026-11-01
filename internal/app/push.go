@@ -117,7 +117,7 @@ func (s *Service) PushEdit(ctx context.Context, key string, opts PushOpts) error
 			return err
 		}
 		if len(unsupported) > 0 && !opts.AcceptLoss {
-			return ErrLossyPush
+			return &LossyPushError{Unsupported: unsupported}
 		}
 		if f.DescriptionADF, err = adf.FromMarkdown(*p.DescriptionMD); err != nil {
 			return err
