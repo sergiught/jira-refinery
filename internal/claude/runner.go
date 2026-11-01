@@ -1,0 +1,194 @@
+// Package claude runs the locally installed claude CLI headless with a
+// locked-down tool set: only Read, Grep, Glob and the app's own MCP tools,
+// and never anything that can read the app's config or data directories.
+package claude
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os/exec"
+	"strings"
+	"syscall"
+	"time"
+)
+
+type Runner struct {
+	Bin, Dir, Model  string
+	MCPURL, MCPToken string
+	DenyReadPaths    []string // e.g. ~/.config/tl-jira-view/**, ~/.local/share/tl-jira-view/**
+}
+
+type Mode int
+
+const (
+	ModeChat Mode = iota
+	ModeStructured
+)
+
+type Request struct {
+	Mode          Mode
+	Prompt        string
+	AppendSystem  string          // --append-system-prompt
+	ResumeSession string          // ModeChat only
+	JSONSchema    json.RawMessage // ModeStructured only
+}
+
+type Event struct {
+	Kind      string // "text" | "tool" | "session"
+	Text      string // assistant text, or tool name for "tool"
+	SessionID string
+}
+
+type Result struct {
+	SessionID, Text string
+	Structured      json.RawMessage
+}
+
+var (
+	ErrNotInstalled = errors.New("claude CLI not found")
+	ErrNotLoggedIn  = errors.New("claude CLI is not logged in")
+)
+
+const tailSize = 64 << 10
+
+// Args builds the CLI argument list. It is pure.
+func (r *Runner) Args(req Request) []string {
+	deny := make([]string, 0, len(r.DenyReadPaths))
+	for _, p := range r.DenyReadPaths {
+		deny = append(deny, "Read("+p+")")
+	}
+	settings, _ := json.Marshal(map[string]any{"permissions": map[string]any{"deny": deny}})
+
+	args := []string{
+		"-p", req.Prompt,
+		"--output-format", "stream-json",
+		"--verbose",
+		"--permission-mode", "dontAsk",
+		"--settings", string(settings),
+	}
+	if r.Model != "" {
+		args = append(args, "--model", r.Model)
+	}
+	switch req.Mode {
+	case ModeStructured:
+		args = append(args, "--tools", "", "--strict-mcp-config")
+		if len(req.JSONSchema) > 0 {
+			args = append(args, "--json-schema", string(req.JSONSchema))
+		}
+	default:
+		mcpCfg, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"tljv": map[string]any{
+			"type":    "http",
+			"url":     r.MCPURL,
+			"headers": map[string]string{"Authorization": "Bearer " + r.MCPToken},
+		}}})
+		args = append(args,
+			"--tools", "Read,Grep,Glob",
+			"--mcp-config", string(mcpCfg),
+			"--strict-mcp-config",
+			"--allowedTools", "mcp__tljv__*",
+		)
+		if req.ResumeSession != "" {
+			args = append(args, "--resume", req.ResumeSession)
+		}
+	}
+	if req.AppendSystem != "" {
+		args = append(args, "--append-system-prompt", req.AppendSystem)
+	}
+	return args
+}
+
+// tailBuffer keeps the last tailSize bytes written to it.
+type tailBuffer struct{ b []byte }
+
+func (t *tailBuffer) Write(p []byte) (int, error) {
+	t.b = append(t.b, p...)
+	if len(t.b) > tailSize {
+		t.b = append([]byte(nil), t.b[len(t.b)-tailSize:]...)
+	}
+	return len(p), nil
+}
+
+func (t *tailBuffer) String() string { return string(t.b) }
+
+// Run executes the CLI and streams events. Cancelling ctx kills the process group.
+func (r *Runner) Run(ctx context.Context, req Request, onEvent func(Event)) (Result, error) {
+	if _, err := exec.LookPath(r.Bin); err != nil {
+		return Result{}, fmt.Errorf("%w: %s", ErrNotInstalled, r.Bin)
+	}
+	cmd := exec.CommandContext(ctx, r.Bin, r.Args(req)...)
+	cmd.Dir = r.Dir
+	// cmd.Stdin is deliberately nil (/dev/null): with an open stdin the CLI
+	// waits 3s for data before proceeding.
+	// cmd.Env is deliberately nil: the child inherits our environment.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 2 * time.Second
+
+	var stderr, stdoutTail tailBuffer
+	cmd.Stderr = &stderr
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return Result{}, err
+	}
+	if err := cmd.Start(); err != nil {
+		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
+			return Result{}, fmt.Errorf("%w: %s", ErrNotInstalled, r.Bin)
+		}
+		return Result{}, fmt.Errorf("start %s: %w", r.Bin, err)
+	}
+
+	p := &parser{onEvent: onEvent}
+	br := bufio.NewReader(stdout)
+	for {
+		line, rerr := br.ReadBytes('\n')
+		if len(line) > 0 {
+			stdoutTail.Write(line)
+			p.feed(bytes.TrimSpace(line))
+		}
+		if rerr != nil {
+			break // EOF, or pipe closed by cancel; Wait reports the cause
+		}
+	}
+	waitErr := cmd.Wait()
+
+	if ctx.Err() != nil {
+		return Result{}, fmt.Errorf("claude run cancelled: %w", ctx.Err())
+	}
+	exitCode := 0
+	if waitErr != nil {
+		var ee *exec.ExitError
+		if errors.As(waitErr, &ee) {
+			exitCode = ee.ExitCode()
+		} else {
+			return Result{}, fmt.Errorf("claude run: %w", waitErr)
+		}
+	}
+
+	const loginMsg = "Not logged in"
+	if exitCode != 0 {
+		if p.sawResult {
+			if p.result.IsError && (strings.Contains(p.result.Result, loginMsg) || p.authFailed) {
+				return Result{}, ErrNotLoggedIn
+			}
+		} else if strings.Contains(stdoutTail.String(), loginMsg) || strings.Contains(stderr.String(), loginMsg) {
+			return Result{}, ErrNotLoggedIn
+		}
+	}
+	if p.sawResult && p.result.IsError {
+		return Result{}, fmt.Errorf("claude error: %s", p.result.Result)
+	}
+	if exitCode != 0 {
+		return Result{}, fmt.Errorf("claude exited with code %d: %s", exitCode, strings.TrimSpace(stderr.String()))
+	}
+
+	res := Result{SessionID: p.sessionID, Text: p.result.Result, Structured: p.structured()}
+	if p.result.SessionID != "" {
+		res.SessionID = p.result.SessionID
+	}
+	return res, nil
+}
