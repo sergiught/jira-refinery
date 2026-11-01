@@ -1,0 +1,104 @@
+package board
+
+import (
+	"encoding/json"
+	"strings"
+
+	"tl-jira-view/internal/jira"
+	"tl-jira-view/internal/store"
+)
+
+// LocalFlags returns the local quality flags for an issue, in fixed order.
+func LocalFlags(i jira.Issue) []string {
+	var f []string
+	if i.Size == "" {
+		f = append(f, "no_size")
+	}
+	if i.Priority == "" {
+		f = append(f, "no_priority")
+	}
+	if descriptionEmpty(i.DescriptionADF) {
+		f = append(f, "empty_description")
+	}
+	return f
+}
+
+// descriptionEmpty reports whether the ADF holds no node other than blank text.
+func descriptionEmpty(raw json.RawMessage) bool {
+	if len(raw) == 0 {
+		return true
+	}
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil || v == nil {
+		return true
+	}
+	return !hasContent(v, true)
+}
+
+// hasContent walks the tree: non-blank text, or any leaf node that is not a
+// container (e.g. mention, inlineCard), counts as content.
+func hasContent(v any, root bool) bool {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return false
+	}
+	if t, _ := m["type"].(string); t == "text" {
+		s, _ := m["text"].(string)
+		return strings.TrimSpace(s) != ""
+	}
+	children, _ := m["content"].([]any)
+	if len(children) == 0 {
+		t, _ := m["type"].(string)
+		switch t {
+		case "doc", "paragraph", "heading", "bulletList", "orderedList", "listItem", "blockquote", "":
+			return false
+		}
+		return !root
+	}
+	for _, c := range children {
+		if hasContent(c, false) {
+			return true
+		}
+	}
+	return false
+}
+
+type Row struct {
+	Issue      jira.Issue
+	Flags      []string
+	Assessment *store.Assessment
+	Stale      bool
+	DraftID    int64
+}
+
+func (r Row) Weak() bool {
+	return len(r.Flags) > 0 || (r.Assessment != nil && r.Assessment.Verdict == "not_ready")
+}
+
+type Health struct {
+	Total, NotReady, Flagged, Assessed int
+	Stale                              bool
+}
+
+func EpicHealth(rows []Row) Health {
+	var h Health
+	for _, r := range rows {
+		if r.DraftID != 0 {
+			continue
+		}
+		h.Total++
+		if len(r.Flags) > 0 {
+			h.Flagged++
+		}
+		if r.Assessment != nil {
+			h.Assessed++
+			if r.Assessment.Verdict == "not_ready" {
+				h.NotReady++
+			}
+		}
+		if r.Stale {
+			h.Stale = true
+		}
+	}
+	return h
+}
