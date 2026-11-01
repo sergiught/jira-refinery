@@ -449,3 +449,36 @@ wait:
 		}
 	}
 }
+
+func TestValidKeyAlwaysRedirectsEvenWithCookie(t *testing.T) {
+	e := setup(t)
+	resp, _ := e.do(t, "GET", "/?key="+uiKey, "")
+	if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != "/" {
+		t.Fatalf("status %d loc %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+}
+
+func TestOriginNullRejected(t *testing.T) {
+	e := setup(t)
+	if resp, _ := e.do(t, "POST", "/api/refresh", "", header("Origin", "null")); resp.StatusCode != 403 {
+		t.Fatalf("Origin null: %d", resp.StatusCode)
+	}
+}
+
+func TestPostWithoutOriginAllowed(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	if resp, b := e.do(t, "POST", "/api/refresh", ""); resp.StatusCode != 200 {
+		t.Fatalf("%d %s", resp.StatusCode, b)
+	}
+}
+
+func TestStaticServing(t *testing.T) {
+	e := setup(t)
+	for _, p := range []string{"/", "/static/"} {
+		resp, body := e.do(t, "GET", p, "")
+		if resp.StatusCode != 200 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") || !strings.Contains(body, `id="app"`) {
+			t.Fatalf("%s: %d %q %q", p, resp.StatusCode, resp.Header.Get("Content-Type"), body)
+		}
+	}
+}

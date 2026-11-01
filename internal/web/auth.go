@@ -40,9 +40,9 @@ func (s *server) guard(next http.Handler) http.Handler {
 
 func (s *server) index(files http.Handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !s.hasCookie(r) {
-			k := r.URL.Query().Get("key")
-			if k == "" || !s.keyOK(k) {
+		// A key in the URL is always exchanged for the cookie and stripped.
+		if k := r.URL.Query().Get("key"); k != "" || !s.hasCookie(r) {
+			if !s.keyOK(k) {
 				http.Error(w, "Open the URL printed in the terminal.", http.StatusUnauthorized)
 				return
 			}

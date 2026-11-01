@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -164,7 +165,7 @@ func (s *server) routes(mux *http.ServeMux) {
 		if err != nil {
 			return 0, nil, err
 		}
-		key, err := s.svc.PushDraft(r.Context(), id)
+		key, err := s.svc.PushDraft(context.WithoutCancel(r.Context()), id) // a browser disconnect must not abort a JIRA write mid-flight (retry could duplicate)
 		if key != "" {
 			// The issue exists in JIRA; only local cleanup failed.
 			out := map[string]string{"key": key}
@@ -190,7 +191,7 @@ func (s *server) routes(mux *http.ServeMux) {
 		if err := decode(w, r, &in); err != nil {
 			return 0, nil, err
 		}
-		return 200, nil, s.svc.PushEdit(r.Context(), r.PathValue("key"), app.PushOpts{AcceptStale: in.AcceptStale, AcceptLoss: in.AcceptLoss})
+		return 200, nil, s.svc.PushEdit(context.WithoutCancel(r.Context()), r.PathValue("key"), app.PushOpts{AcceptStale: in.AcceptStale, AcceptLoss: in.AcceptLoss})
 	}))
 
 	mux.HandleFunc("POST /api/chat", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
