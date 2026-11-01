@@ -35,7 +35,9 @@ func (s *Service) getRunner() (ClaudeRunner, error) {
 
 // Close cancels every chat and assessment goroutine and waits for them.
 func (s *Service) Close() {
+	s.asyncMu.Lock()
 	s.rootCancel()
+	s.asyncMu.Unlock()
 	s.wg.Wait()
 }
 

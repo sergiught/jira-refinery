@@ -442,3 +442,42 @@ func TestAssessFailureStopsEpicAndSkipsSummary(t *testing.T) {
 		t.Fatalf("runs = %d", len(fr.requests()))
 	}
 }
+
+func TestCloseRacesWithStarts(t *testing.T) {
+	fr := &fakeRunner{}
+	e := withRunner(t, fr)
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg.Add(2)
+		go func() { defer wg.Done(); e.svc.Chat(fmt.Sprintf("ticket:PAY-%d", i+4), "x") }()
+		go func() { defer wg.Done(); e.svc.AssessEpic("PAY-1", false) }()
+	}
+	e.svc.Close()
+	wg.Wait()
+	e.svc.Close()
+	if err := e.svc.AssessEpic("PAY-2", false); err == nil {
+		t.Fatal("want error after Close")
+	}
+	if p := e.svc.AssessStatus().Epics["PAY-2"]; p.State == "queued" {
+		t.Fatalf("stuck queued: %+v", p)
+	}
+}
+
+func TestAssessOnlyMissingSkipsRedundantSummary(t *testing.T) {
+	fr := &fakeRunner{}
+	e := withRunner(t, fr)
+	e.svc.AssessEpic("PAY-1", false)
+	waitState(t, e, "PAY-1", "done")
+	waitIdle(t, e)
+	before := len(fr.requests())
+	if err := e.svc.AssessEpic("PAY-1", true); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, e)
+	if p := e.svc.AssessStatus().Epics["PAY-1"]; p.State != "done" {
+		t.Fatalf("state = %+v", p)
+	}
+	if n := len(fr.requests()); n != before {
+		t.Fatalf("runner calls %d -> %d", before, n)
+	}
+}

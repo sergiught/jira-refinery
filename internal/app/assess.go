@@ -76,6 +76,7 @@ func (s *Service) AssessEpic(epicKey string, onlyMissingOrStale bool) error {
 	s.publish("assess.progress", map[string]any{"epic": epicKey, "done": 0, "total": 0, "state": stateQueued})
 	if !s.spawn(func() { s.runEpic(ctx, r, epicKey, onlyMissingOrStale) }) {
 		s.finishEpic(epicKey)
+		s.setProgress(epicKey, EpicProgress{State: stateCancelled})
 		return errClosed
 	}
 	return nil
@@ -148,6 +149,9 @@ func (s *Service) AssessAll() error {
 		s.allCancel = nil
 		s.asyncMu.Unlock()
 		cancelAll()
+		for _, j := range jobs {
+			s.setProgress(j.key, EpicProgress{State: stateCancelled})
+		}
 		return errClosed
 	}
 	return nil
@@ -216,6 +220,12 @@ func (s *Service) runEpic(ctx context.Context, r ClaudeRunner, epic string, only
 		}
 		todo = append(todo, row)
 	}
+	if onlyMissingOrStale && len(todo) == 0 {
+		if sum, err := s.store.EpicSummary(epic); err == nil && sum != nil {
+			s.setProgress(epic, EpicProgress{State: stateDone})
+			return
+		}
+	}
 	p := EpicProgress{Total: len(todo), State: stateRunning}
 	s.setProgress(epic, p)
 
@@ -276,6 +286,14 @@ func (s *Service) assessBatch(ctx context.Context, r ClaudeRunner, epic string, 
 	if err := json.Unmarshal(res.Structured, &out); err != nil {
 		return fmt.Errorf("parse assessment result: %w", err)
 	}
+	saved := map[string]bool{}
+	defer func() {
+		for k := range keys {
+			if !saved[k] {
+				log.Printf("assess %s: no valid result for %s", epic, k)
+			}
+		}
+	}()
 	for _, it := range out.Items {
 		upd, ok := keys[it.Key]
 		valid := ok && validVerdict(it.Verdict)
@@ -290,6 +308,7 @@ func (s *Service) assessBatch(ctx context.Context, r ClaudeRunner, epic string, 
 			Reason: it.Reason, Missing: it.Missing, AssessedAt: time.Now().UTC(), IssueUpdated: upd}); err != nil {
 			return err
 		}
+		saved[it.Key] = true
 		s.publish("assessment.saved", map[string]any{"issue_key": it.Key, "epic_key": epic})
 	}
 	return nil
