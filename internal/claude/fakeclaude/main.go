@@ -12,10 +12,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -29,7 +32,8 @@ func run() int {
 	argv := os.Args[1:]
 	if p := os.Getenv("FAKECLAUDE_ARGV"); p != "" {
 		cwd, _ := os.Getwd()
-		b, _ := json.Marshal(map[string]any{"argv": argv, "cwd": cwd})
+		stdin, _ := io.ReadAll(os.Stdin)
+		b, _ := json.Marshal(map[string]any{"argv": argv, "cwd": cwd, "stdin": string(stdin)})
 		if f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
 			f.Write(append(b, '\n'))
 			f.Close()
@@ -69,6 +73,7 @@ func run() int {
 func handle(line []byte, argv []string) error {
 	var probe struct {
 		Sleep   *float64 `json:"sleep"`
+		Orphan  *int     `json:"orphan_sleep"`
 		MCPCall *struct {
 			Tool string         `json:"tool"`
 			Args map[string]any `json:"args"`
@@ -82,6 +87,18 @@ func handle(line []byte, argv []string) error {
 	switch {
 	case probe.Sleep != nil:
 		time.Sleep(time.Duration(*probe.Sleep * float64(time.Second)))
+	case probe.Orphan != nil:
+		// Grandchild in its own session that inherits our stdout and outlives
+		// us. Its pid goes to FAKECLAUDE_ORPHAN_PID so tests can clean up.
+		c := exec.Command("sleep", strconv.Itoa(*probe.Orphan))
+		c.Stdout = os.Stdout
+		c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		if err := c.Start(); err != nil {
+			return err
+		}
+		if p := os.Getenv("FAKECLAUDE_ORPHAN_PID"); p != "" {
+			os.WriteFile(p, []byte(strconv.Itoa(c.Process.Pid)), 0o600)
+		}
 	case probe.MCPCall != nil:
 		return mcpCall(argv, probe.MCPCall.Tool, probe.MCPCall.Args)
 	default:

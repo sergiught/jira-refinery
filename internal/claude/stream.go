@@ -2,20 +2,21 @@ package claude
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 )
 
 // streamLine is the subset of a stream-json line the runner cares about.
+// Fragile fields are raw and decoded separately so that one field of an
+// unexpected type cannot drop the whole line.
 type streamLine struct {
 	Type             string          `json:"type"`
 	SessionID        string          `json:"session_id"`
-	Error            string          `json:"error"`
+	Error            json.RawMessage `json:"error"`
 	IsError          bool            `json:"is_error"`
 	Result           string          `json:"result"`
 	StructuredOutput json.RawMessage `json:"structured_output"`
-	Message          struct {
-		Content []contentBlock `json:"content"`
-	} `json:"message"`
+	Message          json.RawMessage `json:"message"`
 }
 
 type contentBlock struct {
@@ -44,7 +45,11 @@ func (p *parser) emit(e Event) {
 func (p *parser) feed(raw []byte) {
 	var l streamLine
 	if err := json.Unmarshal(raw, &l); err != nil {
-		return
+		// Tolerate a mistyped field: the others are still populated.
+		var ute *json.UnmarshalTypeError
+		if !errors.As(err, &ute) {
+			return
+		}
 	}
 	if l.SessionID != "" {
 		p.sessionID = l.SessionID
@@ -55,10 +60,15 @@ func (p *parser) feed(raw []byte) {
 	}
 	switch l.Type {
 	case "assistant":
-		if l.Error == "authentication_failed" {
+		var e string
+		if json.Unmarshal(l.Error, &e) == nil && e == "authentication_failed" {
 			p.authFailed = true
 		}
-		for _, b := range l.Message.Content {
+		var msg struct {
+			Content []contentBlock `json:"content"`
+		}
+		_ = json.Unmarshal(l.Message, &msg)
+		for _, b := range msg.Content {
 			switch b.Type {
 			case "text":
 				p.emit(Event{Kind: "text", Text: b.Text})

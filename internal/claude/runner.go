@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os/exec"
 	"strings"
@@ -65,7 +66,7 @@ func (r *Runner) Args(req Request) []string {
 	settings, _ := json.Marshal(map[string]any{"permissions": map[string]any{"deny": deny}})
 
 	args := []string{
-		"-p", req.Prompt,
+		"-p", // the prompt itself goes on stdin, never argv (no flag injection)
 		"--output-format", "stream-json",
 		"--verbose",
 		"--permission-mode", "dontAsk",
@@ -117,13 +118,18 @@ func (t *tailBuffer) String() string { return string(t.b) }
 
 // Run executes the CLI and streams events. Cancelling ctx kills the process group.
 func (r *Runner) Run(ctx context.Context, req Request, onEvent func(Event)) (Result, error) {
+	if len(r.DenyReadPaths) == 0 {
+		return Result{}, errors.New("claude runner: DenyReadPaths must not be empty")
+	}
 	if _, err := exec.LookPath(r.Bin); err != nil {
 		return Result{}, fmt.Errorf("%w: %s", ErrNotInstalled, r.Bin)
 	}
 	cmd := exec.CommandContext(ctx, r.Bin, r.Args(req)...)
 	cmd.Dir = r.Dir
-	// cmd.Stdin is deliberately nil (/dev/null): with an open stdin the CLI
-	// waits 3s for data before proceeding.
+	// The prompt is passed on stdin, which then reaches EOF: an idle open
+	// stdin would make the CLI wait 3s, and a prompt in argv could be parsed
+	// as a flag.
+	cmd.Stdin = strings.NewReader(req.Prompt)
 	// cmd.Env is deliberately nil: the child inherits our environment.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
@@ -131,19 +137,26 @@ func (r *Runner) Run(ctx context.Context, req Request, onEvent func(Event)) (Res
 
 	var stderr, stdoutTail tailBuffer
 	cmd.Stderr = &stderr
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return Result{}, err
-	}
+	// exec owns the stdout copy goroutine, so WaitDelay can force-close it
+	// even if an orphaned grandchild keeps the write end open.
+	pr, pw := io.Pipe()
+	cmd.Stdout = pw
 	if err := cmd.Start(); err != nil {
 		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
 			return Result{}, fmt.Errorf("%w: %s", ErrNotInstalled, r.Bin)
 		}
 		return Result{}, fmt.Errorf("start %s: %w", r.Bin, err)
 	}
+	waitCh := make(chan error, 1)
+	go func() {
+		err := cmd.Wait()
+		pw.CloseWithError(io.EOF)
+		waitCh <- err
+	}()
 
+	// onEvent runs inline here and must not block.
 	p := &parser{onEvent: onEvent}
-	br := bufio.NewReader(stdout)
+	br := bufio.NewReader(pr)
 	for {
 		line, rerr := br.ReadBytes('\n')
 		if len(line) > 0 {
@@ -151,10 +164,10 @@ func (r *Runner) Run(ctx context.Context, req Request, onEvent func(Event)) (Res
 			p.feed(bytes.TrimSpace(line))
 		}
 		if rerr != nil {
-			break // EOF, or pipe closed by cancel; Wait reports the cause
+			break
 		}
 	}
-	waitErr := cmd.Wait()
+	waitErr := <-waitCh
 
 	if ctx.Err() != nil {
 		return Result{}, fmt.Errorf("claude run cancelled: %w", ctx.Err())
@@ -186,6 +199,9 @@ func (r *Runner) Run(ctx context.Context, req Request, onEvent func(Event)) (Res
 		return Result{}, fmt.Errorf("claude exited with code %d: %s", exitCode, strings.TrimSpace(stderr.String()))
 	}
 
+	if !p.sawResult {
+		return Result{}, errors.New("claude produced no result")
+	}
 	res := Result{SessionID: p.sessionID, Text: p.result.Result, Structured: p.structured()}
 	if p.result.SessionID != "" {
 		res.SessionID = p.result.SessionID
