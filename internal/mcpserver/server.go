@@ -1,0 +1,244 @@
+// Package mcpserver exposes ticket tools to the locally spawned claude CLI over
+// MCP Streamable HTTP. No tool writes to JIRA; they only touch local state.
+package mcpserver
+
+import (
+	"context"
+	"crypto/subtle"
+	"errors"
+	"fmt"
+	"html"
+	"net/http"
+	"strings"
+
+	"github.com/microcosm-cc/bluemonday"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"tl-jira-view/internal/adf"
+	"tl-jira-view/internal/app"
+	"tl-jira-view/internal/store"
+)
+
+type keyIn struct {
+	Key string `json:"key" jsonschema:"JIRA issue key, e.g. PAY-12"`
+}
+
+type epicTicket struct {
+	Key      string   `json:"key"`
+	Summary  string   `json:"summary"`
+	Priority string   `json:"priority"`
+	Size     string   `json:"size"`
+	Status   string   `json:"status"`
+	Flags    []string `json:"flags"`
+	Verdict  string   `json:"verdict"`
+}
+
+type epicOut struct {
+	Key           string       `json:"key"`
+	Summary       string       `json:"summary"`
+	DescriptionMD string       `json:"description_md"`
+	Tickets       []epicTicket `json:"tickets"`
+}
+
+type comment struct {
+	Author string `json:"author"`
+	Text   string `json:"text"`
+}
+
+type link struct {
+	Type      string `json:"type"`
+	Direction string `json:"direction"`
+	Key       string `json:"key"`
+	Summary   string `json:"summary"`
+}
+
+type ticketOut struct {
+	Key           string    `json:"key"`
+	Summary       string    `json:"summary"`
+	Priority      string    `json:"priority"`
+	Size          string    `json:"size"`
+	Status        string    `json:"status"`
+	DescriptionMD string    `json:"description_md"`
+	Comments      []comment `json:"comments"`
+	Links         []link    `json:"links"`
+}
+
+type metaIn struct{}
+
+type issueType struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type metaOut struct {
+	IssueTypes []issueType `json:"issue_types"`
+	Sizes      []string    `json:"sizes"`
+	Priorities []string    `json:"priorities"`
+}
+
+type draftIn struct {
+	EpicKey       string  `json:"epic_key"`
+	Summary       string  `json:"summary"`
+	DescriptionMD string  `json:"description_md"`
+	Priority      *string `json:"priority,omitempty"`
+	Size          *string `json:"size,omitempty"`
+	IssueTypeID   *string `json:"issue_type_id,omitempty"`
+}
+
+type draftOut struct {
+	DraftID int64 `json:"draft_id"`
+}
+
+type editIn struct {
+	TicketKey     string  `json:"ticket_key"`
+	Summary       *string `json:"summary,omitempty"`
+	DescriptionMD *string `json:"description_md,omitempty"`
+	Priority      *string `json:"priority,omitempty"`
+	Size          *string `json:"size,omitempty"`
+}
+
+type editOut struct {
+	OK bool `json:"ok"`
+}
+
+func deref(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
+}
+
+func allowed(label string, vals []string) string {
+	if len(vals) == 0 {
+		return label + ": call list_meta for the allowed values."
+	}
+	return fmt.Sprintf("Allowed %s: %s.", label, strings.Join(vals, ", "))
+}
+
+// Handler returns an http.Handler serving MCP Streamable HTTP. Requests without
+// "Authorization: Bearer <token>" get 401.
+func Handler(svc *app.Service, token string) http.Handler {
+	srv := newServer(svc)
+	mh := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil)
+	want := []byte("Bearer " + token)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got := []byte(r.Header.Get("Authorization"))
+		if subtle.ConstantTimeCompare(got, want) != 1 {
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		mh.ServeHTTP(w, r)
+	})
+}
+
+func newServer(svc *app.Service) *mcp.Server {
+	meta := svc.Meta()
+	const tmpl = "Write description_md with these headings: ## Context, ## Ask, ## Acceptance criteria, ## Notes. "
+	vals := allowed("sizes", meta.Sizes) + " " + allowed("priorities", meta.Priorities)
+
+	s := mcp.NewServer(&mcp.Implementation{Name: "tljv", Version: "0.1.0"}, nil)
+
+	mcp.AddTool(s, &mcp.Tool{Name: "get_epic",
+		Description: "Read an epic: summary, description and its tickets (key, summary, priority, size, status, flags, readiness verdict). Excludes unpushed drafts."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in keyIn) (*mcp.CallToolResult, epicOut, error) {
+			out, err := getEpic(svc, in.Key)
+			return nil, out, err
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "get_ticket",
+		Description: "Read one ticket: fields, description as markdown, plain-text comments and issue links."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in keyIn) (*mcp.CallToolResult, ticketOut, error) {
+			out, err := getTicket(ctx, svc, in.Key)
+			return nil, out, err
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "list_meta",
+		Description: "List issue types, allowed sizes and allowed priorities."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, _ metaIn) (*mcp.CallToolResult, metaOut, error) {
+			m := svc.Meta()
+			out := metaOut{IssueTypes: []issueType{}, Sizes: nz(m.Sizes), Priorities: nz(m.Priorities)}
+			for _, t := range svc.IssueTypes() {
+				out.IssueTypes = append(out.IssueTypes, issueType{t.ID, t.Name})
+			}
+			return nil, out, nil
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "create_draft",
+		Description: "Create a local draft ticket under an epic for the user to review and push. Does not write to JIRA. " + tmpl + vals},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in draftIn) (*mcp.CallToolResult, draftOut, error) {
+			id, err := svc.CreateDraft(store.Draft{
+				EpicKey: in.EpicKey, Summary: in.Summary, DescriptionMD: in.DescriptionMD,
+				Priority: deref(in.Priority), Size: deref(in.Size), IssueTypeID: deref(in.IssueTypeID),
+			})
+			return nil, draftOut{DraftID: id}, err
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "propose_edit",
+		Description: "Propose an edit to an existing ticket for the user to review and push. Omitted fields stay unchanged. Does not write to JIRA. " + tmpl + vals},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in editIn) (*mcp.CallToolResult, editOut, error) {
+			err := svc.ProposeEdit(ctx, in.TicketKey, store.EditFields{
+				Summary: in.Summary, DescriptionMD: in.DescriptionMD, Priority: in.Priority, Size: in.Size,
+			})
+			return nil, editOut{OK: err == nil}, err
+		})
+	return s
+}
+
+func nz(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
+func getEpic(svc *app.Service, key string) (epicOut, error) {
+	eps, err := svc.Epics()
+	if err != nil {
+		return epicOut{}, err
+	}
+	for _, ev := range eps {
+		if ev.Epic.Key != key {
+			continue
+		}
+		md, _, err := adf.ToMarkdown(ev.Epic.DescriptionADF)
+		if err != nil {
+			return epicOut{}, err
+		}
+		rows, err := svc.EpicRows(key)
+		if err != nil {
+			return epicOut{}, err
+		}
+		out := epicOut{Key: key, Summary: ev.Epic.Summary, DescriptionMD: md, Tickets: []epicTicket{}}
+		for _, r := range rows {
+			if r.DraftID != 0 {
+				continue
+			}
+			t := epicTicket{Key: r.Issue.Key, Summary: r.Issue.Summary, Priority: r.Issue.Priority,
+				Size: r.Issue.Size, Status: r.Issue.Status, Flags: nz(r.Flags)}
+			if r.Assessment != nil {
+				t.Verdict = r.Assessment.Verdict
+			}
+			out.Tickets = append(out.Tickets, t)
+		}
+		return out, nil
+	}
+	return epicOut{}, errors.New("unknown epic " + key)
+}
+
+func getTicket(ctx context.Context, svc *app.Service, key string) (ticketOut, error) {
+	v, err := svc.Ticket(ctx, key)
+	if err != nil {
+		return ticketOut{}, err
+	}
+	d := v.Detail
+	out := ticketOut{Key: d.Key, Summary: d.Summary, Priority: d.Priority, Size: d.Size, Status: d.Status,
+		DescriptionMD: v.Markdown, Comments: []comment{}, Links: []link{}}
+	for _, c := range d.Comments {
+		out.Comments = append(out.Comments, comment{c.Author, html.UnescapeString(bluemonday.StrictPolicy().Sanitize(c.HTML))})
+	}
+	for _, l := range d.Links {
+		out.Links = append(out.Links, link{l.Type, l.Direction, l.Key, l.Summary})
+	}
+	return out, nil
+}
