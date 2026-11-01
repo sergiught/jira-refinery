@@ -1,0 +1,235 @@
+// Command tl-jira-view is a local web UI over JIRA Cloud.
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"tl-jira-view/internal/app"
+	"tl-jira-view/internal/claude"
+	"tl-jira-view/internal/config"
+	"tl-jira-view/internal/events"
+	"tl-jira-view/internal/jira"
+	"tl-jira-view/internal/mcpserver"
+	"tl-jira-view/internal/store"
+	"tl-jira-view/internal/web"
+)
+
+func main() {
+	os.Exit(run())
+}
+
+func fail(format string, a ...any) int {
+	fmt.Fprintf(os.Stderr, "tl-jira-view: "+format+"\n", a...)
+	return 1
+}
+
+func run() int {
+	port := flag.Int("port", 0, "port to listen on (0 = random)")
+	noOpen := flag.Bool("no-open", false, "do not open the browser")
+	cfgFlag := flag.String("config", "", "path to config file")
+	flag.Parse()
+
+	cfgPath := *cfgFlag
+	if cfgPath == "" {
+		p, err := config.DefaultPath()
+		if err != nil {
+			return fail("%v", err)
+		}
+		cfgPath = p
+	}
+	cfg, err := config.Load(cfgPath)
+	if errors.Is(err, config.ErrNotFound) {
+		if err := config.WriteTemplate(cfgPath); err != nil {
+			return fail("cannot create config: %v", err)
+		}
+		fmt.Printf("Created %s — fill it in and re-run.\n", cfgPath)
+		return 1
+	}
+	if err != nil {
+		return fail("%v", err)
+	}
+
+	folder, err := os.Getwd()
+	if err != nil {
+		return fail("cannot determine working directory: %v", err)
+	}
+
+	jc := jira.New(cfg.JiraURL, cfg.JiraEmail, cfg.JiraToken, nil)
+	startCtx, cancelStart := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancelStart()
+	if err := jc.Myself(startCtx); err != nil {
+		if errors.Is(err, jira.ErrUnauthorized) {
+			return fail("JIRA rejected the credentials in %s: %v", cfgPath, err)
+		}
+		return fail("cannot reach JIRA at %s: %v", cfg.JiraURL, err)
+	}
+	sf, err := jc.ResolveSizeField(startCtx, cfg.SizeField)
+	if err != nil {
+		return fail("cannot resolve size_field %q from %s: %v", cfg.SizeField, cfgPath, err)
+	}
+	jc.SetSizeField(sf)
+
+	storePath, err := store.DefaultPath()
+	if err != nil {
+		return fail("%v", err)
+	}
+	st, err := store.Open(storePath)
+	if err != nil {
+		return fail("cannot open store %s: %v", storePath, err)
+	}
+
+	// Bind first: the MCP URL needs the real port.
+	ln, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(*port))
+	if err != nil {
+		st.Close()
+		return fail("cannot listen: %v", err)
+	}
+	actualPort := ln.Addr().(*net.TCPAddr).Port
+
+	uiToken, err := randToken()
+	if err != nil {
+		st.Close()
+		return fail("%v", err)
+	}
+	mcpToken, err := randToken()
+	if err != nil {
+		st.Close()
+		return fail("%v", err)
+	}
+
+	home, _ := os.UserHomeDir()
+	hub := events.NewHub()
+	svc := app.New(jc, st, hub, folder)
+	svc.SetRunner(&claude.Runner{
+		Bin:           cfg.ClaudeBin,
+		Dir:           folder,
+		Model:         cfg.ClaudeModel,
+		MCPURL:        fmt.Sprintf("http://127.0.0.1:%d/mcp", actualPort),
+		MCPToken:      mcpToken,
+		DenyReadPaths: denyReadPaths(cfgPath, storePath, home),
+	})
+
+	baseCtx, cancelBase := context.WithCancel(context.Background())
+	defer cancelBase()
+	srv := &http.Server{
+		Handler:           web.NewServer(svc, hub, uiToken, mcpserver.Handler(svc, mcpToken)),
+		ReadHeaderTimeout: 10 * time.Second,
+		BaseContext:       func(net.Listener) context.Context { return baseCtx },
+	}
+
+	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- srv.Serve(ln) }()
+
+	url := fmt.Sprintf("http://127.0.0.1:%d/?key=%s", actualPort, uiToken)
+	fmt.Printf("tl-jira-view: %s → %s\n", folder, url)
+	if !*noOpen {
+		if err := openBrowser(url); err != nil {
+			log.Printf("could not open browser: %v", err)
+		}
+	}
+
+	go func() {
+		id := pickBoard(st, cfg.DefaultBoard)
+		if id == 0 {
+			return
+		}
+		if err := svc.OpenBoard(baseCtx, id); err != nil {
+			log.Printf("open board %d: %v", id, err)
+		}
+	}()
+
+	code := 0
+	select {
+	case <-sigCtx.Done():
+	case err := <-serveErr:
+		log.Printf("server stopped: %v", err)
+		code = 1
+	}
+
+	cancelBase() // SSE handlers exit
+	svc.Close()  // cancels Claude runs
+	shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutCtx); err != nil {
+		log.Printf("shutdown: %v", err)
+		srv.Close()
+	}
+	if err := st.Close(); err != nil {
+		log.Printf("close store: %v", err)
+	}
+	return code
+}
+
+// pickBoard returns the last opened board, else the configured default, else 0.
+func pickBoard(st *store.Store, def int) int {
+	if v, err := st.Get("last_board"); err == nil {
+		if id, err := strconv.Atoi(v); err == nil && id > 0 {
+			return id
+		}
+	} else if !errors.Is(err, store.ErrNotFound) {
+		log.Printf("read last_board: %v", err)
+	}
+	return def
+}
+
+func randToken() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("generate token: %w", err)
+	}
+	return hex.EncodeToString(b), nil
+}
+
+func openBrowser(url string) error {
+	cmd := "xdg-open"
+	if runtime.GOOS == "darwin" {
+		cmd = "open"
+	}
+	return exec.Command(cmd, url).Start()
+}
+
+// denyReadPaths builds Read deny patterns for the config and data directories.
+// The "//abs/**" form is required: a single-slash absolute path does not block.
+func denyReadPaths(configPath, storePath, home string) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(s string) {
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	for _, p := range []string{configPath, storePath} {
+		dir := filepath.Dir(p)
+		if abs, err := filepath.Abs(dir); err == nil {
+			dir = abs
+		}
+		add("/" + dir + "/**")
+		if home != "" {
+			if rel, err := filepath.Rel(home, dir); err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, "../") {
+				add("~/" + filepath.ToSlash(rel) + "/**")
+			}
+		}
+	}
+	return out
+}
