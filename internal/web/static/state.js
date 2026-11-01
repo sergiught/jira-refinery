@@ -1,0 +1,51 @@
+// Tiny observable state. localStorage access is always guarded.
+function lsGet(k) {
+  try {
+    return localStorage.getItem(k);
+  } catch (_) {
+    return null;
+  }
+}
+function lsSet(k, v) {
+  try {
+    localStorage.setItem(k, v);
+  } catch (_) {
+    /* storage unavailable */
+  }
+}
+
+const ratio = parseFloat(lsGet("dividerRatio"));
+
+export const state = {
+  epicKey: null,
+  ticketKey: null,
+  groupBy: lsGet("groupBy") === "size" ? "size" : "priority",
+  weakOnly: lsGet("weakOnly") === "1",
+  dividerRatio: ratio > 0.1 && ratio < 0.9 ? ratio : 0.6,
+  epics: [],
+  groups: [],
+};
+
+const subs = new Set();
+export function subscribe(fn) {
+  subs.add(fn);
+  return () => subs.delete(fn);
+}
+
+// set merges a patch, persists persisted keys, and notifies subscribers with the changed keys.
+export function set(patch) {
+  const changed = Object.keys(patch).filter((k) => state[k] !== patch[k]);
+  if (!changed.length) return;
+  Object.assign(state, patch);
+  if (changed.includes("groupBy")) lsSet("groupBy", state.groupBy);
+  if (changed.includes("weakOnly")) lsSet("weakOnly", state.weakOnly ? "1" : "0");
+  if (changed.includes("dividerRatio")) lsSet("dividerRatio", String(state.dividerRatio));
+  subs.forEach((f) => f(changed));
+}
+
+// Hooks for Task 14 (Claude pane, assessments). Assign functions here.
+export const hooks = {
+  assessEpic: null, // (epicKey) => void
+  assessAll: null, // () => void
+  onSelection: null, // ({epicKey, ticketKey}) => void
+};

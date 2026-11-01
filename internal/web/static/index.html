@@ -4,8 +4,30 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>tl-jira-view</title>
+<link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
-<div id="app"></div>
+<div id="app">
+<header id="header">
+  <span class="brand">tl-jira-view</span>
+  <span id="folder" class="muted"></span>
+  <span class="spacer"></span>
+  <label class="muted" for="board-picker">Board:</label>
+  <select id="board-picker"></select>
+  <button id="refresh" type="button">Refresh</button>
+</header>
+<div id="auth-banner" class="banner" hidden>JIRA authentication failed. Check your credentials in the config file, then restart tl-jira-view.</div>
+<div id="error-banner" class="banner" hidden></div>
+<main id="main">
+  <section id="epics-pane" class="pane"></section>
+  <section id="tickets-pane" class="pane"></section>
+  <section id="right-pane">
+    <div id="detail-pane" class="pane"></div>
+    <div id="divider" role="separator" aria-orientation="horizontal" title="Drag to resize"></div>
+    <div id="claude-pane" class="pane"></div>
+  </section>
+</main>
+</div>
+<script type="module" src="/static/app.js"></script>
 </body>
 </html>
