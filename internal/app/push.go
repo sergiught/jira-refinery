@@ -1,0 +1,113 @@
+package app
+
+import (
+	"context"
+	"fmt"
+
+	"tl-jira-view/internal/adf"
+	"tl-jira-view/internal/jira"
+	"tl-jira-view/internal/store"
+)
+
+// PushDraft and PushEdit are the only code paths that write to JIRA.
+
+type PushOpts struct{ AcceptStale, AcceptLoss bool }
+
+func nonEmpty(v string) *string {
+	if v == "" {
+		return nil
+	}
+	return &v
+}
+
+func (s *Service) PushDraft(ctx context.Context, id int64) (string, error) {
+	d, err := s.store.Draft(id)
+	if err != nil {
+		return "", err
+	}
+	if d == nil {
+		return "", fmt.Errorf("draft %d: %w", id, store.ErrNotFound)
+	}
+	s.mu.Lock()
+	epic, ok := s.c.hasEpic(d.EpicKey)
+	s.mu.Unlock()
+	if !ok {
+		return "", fmt.Errorf("%w: epic %q is not on the loaded board", ErrOrphanedDraft, d.EpicKey)
+	}
+	f := jira.IssueFields{
+		ProjectKey: &epic.ProjectKey, IssueTypeID: nonEmpty(d.IssueTypeID), ParentKey: &epic.Key,
+		Summary: &d.Summary, Priority: nonEmpty(d.Priority), Size: nonEmpty(d.Size),
+	}
+	if d.DescriptionMD != "" {
+		if f.DescriptionADF, err = adf.FromMarkdown(d.DescriptionMD); err != nil {
+			return "", err
+		}
+	}
+	key, err := s.jira.CreateIssue(ctx, f)
+	if err != nil {
+		return "", s.wrap(err)
+	}
+	if err := s.store.DeleteDraft(id); err != nil {
+		return key, err
+	}
+	kids, refreshErr := s.jira.Children(ctx, []string{epic.Key})
+	if refreshErr == nil {
+		s.mu.Lock()
+		if kids == nil {
+			kids = []jira.Issue{}
+		}
+		s.c.children[epic.Key] = kids
+		s.mu.Unlock()
+	}
+	s.publish("draft.pushed", map[string]any{"id": id, "key": key})
+	return key, s.wrap(refreshErr)
+}
+
+func (s *Service) PushEdit(ctx context.Context, key string, opts PushOpts) error {
+	e, err := s.store.Edit(key)
+	if err != nil {
+		return err
+	}
+	if e == nil {
+		return fmt.Errorf("edit for %s: %w", key, store.ErrNotFound)
+	}
+	cur, err := s.fetchIssue(ctx, key)
+	if err != nil {
+		return err
+	}
+	if cur.Updated.After(e.BaseUpdated) && !opts.AcceptStale {
+		return ErrStale
+	}
+	p := e.Proposed
+	f := jira.IssueFields{Summary: p.Summary, Priority: p.Priority, Size: p.Size}
+	if p.DescriptionMD != nil {
+		_, unsupported, err := descMD(cur.Issue)
+		if err != nil {
+			return err
+		}
+		if len(unsupported) > 0 && !opts.AcceptLoss {
+			return ErrLossyPush
+		}
+		if f.DescriptionADF, err = adf.FromMarkdown(*p.DescriptionMD); err != nil {
+			return err
+		}
+	}
+	if err := s.jira.UpdateIssue(ctx, key, f); err != nil {
+		return s.wrap(err)
+	}
+	if err := s.store.DeleteEdit(key); err != nil {
+		return err
+	}
+	// Refresh the ticket cache entry and the cached issue.
+	if d, err := s.fetchIssue(ctx, key); err == nil {
+		s.mu.Lock()
+		s.c.replaceIssue(d.Issue)
+		s.mu.Unlock()
+	} else {
+		s.mu.Lock()
+		delete(s.c.tickets, key)
+		s.mu.Unlock()
+	}
+	s.publish("edit.pushed", map[string]any{"key": key})
+	return nil
+}

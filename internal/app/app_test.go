@@ -1,0 +1,313 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"tl-jira-view/internal/events"
+	"tl-jira-view/internal/jira"
+	"tl-jira-view/internal/jira/jiratest"
+	"tl-jira-view/internal/store"
+)
+
+type env struct {
+	svc  *Service
+	fake *jiratest.Fake
+	st   *store.Store
+	hub  *events.Hub
+}
+
+func setup(t *testing.T) *env {
+	t.Helper()
+	fake, srv := jiratest.NewServer(t)
+	fake.Seed()
+	c := jira.New(srv.URL, "me@example.com", "tok", srv.Client())
+	sf, err := c.ResolveSizeField(context.Background(), "T-Shirt Size")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.SetSizeField(sf)
+	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	hub := events.NewHub()
+	return &env{New(c, st, hub, "/tmp/folder"), fake, st, hub}
+}
+
+func (e *env) open(t *testing.T) {
+	t.Helper()
+	if err := e.svc.OpenBoard(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func str(s string) *string { return &s }
+
+func waitEvent(t *testing.T, ch <-chan events.Event, typ string) events.Event {
+	t.Helper()
+	timeout := time.After(2 * time.Second)
+	for {
+		select {
+		case ev := <-ch:
+			if ev.Type == typ {
+				return ev
+			}
+		case <-timeout:
+			t.Fatalf("no %s event", typ)
+		}
+	}
+}
+
+func TestOpenBoardLoadsEpicsAndRows(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	eps, err := e.svc.Epics()
+	if err != nil || len(eps) != 3 {
+		t.Fatalf("epics = %d, %v", len(eps), err)
+	}
+	rows, err := e.svc.EpicRows("PAY-3")
+	if err != nil || len(rows) != 4 {
+		t.Fatalf("rows = %d, %v", len(rows), err)
+	}
+	if e.svc.CurrentBoard() != 1 {
+		t.Fatal("CurrentBoard")
+	}
+	if v, _ := e.st.Get("last_board"); v != "1" {
+		t.Fatalf("last_board = %q", v)
+	}
+	if e.svc.Meta().Name != "Story" {
+		t.Fatalf("meta = %+v", e.svc.Meta())
+	}
+}
+
+func TestTicketsEmptyEpic(t *testing.T) {
+	e := setup(t)
+	e.fake.Mutate(func() {
+		e.fake.Issues["PAY-99"] = &jiratest.FakeIssue{Key: "PAY-99", Summary: "Empty", IssueType: "Epic",
+			Status: "To Do", StatusCategory: "new", ProjectKey: "PAY", Updated: time.Now()}
+	})
+	e.open(t)
+	g, err := e.svc.Tickets("PAY-99", "priority", false)
+	if err != nil || len(g) != 0 {
+		t.Fatalf("groups = %v, %v", g, err)
+	}
+}
+
+func TestTicketsGroupedWithDraftRow(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	id, err := e.svc.CreateDraft(store.Draft{EpicKey: "PAY-3", Summary: "New", Priority: "High", Size: "S"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups, err := e.svc.Tickets("PAY-3", "priority", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range groups {
+		if g.Name != "High" {
+			continue
+		}
+		for _, r := range g.Rows {
+			if r.DraftID == id && r.Issue.Summary == "New" {
+				return
+			}
+		}
+	}
+	t.Fatalf("draft row not in High group: %+v", groups)
+}
+
+func TestCreateDraftRejectsBadSize(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	_, err := e.svc.CreateDraft(store.Draft{EpicKey: "PAY-3", Summary: "x", Size: "XXXL"})
+	if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "XS, S, M, L, XL") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestOrphanedDrafts(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	id, err := e.st.CreateDraft(store.Draft{EpicKey: "GONE-1", Summary: "lost", CreatedAt: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eps, _ := e.svc.Epics()
+	if eps[len(eps)-1].Epic.Key != "_orphans" {
+		t.Fatalf("no _orphans: %+v", eps)
+	}
+	_, err = e.svc.PushDraft(context.Background(), id)
+	if !errors.Is(err, ErrOrphanedDraft) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestPushDraftCreatesInJira(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	ch, cancel := e.hub.Subscribe()
+	defer cancel()
+	id, err := e.svc.CreateDraft(store.Draft{EpicKey: "PAY-3", Summary: "Pushed", DescriptionMD: "hello", Priority: "High"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := e.svc.PushDraft(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.fake.Lock()
+	is := e.fake.Issues[key]
+	e.fake.Unlock()
+	if is == nil || is.ParentKey != "PAY-3" || is.Summary != "Pushed" || is.Priority != "High" {
+		t.Fatalf("issue = %+v", is)
+	}
+	if d, _ := e.st.Draft(id); d != nil {
+		t.Fatal("draft not deleted")
+	}
+	ev := waitEvent(t, ch, "draft.pushed")
+	if m := ev.Data.(map[string]any); m["key"] != key {
+		t.Fatalf("data = %v", ev.Data)
+	}
+	rows, _ := e.svc.EpicRows("PAY-3")
+	if len(rows) != 5 {
+		t.Fatalf("rows = %d", len(rows))
+	}
+}
+
+func TestProposeEditDiff(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	ctx := context.Background()
+	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{DescriptionMD: str("Finance reconciles by hand.\n\nBRAND NEW LINE")}); err != nil {
+		t.Fatal(err)
+	}
+	v, err := e.svc.Ticket(ctx, "PAY-12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, l := range v.EditDiff {
+		if l.Op == "+" && strings.Contains(l.Text, "BRAND NEW LINE") {
+			found = true
+		}
+	}
+	if !found || v.EditStale {
+		t.Fatalf("diff = %+v stale=%v", v.EditDiff, v.EditStale)
+	}
+}
+
+func TestPushEditStale(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	ctx := context.Background()
+	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{Summary: str("Renamed")}); err != nil {
+		t.Fatal(err)
+	}
+	e.fake.Mutate(func() { e.fake.Issues["PAY-12"].Updated = e.fake.Issues["PAY-12"].Updated.Add(time.Hour) })
+	if err := e.svc.PushEdit(ctx, "PAY-12", PushOpts{}); !errors.Is(err, ErrStale) {
+		t.Fatalf("err = %v", err)
+	}
+	if err := e.svc.PushEdit(ctx, "PAY-12", PushOpts{AcceptStale: true}); err != nil {
+		t.Fatal(err)
+	}
+	if ed, _ := e.st.Edit("PAY-12"); ed != nil {
+		t.Fatal("edit not deleted")
+	}
+	if is, ok := e.svc.CachedIssue("PAY-12"); !ok || is.Summary != "Renamed" {
+		t.Fatalf("cached = %+v %v", is, ok)
+	}
+	v, _ := e.svc.Ticket(ctx, "PAY-12")
+	if v.Detail.Summary != "Renamed" {
+		t.Fatalf("ticket cache stale: %q", v.Detail.Summary)
+	}
+}
+
+func TestPushEditLossy(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	ctx := context.Background()
+	if err := e.svc.ProposeEdit(ctx, "PAY-14", store.EditFields{DescriptionMD: str("Replaced")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.PushEdit(ctx, "PAY-14", PushOpts{}); !errors.Is(err, ErrLossyPush) {
+		t.Fatalf("err = %v", err)
+	}
+	if err := e.svc.PushEdit(ctx, "PAY-14", PushOpts{AcceptLoss: true}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPushEditOnlyChangedFields(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	ctx := context.Background()
+	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{Summary: str("Only summary")}); err != nil {
+		t.Fatal(err)
+	}
+	e.fake.ResetRequests()
+	if err := e.svc.PushEdit(ctx, "PAY-12", PushOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range e.fake.Requests() {
+		if r.Method != http.MethodPut {
+			continue
+		}
+		var b struct {
+			Fields map[string]json.RawMessage `json:"fields"`
+		}
+		if err := json.Unmarshal(r.Body, &b); err != nil {
+			t.Fatal(err)
+		}
+		if len(b.Fields) != 1 || b.Fields["summary"] == nil {
+			t.Fatalf("fields = %v", b.Fields)
+		}
+		return
+	}
+	t.Fatal("no PUT recorded")
+}
+
+func TestAuthErrorPublishesEvent(t *testing.T) {
+	e := setup(t)
+	ch, cancel := e.hub.Subscribe()
+	defer cancel()
+	e.fake.FailAll(401)
+	if err := e.svc.OpenBoard(context.Background(), 1); !errors.Is(err, jira.ErrUnauthorized) {
+		t.Fatalf("err = %v", err)
+	}
+	waitEvent(t, ch, "jira.auth_error")
+}
+
+func TestNoJiraWritesOutsidePush(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	e.open(t)
+	if _, err := e.svc.Tickets("PAY-3", "size", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.Ticket(ctx, "PAY-12"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.CreateDraft(store.Draft{EpicKey: "PAY-3", Summary: "d"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{Summary: str("x")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.DiscardEdit("PAY-12"); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range e.fake.Requests() {
+		if (r.Method == http.MethodPost || r.Method == http.MethodPut) && strings.HasPrefix(r.Path, "/rest/api/3/issue") {
+			t.Fatalf("write: %s %s", r.Method, r.Path)
+		}
+	}
+}

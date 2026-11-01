@@ -1,0 +1,57 @@
+package app
+
+import (
+	"time"
+
+	"tl-jira-view/internal/jira"
+)
+
+const ticketTTL = 60 * time.Second
+
+type ticketEntry struct {
+	detail jira.IssueDetail
+	at     time.Time
+}
+
+// cache is the board snapshot; Service.mu guards it.
+type cache struct {
+	boardID  int
+	projects []string
+	epics    []jira.Issue
+	children map[string][]jira.Issue
+	meta     jira.CreateMeta
+	tickets  map[string]ticketEntry
+}
+
+func (c *cache) hasEpic(key string) (jira.Issue, bool) {
+	for _, e := range c.epics {
+		if e.Key == key {
+			return e, true
+		}
+	}
+	return jira.Issue{}, false
+}
+
+func (c *cache) ticket(key string, now time.Time) (jira.IssueDetail, bool) {
+	e, ok := c.tickets[key]
+	if !ok || now.Sub(e.at) > ticketTTL {
+		return jira.IssueDetail{}, false
+	}
+	return e.detail, true
+}
+
+// replaceIssue overwrites a cached issue (epic or child) in place.
+func (c *cache) replaceIssue(is jira.Issue) {
+	for i := range c.epics {
+		if c.epics[i].Key == is.Key {
+			c.epics[i] = is
+		}
+	}
+	for _, rows := range c.children {
+		for i := range rows {
+			if rows[i].Key == is.Key {
+				rows[i] = is
+			}
+		}
+	}
+}

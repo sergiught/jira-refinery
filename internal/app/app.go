@@ -1,0 +1,342 @@
+// Package app is the service layer between HTTP/MCP and JIRA plus the local store.
+package app
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"sync"
+	"time"
+
+	"tl-jira-view/internal/adf"
+	"tl-jira-view/internal/board"
+	"tl-jira-view/internal/events"
+	"tl-jira-view/internal/jira"
+	"tl-jira-view/internal/store"
+)
+
+// OrphansKey is the pseudo-epic that holds drafts whose epic left the cache.
+const OrphansKey = "_orphans"
+
+type JiraAPI interface {
+	Boards(ctx context.Context) ([]jira.Board, error)
+	BoardProjects(ctx context.Context, boardID int) ([]string, error)
+	Epics(ctx context.Context, projectKeys []string) ([]jira.Issue, error)
+	Children(ctx context.Context, epicKeys []string) ([]jira.Issue, error)
+	Issue(ctx context.Context, key string) (jira.IssueDetail, error)
+	CreateMeta(ctx context.Context, projectKey string) (jira.CreateMeta, error)
+	CreateIssue(ctx context.Context, f jira.IssueFields) (string, error)
+	UpdateIssue(ctx context.Context, key string, f jira.IssueFields) error
+}
+
+type Service struct {
+	jira   JiraAPI
+	store  *store.Store
+	hub    *events.Hub
+	folder string
+
+	mu sync.Mutex
+	c  cache
+}
+
+func New(j JiraAPI, s *store.Store, h *events.Hub, folder string) *Service {
+	return &Service{jira: j, store: s, hub: h, folder: folder,
+		c: cache{children: map[string][]jira.Issue{}, tickets: map[string]ticketEntry{}}}
+}
+
+func (s *Service) Folder() string { return s.folder }
+
+func (s *Service) publish(typ string, data any) { s.hub.Publish(events.Event{Type: typ, Data: data}) }
+
+// wrap publishes jira.auth_error for unauthorized errors and returns err unchanged.
+func (s *Service) wrap(err error) error {
+	if errors.Is(err, jira.ErrUnauthorized) {
+		s.publish("jira.auth_error", nil)
+	}
+	return err
+}
+
+func (s *Service) Boards(ctx context.Context) ([]jira.Board, error) {
+	b, err := s.jira.Boards(ctx)
+	return b, s.wrap(err)
+}
+
+func (s *Service) OpenBoard(ctx context.Context, boardID int) error {
+	if err := s.load(ctx, boardID); err != nil {
+		return err
+	}
+	if err := s.store.Set("last_board", strconv.Itoa(boardID)); err != nil {
+		return err
+	}
+	s.publish("board.loaded", map[string]any{"boardId": boardID})
+	return nil
+}
+
+func (s *Service) Refresh(ctx context.Context) error {
+	id := s.CurrentBoard()
+	if id == 0 {
+		return errors.New("no board open")
+	}
+	if err := s.load(ctx, id); err != nil {
+		return err
+	}
+	s.publish("board.loaded", map[string]any{"boardId": id})
+	return nil
+}
+
+func (s *Service) CurrentBoard() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.c.boardID
+}
+
+// load fetches everything without holding the lock, then swaps the cache.
+func (s *Service) load(ctx context.Context, boardID int) error {
+	projects, err := s.jira.BoardProjects(ctx, boardID)
+	if err != nil {
+		return s.wrap(err)
+	}
+	epics, err := s.jira.Epics(ctx, projects)
+	if err != nil {
+		return s.wrap(err)
+	}
+	keys := make([]string, len(epics))
+	for i, e := range epics {
+		keys[i] = e.Key
+	}
+	var kids []jira.Issue
+	if len(keys) > 0 {
+		if kids, err = s.jira.Children(ctx, keys); err != nil {
+			return s.wrap(err)
+		}
+	}
+	var meta jira.CreateMeta
+	if len(projects) > 0 {
+		if meta, err = s.jira.CreateMeta(ctx, projects[0]); err != nil {
+			return s.wrap(err)
+		}
+	}
+	children := map[string][]jira.Issue{}
+	for _, k := range keys {
+		children[k] = []jira.Issue{}
+	}
+	for _, k := range kids {
+		if _, ok := children[k.ParentKey]; ok {
+			children[k.ParentKey] = append(children[k.ParentKey], k)
+		}
+	}
+	s.mu.Lock()
+	s.c = cache{boardID: boardID, projects: projects, epics: epics, children: children, meta: meta, tickets: map[string]ticketEntry{}}
+	s.mu.Unlock()
+	return nil
+}
+
+// Meta returns the Story issue type metadata, else the first type, else zero.
+func (s *Service) Meta() jira.IssueTypeMeta {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, t := range s.c.meta.IssueTypes {
+		if t.Name == "Story" {
+			return t
+		}
+	}
+	if len(s.c.meta.IssueTypes) > 0 {
+		return s.c.meta.IssueTypes[0]
+	}
+	return jira.IssueTypeMeta{}
+}
+
+func (s *Service) IssueTypes() []jira.IssueTypeMeta {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]jira.IssueTypeMeta(nil), s.c.meta.IssueTypes...)
+}
+
+type EpicView struct {
+	Epic    jira.Issue
+	Health  board.Health
+	Summary *store.EpicSummary
+}
+
+func (s *Service) Epics() ([]EpicView, error) {
+	s.mu.Lock()
+	epics := append([]jira.Issue(nil), s.c.epics...)
+	s.mu.Unlock()
+	var out []EpicView
+	for _, e := range epics {
+		rows, err := s.EpicRows(e.Key)
+		if err != nil {
+			return nil, err
+		}
+		sum, err := s.store.EpicSummary(e.Key)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, EpicView{Epic: e, Health: board.EpicHealth(rows), Summary: sum})
+	}
+	orphans, err := s.orphanDrafts()
+	if err != nil {
+		return nil, err
+	}
+	if len(orphans) > 0 {
+		out = append(out, EpicView{Epic: jira.Issue{Key: OrphansKey, Summary: "Orphaned drafts"}})
+	}
+	return out, nil
+}
+
+func (s *Service) orphanDrafts() ([]store.Draft, error) {
+	drafts, err := s.store.Drafts()
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []store.Draft
+	for _, d := range drafts {
+		if _, ok := s.c.hasEpic(d.EpicKey); !ok {
+			out = append(out, d)
+		}
+	}
+	return out, nil
+}
+
+func draftRow(d store.Draft) board.Row {
+	return board.Row{Issue: jira.Issue{Summary: d.Summary, Priority: d.Priority, Size: d.Size}, DraftID: d.ID}
+}
+
+func (s *Service) EpicRows(epicKey string) ([]board.Row, error) {
+	if epicKey == OrphansKey {
+		orphans, err := s.orphanDrafts()
+		if err != nil {
+			return nil, err
+		}
+		rows := []board.Row{}
+		for _, d := range orphans {
+			rows = append(rows, draftRow(d))
+		}
+		return rows, nil
+	}
+	s.mu.Lock()
+	kids := append([]jira.Issue(nil), s.c.children[epicKey]...)
+	s.mu.Unlock()
+	assess, err := s.store.Assessments(epicKey)
+	if err != nil {
+		return nil, err
+	}
+	rows := []board.Row{}
+	for _, k := range kids {
+		r := board.Row{Issue: k, Flags: board.LocalFlags(k)}
+		if a, ok := assess[k.Key]; ok {
+			r.Assessment = &a
+			r.Stale = k.Updated.After(a.IssueUpdated)
+		}
+		rows = append(rows, r)
+	}
+	drafts, err := s.store.Drafts()
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range drafts {
+		if d.EpicKey == epicKey {
+			rows = append(rows, draftRow(d))
+		}
+	}
+	return rows, nil
+}
+
+func (s *Service) Tickets(epicKey, groupBy string, weakOnly bool) ([]board.Group, error) {
+	rows, err := s.EpicRows(epicKey)
+	if err != nil {
+		return nil, err
+	}
+	m := s.Meta()
+	order := m.Priorities
+	if groupBy == "size" {
+		order = m.Sizes
+	}
+	return board.GroupRows(rows, groupBy, order, weakOnly), nil
+}
+
+type TicketView struct {
+	Detail      jira.IssueDetail
+	Markdown    string
+	Unsupported []string
+	Flags       []string
+	Assessment  *store.Assessment
+	Stale       bool
+	Edit        *store.ProposedEdit
+	EditStale   bool
+	EditDiff    []board.DiffLine
+}
+
+// fetchIssue reads an issue live and refreshes the ticket cache.
+func (s *Service) fetchIssue(ctx context.Context, key string) (jira.IssueDetail, error) {
+	d, err := s.jira.Issue(ctx, key)
+	if err != nil {
+		return jira.IssueDetail{}, s.wrap(err)
+	}
+	s.mu.Lock()
+	s.c.tickets[key] = ticketEntry{detail: d, at: time.Now()}
+	s.mu.Unlock()
+	return d, nil
+}
+
+func descMD(d jira.Issue) (string, []string, error) {
+	if len(d.DescriptionADF) == 0 {
+		return "", nil, nil
+	}
+	return adf.ToMarkdown(d.DescriptionADF)
+}
+
+func (s *Service) Ticket(ctx context.Context, key string) (TicketView, error) {
+	s.mu.Lock()
+	d, ok := s.c.ticket(key, time.Now())
+	s.mu.Unlock()
+	if !ok {
+		var err error
+		if d, err = s.fetchIssue(ctx, key); err != nil {
+			return TicketView{}, err
+		}
+	}
+	v := TicketView{Detail: d, Flags: board.LocalFlags(d.Issue)}
+	var err error
+	if v.Markdown, v.Unsupported, err = descMD(d.Issue); err != nil {
+		return TicketView{}, err
+	}
+	if d.ParentKey != "" {
+		as, err := s.store.Assessments(d.ParentKey)
+		if err != nil {
+			return TicketView{}, err
+		}
+		if a, ok := as[key]; ok {
+			v.Assessment = &a
+			v.Stale = d.Updated.After(a.IssueUpdated)
+		}
+	}
+	if v.Edit, err = s.store.Edit(key); err != nil {
+		return TicketView{}, err
+	}
+	if v.Edit != nil {
+		v.EditStale = d.Updated.After(v.Edit.BaseUpdated)
+		if v.Edit.Proposed.DescriptionMD != nil && v.Edit.Base.DescriptionMD != nil {
+			v.EditDiff = board.DiffLines(*v.Edit.Base.DescriptionMD, *v.Edit.Proposed.DescriptionMD)
+		}
+	}
+	return v, nil
+}
+
+func (s *Service) CachedIssue(key string) (jira.Issue, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if e, ok := s.c.hasEpic(key); ok {
+		return e, true
+	}
+	for _, rows := range s.c.children {
+		for _, r := range rows {
+			if r.Key == key {
+				return r, true
+			}
+		}
+	}
+	return jira.Issue{}, false
+}
