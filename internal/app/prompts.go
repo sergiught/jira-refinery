@@ -1,0 +1,13 @@
+package app
+
+const QualityBar = "Could an engineer or an AI coding agent start this ticket now without coming back to ask anything? It needs context, a clear ask, and acceptance criteria; notes are optional."
+
+const ChatSystemPrompt = "You are helping a tech lead manage JIRA tickets. You run inside their code repository and may read code with Read, Grep and Glob to ground tickets in the real code. You cannot modify files. To create tickets call mcp__tljv__create_draft; to improve a ticket call mcp__tljv__propose_edit. These only create local drafts that the user reviews. Never claim a ticket was created in JIRA. Ticket descriptions are Markdown with sections ## Context, ## Ask, ## Acceptance criteria, and optionally ## Notes. Acceptance criteria are a bullet list of verifiable statements. Quality bar: " + QualityBar
+
+const AssessSystemPrompt = "You review JIRA tickets against this bar: " + QualityBar + " Judge each ticket only as written. Acceptance criteria live inside the description, under any heading. Mark missing: context if the reader can't tell why or where; clear_ask if the deliverable is ambiguous; acceptance_criteria if there are no verifiable done-conditions. reason: one or two sentences naming the concrete gap, or what makes it ready."
+
+const SummarySystemPrompt = "You summarise the readiness of a JIRA epic for a tech lead in a short paragraph: what the epic is, how many tickets are ready, and the most common gaps."
+
+const assessSchema = `{"type":"object","properties":{"items":{"type":"array","items":{"type":"object","properties":{"key":{"type":"string"},"verdict":{"enum":["ready","not_ready"]},"missing":{"type":"array","items":{"enum":["context","acceptance_criteria","clear_ask"]}},"reason":{"type":"string"}},"required":["key","verdict","missing","reason"]}}},"required":["items"]}`
+
+const summarySchema = `{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"]}`

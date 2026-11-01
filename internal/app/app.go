@@ -38,12 +38,27 @@ type Service struct {
 	mu sync.Mutex
 	c  cache
 
+	runner ClaudeRunner // guarded by mu
+
 	pushMu   sync.Mutex
 	inFlight map[string]bool
+
+	rootCtx    context.Context
+	rootCancel context.CancelFunc
+	wg         sync.WaitGroup
+
+	asyncMu   sync.Mutex
+	chatBusy  map[string]bool
+	active    map[string]context.CancelFunc // epics being assessed
+	allCancel context.CancelFunc            // non-nil while an assess-all runs
+	progress  map[string]EpicProgress
 }
 
 func New(j JiraAPI, s *store.Store, h *events.Hub, folder string) *Service {
+	ctx, cancel := context.WithCancel(context.Background())
 	return &Service{jira: j, store: s, hub: h, folder: folder, inFlight: map[string]bool{},
+		rootCtx: ctx, rootCancel: cancel,
+		chatBusy: map[string]bool{}, active: map[string]context.CancelFunc{}, progress: map[string]EpicProgress{},
 		c: cache{children: map[string][]jira.Issue{}, tickets: map[string]ticketEntry{}}}
 }
 

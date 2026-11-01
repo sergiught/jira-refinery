@@ -1,0 +1,340 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"strings"
+	"time"
+
+	"tl-jira-view/internal/board"
+	"tl-jira-view/internal/claude"
+	"tl-jira-view/internal/store"
+)
+
+const assessBatchSize = 20
+
+const (
+	stateQueued    = "queued"
+	stateRunning   = "running"
+	stateDone      = "done"
+	stateFailed    = "failed"
+	stateCancelled = "cancelled"
+)
+
+type EpicProgress struct {
+	Done, Total int
+	State       string // "queued"|"running"|"done"|"failed"|"cancelled"
+}
+
+type AssessStatus struct {
+	Running bool
+	Epics   map[string]EpicProgress
+}
+
+// AssessStatus returns a copy that is safe to read concurrently.
+func (s *Service) AssessStatus() AssessStatus {
+	s.asyncMu.Lock()
+	defer s.asyncMu.Unlock()
+	st := AssessStatus{Running: len(s.active) > 0 || s.allCancel != nil, Epics: make(map[string]EpicProgress, len(s.progress))}
+	for k, v := range s.progress {
+		st.Epics[k] = v
+	}
+	return st
+}
+
+// setProgress records and publishes a state change. Caller must not hold asyncMu.
+func (s *Service) setProgress(epic string, p EpicProgress) {
+	s.asyncMu.Lock()
+	s.progress[epic] = p
+	s.asyncMu.Unlock()
+	s.publish("assess.progress", map[string]any{"epic": epic, "done": p.Done, "total": p.Total, "state": p.State})
+}
+
+// claimEpic marks an epic busy. Caller must hold asyncMu.
+func (s *Service) claimEpic(parent context.Context, epic string) context.Context {
+	ctx, cancel := context.WithCancel(parent)
+	s.active[epic] = cancel
+	s.progress[epic] = EpicProgress{State: stateQueued}
+	return ctx
+}
+
+func (s *Service) AssessEpic(epicKey string, onlyMissingOrStale bool) error {
+	r, err := s.getRunner()
+	if err != nil {
+		return err
+	}
+	s.asyncMu.Lock()
+	if _, busy := s.active[epicKey]; busy {
+		s.asyncMu.Unlock()
+		return ErrBusy
+	}
+	ctx := s.claimEpic(s.rootCtx, epicKey)
+	s.asyncMu.Unlock()
+	s.publish("assess.progress", map[string]any{"epic": epicKey, "done": 0, "total": 0, "state": stateQueued})
+	if !s.spawn(func() { s.runEpic(ctx, r, epicKey, onlyMissingOrStale) }) {
+		s.finishEpic(epicKey)
+		return errClosed
+	}
+	return nil
+}
+
+func (s *Service) AssessAll() error {
+	r, err := s.getRunner()
+	if err != nil {
+		return err
+	}
+	views, err := s.Epics()
+	if err != nil {
+		return err
+	}
+	s.asyncMu.Lock()
+	if s.allCancel != nil {
+		s.asyncMu.Unlock()
+		return ErrBusy
+	}
+	allCtx, cancelAll := context.WithCancel(s.rootCtx)
+	s.allCancel = cancelAll
+	type job struct {
+		key string
+		ctx context.Context
+	}
+	var jobs []job
+	for _, v := range views {
+		k := v.Epic.Key
+		if k == OrphansKey {
+			continue
+		}
+		if _, busy := s.active[k]; busy {
+			continue
+		}
+		jobs = append(jobs, job{k, s.claimEpic(allCtx, k)})
+	}
+	s.asyncMu.Unlock()
+	for _, j := range jobs {
+		s.publish("assess.progress", map[string]any{"epic": j.key, "done": 0, "total": 0, "state": stateQueued})
+	}
+	ok := s.spawn(func() {
+		defer func() {
+			cancelAll()
+			s.asyncMu.Lock()
+			s.allCancel = nil
+			s.asyncMu.Unlock()
+		}()
+		ch := make(chan job)
+		done := make(chan struct{})
+		for i := 0; i < 2; i++ {
+			go func() {
+				defer func() { done <- struct{}{} }()
+				for j := range ch {
+					s.runEpic(j.ctx, r, j.key, false)
+				}
+			}()
+		}
+		for _, j := range jobs {
+			ch <- j
+		}
+		close(ch)
+		<-done
+		<-done
+	})
+	if !ok {
+		s.asyncMu.Lock()
+		for _, j := range jobs {
+			delete(s.active, j.key)
+		}
+		s.allCancel = nil
+		s.asyncMu.Unlock()
+		cancelAll()
+		return errClosed
+	}
+	return nil
+}
+
+// CancelAssess cancels every running assessment, single-epic and assess-all.
+func (s *Service) CancelAssess() {
+	s.asyncMu.Lock()
+	defer s.asyncMu.Unlock()
+	if s.allCancel != nil {
+		s.allCancel()
+	}
+	for _, c := range s.active {
+		c()
+	}
+}
+
+func (s *Service) finishEpic(epic string) {
+	s.asyncMu.Lock()
+	if c, ok := s.active[epic]; ok {
+		c()
+		delete(s.active, epic)
+	}
+	s.asyncMu.Unlock()
+}
+
+type assessItem struct {
+	Key     string   `json:"key"`
+	Verdict string   `json:"verdict"`
+	Missing []string `json:"missing"`
+	Reason  string   `json:"reason"`
+}
+
+func validVerdict(v string) bool { return v == "ready" || v == "not_ready" }
+
+func validMissing(m string) bool {
+	return m == "context" || m == "acceptance_criteria" || m == "clear_ask"
+}
+
+func nonDraft(rows []board.Row) []board.Row {
+	var out []board.Row
+	for _, r := range rows {
+		if r.DraftID == 0 {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func (s *Service) runEpic(ctx context.Context, r ClaudeRunner, epic string, onlyMissingOrStale bool) {
+	defer s.finishEpic(epic)
+	if ctx.Err() != nil {
+		s.setProgress(epic, EpicProgress{State: stateCancelled})
+		return
+	}
+	rows, err := s.EpicRows(epic)
+	if err != nil {
+		log.Printf("assess %s: %v", epic, err)
+		s.setProgress(epic, EpicProgress{State: stateFailed})
+		return
+	}
+	var todo []board.Row
+	for _, row := range nonDraft(rows) {
+		if onlyMissingOrStale && row.Assessment != nil && !row.Stale {
+			continue
+		}
+		todo = append(todo, row)
+	}
+	p := EpicProgress{Total: len(todo), State: stateRunning}
+	s.setProgress(epic, p)
+
+	fail := func(err error) {
+		if ctx.Err() != nil {
+			s.setProgress(epic, EpicProgress{Done: p.Done, Total: p.Total, State: stateCancelled})
+			return
+		}
+		log.Printf("assess %s: %v", epic, err)
+		s.setProgress(epic, EpicProgress{Done: p.Done, Total: p.Total, State: stateFailed})
+	}
+
+	for start := 0; start < len(todo); start += assessBatchSize {
+		end := min(start+assessBatchSize, len(todo))
+		if err := s.assessBatch(ctx, r, epic, todo[start:end]); err != nil {
+			fail(err)
+			return
+		}
+		p.Done = end
+		s.setProgress(epic, p)
+	}
+	if ctx.Err() != nil {
+		s.setProgress(epic, EpicProgress{Done: p.Done, Total: p.Total, State: stateCancelled})
+		return
+	}
+	if err := s.summarize(ctx, r, epic); err != nil {
+		fail(err)
+		return
+	}
+	p.State = stateDone
+	s.setProgress(epic, p)
+}
+
+func rowDescMD(row board.Row) string {
+	md, _, err := descMD(row.Issue)
+	if err != nil {
+		return ""
+	}
+	return md
+}
+
+func (s *Service) assessBatch(ctx context.Context, r ClaudeRunner, epic string, batch []board.Row) error {
+	var b strings.Builder
+	keys := map[string]time.Time{}
+	for _, row := range batch {
+		is := row.Issue
+		keys[is.Key] = is.Updated
+		fmt.Fprintf(&b, "### %s — %s\n%s/%s/%s\n\n%s\n\n", is.Key, is.Summary, is.Priority, is.Size, is.Status, rowDescMD(row))
+	}
+	res, err := r.Run(ctx, claude.Request{Mode: claude.ModeStructured, Prompt: b.String(),
+		AppendSystem: AssessSystemPrompt, JSONSchema: json.RawMessage(assessSchema)}, func(claude.Event) {})
+	if err != nil {
+		return err
+	}
+	var out struct {
+		Items []assessItem `json:"items"`
+	}
+	if err := json.Unmarshal(res.Structured, &out); err != nil {
+		return fmt.Errorf("parse assessment result: %w", err)
+	}
+	for _, it := range out.Items {
+		upd, ok := keys[it.Key]
+		valid := ok && validVerdict(it.Verdict)
+		for _, m := range it.Missing {
+			valid = valid && validMissing(m)
+		}
+		if !valid {
+			log.Printf("assess %s: dropping invalid item %+v", epic, it)
+			continue
+		}
+		if err := s.store.SaveAssessment(store.Assessment{IssueKey: it.Key, EpicKey: epic, Verdict: it.Verdict,
+			Reason: it.Reason, Missing: it.Missing, AssessedAt: time.Now().UTC(), IssueUpdated: upd}); err != nil {
+			return err
+		}
+		s.publish("assessment.saved", map[string]any{"issue_key": it.Key, "epic_key": epic})
+	}
+	return nil
+}
+
+func (s *Service) summarize(ctx context.Context, r ClaudeRunner, epic string) error {
+	rows, err := s.EpicRows(epic)
+	if err != nil {
+		return err
+	}
+	rows = nonDraft(rows)
+	if len(rows) == 0 {
+		return nil
+	}
+	var b strings.Builder
+	if e, ok := s.CachedIssue(epic); ok {
+		md, _, _ := descMD(e)
+		fmt.Fprintf(&b, "Epic %s — %s\n\n%s\n\nTickets:\n", e.Key, e.Summary, md)
+	} else {
+		fmt.Fprintf(&b, "Epic %s\n\nTickets:\n", epic)
+	}
+	for _, row := range rows {
+		if a := row.Assessment; a != nil {
+			fmt.Fprintf(&b, "- %s — %s: %s (%s)\n", row.Issue.Key, row.Issue.Summary, a.Verdict, a.Reason)
+		} else {
+			fmt.Fprintf(&b, "- %s — %s: not assessed\n", row.Issue.Key, row.Issue.Summary)
+		}
+	}
+	res, err := r.Run(ctx, claude.Request{Mode: claude.ModeStructured, Prompt: b.String(),
+		AppendSystem: SummarySystemPrompt, JSONSchema: json.RawMessage(summarySchema)}, func(claude.Event) {})
+	if err != nil {
+		return err
+	}
+	var out struct {
+		Summary string `json:"summary"`
+	}
+	if err := json.Unmarshal(res.Structured, &out); err != nil {
+		return fmt.Errorf("parse summary result: %w", err)
+	}
+	if out.Summary == "" {
+		return errors.New("empty epic summary")
+	}
+	if err := s.store.SaveEpicSummary(store.EpicSummary{EpicKey: epic, Summary: out.Summary, CreatedAt: time.Now().UTC()}); err != nil {
+		return err
+	}
+	s.publish("epic.summary", map[string]any{"epic_key": epic})
+	return nil
+}

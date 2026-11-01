@@ -1,0 +1,444 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"tl-jira-view/internal/claude"
+	"tl-jira-view/internal/jira/jiratest"
+	"tl-jira-view/internal/store"
+)
+
+type fakeRunner struct {
+	mu       sync.Mutex
+	reqs     []claude.Request
+	cur, max int
+	fn       func(ctx context.Context, req claude.Request, on func(claude.Event)) (claude.Result, error)
+}
+
+var keyRE = regexp.MustCompile(`(?m)^### (\S+) —`)
+
+func (f *fakeRunner) Run(ctx context.Context, req claude.Request, on func(claude.Event)) (claude.Result, error) {
+	f.mu.Lock()
+	f.reqs = append(f.reqs, req)
+	f.cur++
+	if f.cur > f.max {
+		f.max = f.cur
+	}
+	f.mu.Unlock()
+	defer func() { f.mu.Lock(); f.cur--; f.mu.Unlock() }()
+	if f.fn != nil {
+		return f.fn(ctx, req, on)
+	}
+	return defaultRun(req), nil
+}
+
+func defaultRun(req claude.Request) claude.Result {
+	if req.AppendSystem == AssessSystemPrompt {
+		var items []map[string]any
+		for _, m := range keyRE.FindAllStringSubmatch(req.Prompt, -1) {
+			items = append(items, map[string]any{"key": m[1], "verdict": "ready", "missing": []string{}, "reason": "ok"})
+		}
+		b, _ := json.Marshal(map[string]any{"items": items})
+		return claude.Result{Structured: b}
+	}
+	return claude.Result{Structured: json.RawMessage(`{"summary":"epic summary"}`)}
+}
+
+func (f *fakeRunner) requests() []claude.Request {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]claude.Request(nil), f.reqs...)
+}
+
+func (f *fakeRunner) assessReqs() (n int) {
+	for _, r := range f.requests() {
+		if r.AppendSystem == AssessSystemPrompt {
+			n++
+		}
+	}
+	return
+}
+
+func withRunner(t *testing.T, fr *fakeRunner) *env {
+	t.Helper()
+	e := setup(t)
+	e.open(t)
+	e.svc.SetRunner(fr)
+	t.Cleanup(e.svc.Close)
+	return e
+}
+
+func waitState(t *testing.T, e *env, epic, state string) EpicProgress {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if p, ok := e.svc.AssessStatus().Epics[epic]; ok && p.State == state {
+			return p
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	t.Fatalf("epic %s never reached %s: %+v", epic, state, e.svc.AssessStatus())
+	return EpicProgress{}
+}
+
+func waitIdle(t *testing.T, e *env) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if !e.svc.AssessStatus().Running {
+			return
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	t.Fatal("assessments still running")
+}
+
+func TestChatResumesSession(t *testing.T) {
+	n := 0
+	fr := &fakeRunner{fn: func(ctx context.Context, req claude.Request, on func(claude.Event)) (claude.Result, error) {
+		n++
+		on(claude.Event{Kind: "session", SessionID: "x"})
+		return claude.Result{SessionID: fmt.Sprintf("s%d", n)}, nil
+	}}
+	e := withRunner(t, fr)
+	ch, cancel := e.hub.Subscribe()
+	defer cancel()
+	for i := 0; i < 2; i++ {
+		if err := e.svc.Chat("epic:PAY-1", "hello"); err != nil {
+			t.Fatal(err)
+		}
+		waitEvent(t, ch, "chat.done")
+	}
+	rs := fr.requests()
+	if rs[0].ResumeSession != "" || rs[1].ResumeSession != "s1" {
+		t.Fatalf("resume = %q, %q", rs[0].ResumeSession, rs[1].ResumeSession)
+	}
+	if !strings.HasPrefix(rs[0].Prompt, "Current selection: epic PAY-1 \"") || !strings.HasSuffix(rs[0].Prompt, "\n\nhello") || rs[0].AppendSystem != ChatSystemPrompt {
+		t.Fatalf("prompt = %q", rs[0].Prompt)
+	}
+	if err := e.svc.ResetChat("epic:PAY-1"); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := e.st.Session(e.svc.Folder(), "epic:PAY-1"); v != "" {
+		t.Fatalf("session after reset = %q", v)
+	}
+	if err := e.svc.Chat("bogus", "x"); !errors.Is(err, ErrValidation) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestChatBusy(t *testing.T) {
+	release := make(chan struct{})
+	started := make(chan struct{}, 2)
+	fr := &fakeRunner{fn: func(ctx context.Context, req claude.Request, on func(claude.Event)) (claude.Result, error) {
+		started <- struct{}{}
+		<-release
+		return claude.Result{SessionID: "s"}, nil
+	}}
+	e := withRunner(t, fr)
+	ch, cancel := e.hub.Subscribe()
+	defer cancel()
+	if err := e.svc.Chat("ticket:PAY-4", "a"); err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	if err := e.svc.Chat("ticket:PAY-4", "b"); !errors.Is(err, ErrBusy) {
+		t.Fatalf("err = %v", err)
+	}
+	if err := e.svc.ResetChat("ticket:PAY-4"); !errors.Is(err, ErrBusy) {
+		t.Fatalf("reset err = %v", err)
+	}
+	close(release)
+	waitEvent(t, ch, "chat.done")
+}
+
+func TestChatNoRunner(t *testing.T) {
+	e := setup(t)
+	defer e.svc.Close()
+	if err := e.svc.Chat("epic:PAY-1", "x"); err == nil {
+		t.Fatal("want error")
+	}
+	if err := e.svc.AssessEpic("PAY-1", false); err == nil {
+		t.Fatal("want error")
+	}
+	if err := e.svc.AssessAll(); err == nil {
+		t.Fatal("want error")
+	}
+}
+
+func TestChatRunnerErrorPublishesChatError(t *testing.T) {
+	fr := &fakeRunner{fn: func(context.Context, claude.Request, func(claude.Event)) (claude.Result, error) {
+		return claude.Result{}, claude.ErrNotInstalled
+	}}
+	e := withRunner(t, fr)
+	ch, cancel := e.hub.Subscribe()
+	defer cancel()
+	if err := e.svc.Chat("epic:PAY-1", "x"); err != nil {
+		t.Fatal(err)
+	}
+	ev := waitEvent(t, ch, "chat.error")
+	if m := ev.Data.(map[string]any)["message"].(string); !strings.Contains(m, "Claude CLI not found") {
+		t.Fatalf("message = %q", m)
+	}
+}
+
+func TestChatEventsOnlyTextAndTool(t *testing.T) {
+	fr := &fakeRunner{fn: func(_ context.Context, _ claude.Request, on func(claude.Event)) (claude.Result, error) {
+		on(claude.Event{Kind: "session", SessionID: "s"})
+		on(claude.Event{Kind: "text", Text: "hi"})
+		on(claude.Event{Kind: "tool", Text: "Read"})
+		return claude.Result{SessionID: "s"}, nil
+	}}
+	e := withRunner(t, fr)
+	ch, cancel := e.hub.Subscribe()
+	defer cancel()
+	e.svc.Chat("epic:PAY-1", "x")
+	var kinds []string
+	for {
+		select {
+		case ev := <-ch:
+			if ev.Type == "chat.event" {
+				kinds = append(kinds, ev.Data.(map[string]any)["kind"].(string))
+			}
+			if ev.Type == "chat.done" {
+				if strings.Join(kinds, ",") != "text,tool" {
+					t.Fatalf("kinds = %v", kinds)
+				}
+				return
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("timeout")
+		}
+	}
+}
+
+func TestCloseCancelsBlockedChat(t *testing.T) {
+	started := make(chan struct{})
+	fr := &fakeRunner{fn: func(ctx context.Context, _ claude.Request, _ func(claude.Event)) (claude.Result, error) {
+		close(started)
+		<-ctx.Done()
+		return claude.Result{}, ctx.Err()
+	}}
+	e := setup(t)
+	e.svc.SetRunner(fr)
+	if err := e.svc.Chat("epic:PAY-1", "x"); err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	done := make(chan struct{})
+	go func() { e.svc.Close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Close did not return")
+	}
+}
+
+func addChildren(e *env, epic string, n int) {
+	e.fake.Mutate(func() {
+		for i := 0; i < n; i++ {
+			k := fmt.Sprintf("PAY-%d", 100+i)
+			e.fake.Issues[k] = &jiratest.FakeIssue{Key: k, Summary: "Child " + k, IssueType: "Story", Status: "To Do",
+				StatusCategory: "new", ProjectKey: "PAY", ParentKey: epic, Updated: time.Now().Add(-time.Hour), Rank: 100 + i}
+		}
+	})
+}
+
+func TestAssessBatchesOf20(t *testing.T) {
+	fr := &fakeRunner{}
+	e := setup(t)
+	addChildren(e, "PAY-3", 41) // 4 seeded + 41 = 45
+	e.open(t)
+	e.svc.SetRunner(fr)
+	defer e.svc.Close()
+	if err := e.svc.AssessEpic("PAY-3", false); err != nil {
+		t.Fatal(err)
+	}
+	p := waitState(t, e, "PAY-3", "done")
+	if p.Done != 45 || p.Total != 45 {
+		t.Fatalf("progress = %+v", p)
+	}
+	if n := len(fr.requests()); n != 4 || fr.assessReqs() != 3 {
+		t.Fatalf("runs = %d, assess = %d", n, fr.assessReqs())
+	}
+	if s, _ := e.st.EpicSummary("PAY-3"); s == nil || s.Summary != "epic summary" {
+		t.Fatalf("summary = %+v", s)
+	}
+	if a, _ := e.st.Assessments("PAY-3"); len(a) != 45 {
+		t.Fatalf("assessments = %d", len(a))
+	}
+}
+
+func TestAssessDropsInvalidItems(t *testing.T) {
+	fr := &fakeRunner{fn: func(_ context.Context, req claude.Request, _ func(claude.Event)) (claude.Result, error) {
+		if req.AppendSystem != AssessSystemPrompt {
+			return defaultRun(req), nil
+		}
+		return claude.Result{Structured: json.RawMessage(`{"items":[
+		 {"key":"PAY-4","verdict":"not_ready","missing":["context"],"reason":"r"},
+		 {"key":"NOPE-1","verdict":"ready","missing":[],"reason":"r"},
+		 {"key":"PAY-5","verdict":"maybe","missing":[],"reason":"r"},
+		 {"key":"PAY-6","verdict":"ready","missing":["bogus"],"reason":"r"}]}`)}, nil
+	}}
+	e := withRunner(t, fr)
+	e.svc.AssessEpic("PAY-1", false)
+	waitState(t, e, "PAY-1", "done")
+	a, _ := e.st.Assessments("PAY-1")
+	if len(a) != 1 || a["PAY-4"].Verdict != "not_ready" || a["PAY-4"].EpicKey != "PAY-1" || len(a["PAY-4"].Missing) != 1 {
+		t.Fatalf("assessments = %+v", a)
+	}
+	if iss, _ := e.svc.CachedIssue("PAY-4"); !a["PAY-4"].IssueUpdated.Equal(iss.Updated) {
+		t.Fatalf("IssueUpdated = %v want %v", a["PAY-4"].IssueUpdated, iss.Updated)
+	}
+}
+
+func TestAssessResumeOnlyMissingOrStale(t *testing.T) {
+	fr := &fakeRunner{}
+	e := withRunner(t, fr)
+	rows, _ := e.svc.EpicRows("PAY-1") // PAY-4..8
+	if len(rows) != 5 {
+		t.Fatalf("rows = %d", len(rows))
+	}
+	for i, r := range rows[:4] { // rows[4] stays missing
+		iu := r.Issue.Updated
+		if i == 0 {
+			iu = iu.Add(-time.Hour) // stale
+		}
+		if err := e.st.SaveAssessment(store.Assessment{IssueKey: r.Issue.Key, EpicKey: "PAY-1", Verdict: "ready",
+			Reason: "old", AssessedAt: time.Now(), IssueUpdated: iu}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.svc.AssessEpic("PAY-1", true); err != nil {
+		t.Fatal(err)
+	}
+	p := waitState(t, e, "PAY-1", "done")
+	if p.Total != 2 {
+		t.Fatalf("total = %d", p.Total)
+	}
+	rs := fr.requests()
+	if len(rs) != 2 {
+		t.Fatalf("runs = %d", len(rs))
+	}
+	got := keyRE.FindAllStringSubmatch(rs[0].Prompt, -1)
+	if len(got) != 2 || got[0][1] != rows[0].Issue.Key || got[1][1] != rows[4].Issue.Key {
+		t.Fatalf("batch keys = %v", got)
+	}
+	for _, r := range rows { // summary covers all rows
+		if !strings.Contains(rs[1].Prompt, r.Issue.Key) {
+			t.Fatalf("summary prompt missing %s", r.Issue.Key)
+		}
+	}
+}
+
+func TestAssessCancelKeepsPartial(t *testing.T) {
+	var mu sync.Mutex
+	calls := 0
+	blocked := make(chan struct{})
+	fr := &fakeRunner{fn: func(ctx context.Context, req claude.Request, _ func(claude.Event)) (claude.Result, error) {
+		mu.Lock()
+		calls++
+		c := calls
+		mu.Unlock()
+		if c == 2 {
+			close(blocked)
+			<-ctx.Done()
+			return claude.Result{}, ctx.Err()
+		}
+		return defaultRun(req), nil
+	}}
+	e := setup(t)
+	addChildren(e, "PAY-3", 41)
+	e.open(t)
+	e.svc.SetRunner(fr)
+	defer e.svc.Close()
+	e.svc.AssessEpic("PAY-3", false)
+	<-blocked
+	e.svc.CancelAssess()
+	p := waitState(t, e, "PAY-3", "cancelled")
+	if p.Done != 20 {
+		t.Fatalf("progress = %+v", p)
+	}
+	waitIdle(t, e)
+	if a, _ := e.st.Assessments("PAY-3"); len(a) != 20 {
+		t.Fatalf("assessments = %d", len(a))
+	}
+	if s, _ := e.st.EpicSummary("PAY-3"); s != nil {
+		t.Fatal("summary should be skipped")
+	}
+	if len(fr.requests()) != 2 {
+		t.Fatalf("runs = %d", len(fr.requests()))
+	}
+}
+
+func TestAssessAllConcurrency2(t *testing.T) {
+	var mu sync.Mutex
+	in := 0
+	two := make(chan struct{})
+	fr := &fakeRunner{}
+	fr.fn = func(ctx context.Context, req claude.Request, _ func(claude.Event)) (claude.Result, error) {
+		mu.Lock()
+		in++
+		if in == 2 {
+			close(two)
+		}
+		mu.Unlock()
+		select {
+		case <-two:
+		case <-time.After(3 * time.Second):
+		}
+		return defaultRun(req), nil
+	}
+	e := withRunner(t, fr)
+	if err := e.svc.AssessAll(); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.AssessAll(); !errors.Is(err, ErrBusy) {
+		t.Fatalf("second AssessAll = %v", err)
+	}
+	for _, k := range []string{"PAY-1", "PAY-2", "PAY-3"} {
+		waitState(t, e, k, "done")
+	}
+	waitIdle(t, e)
+	fr.mu.Lock()
+	defer fr.mu.Unlock()
+	if fr.max != 2 {
+		t.Fatalf("max concurrency = %d", fr.max)
+	}
+}
+
+func TestAssessPromptHasNoMCP(t *testing.T) {
+	fr := &fakeRunner{}
+	e := withRunner(t, fr)
+	e.svc.AssessEpic("PAY-2", false)
+	waitState(t, e, "PAY-2", "done")
+	rs := fr.requests()
+	if len(rs) == 0 {
+		t.Fatal("no runs")
+	}
+	for _, r := range rs {
+		if r.Mode != claude.ModeStructured {
+			t.Fatalf("mode = %v", r.Mode)
+		}
+	}
+}
+
+func TestAssessFailureStopsEpicAndSkipsSummary(t *testing.T) {
+	fr := &fakeRunner{fn: func(_ context.Context, req claude.Request, _ func(claude.Event)) (claude.Result, error) {
+		return claude.Result{Structured: json.RawMessage(`not json`)}, nil
+	}}
+	e := withRunner(t, fr)
+	e.svc.AssessEpic("PAY-1", false)
+	waitState(t, e, "PAY-1", "failed")
+	if len(fr.requests()) != 1 {
+		t.Fatalf("runs = %d", len(fr.requests()))
+	}
+}
