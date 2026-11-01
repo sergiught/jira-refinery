@@ -27,7 +27,7 @@ export function flagChips(row) {
   }
   if (a && a.Missing) {
     for (const m of a.Missing) {
-      const t = { acceptance_criteria: "no AC", context: "no context", unclear_ask: "unclear ask" }[m] || m;
+      const t = { acceptance_criteria: "no AC", context: "no context", clear_ask: "unclear ask" }[m] || m;
       if (!chips.includes(t)) chips.push(t);
     }
   }
@@ -39,6 +39,7 @@ function rowNode(r) {
   const li = el("li", { class: "row" + (isDraft ? " draft" : "") + (r.Issue.Key === state.ticketKey && !isDraft ? " selected" : "") });
   li.dataset.key = r.Issue.Key;
   if (isDraft) li.append(el("span", { class: "pill draft-pill", text: "DRAFT" }));
+  if (r.Issue.Priority) li.append(el("span", { class: "pill prio", text: r.Issue.Priority }));
   li.append(el("span", { class: "pill size", text: r.Issue.Size || "–" }));
   if (!isDraft) li.append(el("span", { class: "key", text: r.Issue.Key }));
   li.append(el("span", { class: "summary", text: r.Issue.Summary }));

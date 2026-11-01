@@ -35,7 +35,7 @@ function renderOverview() {
   const h = ev.Health || {};
   box.append(el("p", { class: "muted", text: healthText(h) }));
   box.append(
-    el("p", { text: ["Total " + h.Total, "not ready " + h.NotReady, "flagged " + h.Flagged, "assessed " + h.Assessed, "changed since " + h.Stale].join(" · ") }),
+    el("p", { text: ["Total " + h.Total, "not ready " + h.NotReady, "flagged " + h.Flagged, "assessed " + h.Assessed, (h.Stale ? "changed since" : "")].filter(Boolean).join(" · ") }),
   );
   if (ev.Epic.Key !== "_orphans") {
     const b = el("button", { text: "Assess epic", attrs: { type: "button", id: "assess-epic" } });

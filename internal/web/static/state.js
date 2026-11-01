@@ -48,4 +48,5 @@ export const hooks = {
   assessEpic: null, // (epicKey) => void
   assessAll: null, // () => void
   onSelection: null, // ({epicKey, ticketKey}) => void
+  onEvent: () => {}, // (type) => void, called for every SSE event
 };

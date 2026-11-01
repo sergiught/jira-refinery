@@ -39,26 +39,31 @@ async function loadInfo() {
 
 function setupDivider() {
   const right = $("right-pane");
-  const apply = () => {
-    right.style.gridTemplateRows = state.dividerRatio + "fr 6px " + (1 - state.dividerRatio) + "fr";
+  const apply = (r) => {
+    right.style.gridTemplateRows = r + "fr 6px " + (1 - r) + "fr";
   };
-  apply();
+  apply(state.dividerRatio);
   const div = $("divider");
   div.addEventListener("pointerdown", (e) => {
     div.setPointerCapture(e.pointerId);
+    let dragRatio = state.dividerRatio;
     const move = (ev) => {
       const r = right.getBoundingClientRect();
       const ratio = Math.min(0.9, Math.max(0.1, (ev.clientY - r.top) / r.height));
-      state.dividerRatio = ratio;
-      apply();
+      dragRatio = ratio;
+      apply(ratio);
     };
-    const up = () => {
+    const end = () => {
       div.removeEventListener("pointermove", move);
-      div.removeEventListener("pointerup", up);
-      set({ dividerRatio: state.dividerRatio + 1e-9 }); // persist (forces change)
+      div.removeEventListener("pointerup", end);
+      div.removeEventListener("pointercancel", end);
+      div.removeEventListener("lostpointercapture", end);
+      set({ dividerRatio: dragRatio }); // persist once, on drag end
     };
     div.addEventListener("pointermove", move);
-    div.addEventListener("pointerup", up);
+    div.addEventListener("pointerup", end);
+    div.addEventListener("pointercancel", end);
+    div.addEventListener("lostpointercapture", end);
   });
 }
 
@@ -72,8 +77,6 @@ function setupKeys() {
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       moveSelection(-1);
-    } else if (e.key === "Enter") {
-      if (state.ticketKey) renderDetail();
     } else if (e.key === "Escape") {
       set({ ticketKey: null });
     }
@@ -114,7 +117,7 @@ async function main() {
   events((type) => {
     if (type === "board.loaded") guarded(reload);
     if (type === "jira.auth_error") $("auth-banner").hidden = false;
-    if (hooks.onEvent) hooks.onEvent(type);
+    hooks.onEvent(type);
   });
   await guarded(reload);
 }
