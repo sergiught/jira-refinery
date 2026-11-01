@@ -37,7 +37,7 @@ func DefaultPath() (string, error) {
 	return filepath.Join(base, "tl-jira-view", "config.yaml"), nil
 }
 
-// Load reads path, applies the JIRA_API_TOKEN override and defaults, and validates.
+// Load reads path, applies the JIRA_API_TOKEN and JIRA_EMAIL overrides and defaults, and validates.
 func Load(path string) (*Config, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -52,6 +52,9 @@ func Load(path string) (*Config, error) {
 	}
 	if tok := os.Getenv("JIRA_API_TOKEN"); tok != "" {
 		c.JiraToken = tok
+	}
+	if email := os.Getenv("JIRA_EMAIL"); email != "" {
+		c.JiraEmail = email
 	}
 	c.JiraURL = strings.TrimRight(strings.TrimSpace(c.JiraURL), "/")
 	if c.ClaudeBin == "" {
@@ -88,6 +91,7 @@ const template = `# tl-jira-view configuration
 jira_url: https://your-company.atlassian.net
 
 # Email of the Atlassian account that owns the API token.
+# The JIRA_EMAIL environment variable overrides this value.
 jira_email: you@your-company.com
 
 # JIRA API token. The JIRA_API_TOKEN environment variable overrides this value.

@@ -52,7 +52,7 @@ func TestDenyReadPathsSymlink(t *testing.T) {
 
 func TestChildEnv(t *testing.T) {
 	const tok = "s3cret-canary"
-	environ := []string{"PATH=/bin", "JIRA_API_TOKEN=" + tok, "JIRA_TOKEN=other", "FOO=" + tok, "HOME=/h", "EMPTY="}
+	environ := []string{"PATH=/bin", "JIRA_API_TOKEN=" + tok, "JIRA_TOKEN=other", "JIRA_EMAIL=canary@example.test", "FOO=" + tok, "HOME=/h", "EMPTY="}
 	got := childEnv(environ, tok)
 	want := []string{"PATH=/bin", "HOME=/h", "EMPTY="}
 	if !reflect.DeepEqual(got, want) {

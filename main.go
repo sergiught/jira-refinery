@@ -250,7 +250,7 @@ func childEnv(environ []string, token string) []string {
 	out := make([]string, 0, len(environ))
 	for _, e := range environ {
 		name, val, _ := strings.Cut(e, "=")
-		if name == "JIRA_API_TOKEN" || name == "JIRA_TOKEN" || (token != "" && val == token) {
+		if name == "JIRA_API_TOKEN" || name == "JIRA_TOKEN" || name == "JIRA_EMAIL" || (token != "" && val == token) {
 			continue
 		}
 		out = append(out, e)

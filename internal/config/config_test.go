@@ -28,6 +28,7 @@ claude_model: sonnet
 
 func TestLoadValid(t *testing.T) {
 	t.Setenv("JIRA_API_TOKEN", "")
+	t.Setenv("JIRA_EMAIL", "")
 	c, err := Load(writeFile(t, fullYAML))
 	if err != nil {
 		t.Fatal(err)
@@ -57,8 +58,34 @@ func TestLoadEnvTokenOverrides(t *testing.T) {
 	}
 }
 
+func TestLoadEnvEmailOverrides(t *testing.T) {
+	t.Setenv("JIRA_API_TOKEN", "")
+	t.Setenv("JIRA_EMAIL", "canary@example.test")
+	c, err := Load(writeFile(t, fullYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.JiraEmail != "canary@example.test" {
+		t.Fatalf("email = %q", c.JiraEmail)
+	}
+}
+
+func TestLoadEnvEmailSatisfiesValidation(t *testing.T) {
+	t.Setenv("JIRA_API_TOKEN", "")
+	t.Setenv("JIRA_EMAIL", "canary@example.test")
+	y := "jira_url: https://a.net\njira_email: \"\"\njira_token: t\nsize_field: Story Points\n"
+	c, err := Load(writeFile(t, y))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.JiraEmail != "canary@example.test" {
+		t.Fatalf("email = %q", c.JiraEmail)
+	}
+}
+
 func TestLoadDefaults(t *testing.T) {
 	t.Setenv("JIRA_API_TOKEN", "")
+	t.Setenv("JIRA_EMAIL", "")
 	y := "jira_url: https://a.net\njira_email: e\njira_token: t\nsize_field: Story Points\n"
 	c, err := Load(writeFile(t, y))
 	if err != nil {
