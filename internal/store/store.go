@@ -1,0 +1,338 @@
+// Package store keeps local state (assessments, drafts, edits, sessions) in SQLite.
+package store
+
+import (
+	"database/sql"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+//go:embed schema.sql
+var schema string
+
+// ErrNotFound is returned (wrapped) when a row to update or delete is missing.
+var ErrNotFound = errors.New("store: not found")
+
+type Assessment struct {
+	IssueKey, EpicKey, Verdict, Reason string
+	Missing                            []string
+	AssessedAt, IssueUpdated           time.Time // IssueUpdated = JIRA updated at assessment time
+}
+
+type EpicSummary struct {
+	EpicKey, Summary string
+	CreatedAt        time.Time
+}
+
+type Draft struct {
+	ID                                                           int64
+	EpicKey, IssueTypeID, Summary, DescriptionMD, Priority, Size string
+	CreatedAt                                                    time.Time
+}
+
+// EditFields is JSON-encoded in the DB; nil means "unchanged / not set".
+type EditFields struct{ Summary, DescriptionMD, Priority, Size *string }
+
+type ProposedEdit struct {
+	IssueKey               string
+	Proposed               EditFields
+	Base                   EditFields // full current values at proposal time (all non-nil)
+	BaseUpdated, CreatedAt time.Time
+}
+
+type Store struct{ db *sql.DB }
+
+// DefaultPath returns $XDG_DATA_HOME (or ~/.local/share)/tl-jira-view/state.db.
+func DefaultPath() (string, error) {
+	base := os.Getenv("XDG_DATA_HOME")
+	if base == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		base = filepath.Join(home, ".local", "share")
+	}
+	return filepath.Join(base, "tl-jira-view", "state.db"), nil
+}
+
+// Open creates the directory (0700) and database file (0600), enables WAL and migrates.
+func Open(path string) (*Store, error) {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	f.Close()
+
+	q := url.Values{}
+	q.Add("_pragma", "busy_timeout(5000)")
+	q.Add("_pragma", "journal_mode(WAL)")
+	u := url.URL{Scheme: "file", Path: path, RawQuery: q.Encode()}
+	db, err := sql.Open("sqlite", u.String())
+	if err != nil {
+		return nil, err
+	}
+	if _, err := db.Exec(schema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("store: migrate: %w", err)
+	}
+	return &Store{db: db}, nil
+}
+
+func (s *Store) Close() error { return s.db.Close() }
+
+func ts(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
+
+func parseTS(v string) (time.Time, error) { return time.Parse(time.RFC3339Nano, v) }
+
+func (s *Store) SaveAssessment(a Assessment) error {
+	missing := a.Missing
+	if missing == nil {
+		missing = []string{}
+	}
+	mj, err := json.Marshal(missing)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`INSERT INTO assessments(issue_key,epic_key,verdict,reason,missing,assessed_at,issue_updated)
+VALUES(?,?,?,?,?,?,?)
+ON CONFLICT(issue_key) DO UPDATE SET epic_key=excluded.epic_key, verdict=excluded.verdict,
+ reason=excluded.reason, missing=excluded.missing, assessed_at=excluded.assessed_at, issue_updated=excluded.issue_updated`,
+		a.IssueKey, a.EpicKey, a.Verdict, a.Reason, string(mj), ts(a.AssessedAt), ts(a.IssueUpdated))
+	return err
+}
+
+// Assessments returns the assessments for an epic, keyed by issue key.
+func (s *Store) Assessments(epicKey string) (map[string]Assessment, error) {
+	rows, err := s.db.Query(`SELECT issue_key,epic_key,verdict,reason,missing,assessed_at,issue_updated
+FROM assessments WHERE epic_key=?`, epicKey)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]Assessment{}
+	for rows.Next() {
+		var a Assessment
+		var mj, at, iu string
+		if err := rows.Scan(&a.IssueKey, &a.EpicKey, &a.Verdict, &a.Reason, &mj, &at, &iu); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(mj), &a.Missing); err != nil {
+			return nil, err
+		}
+		if a.Missing == nil {
+			a.Missing = []string{}
+		}
+		if a.AssessedAt, err = parseTS(at); err != nil {
+			return nil, err
+		}
+		if a.IssueUpdated, err = parseTS(iu); err != nil {
+			return nil, err
+		}
+		out[a.IssueKey] = a
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) SaveEpicSummary(e EpicSummary) error {
+	_, err := s.db.Exec(`INSERT INTO epic_summaries(epic_key,summary,created_at) VALUES(?,?,?)
+ON CONFLICT(epic_key) DO UPDATE SET summary=excluded.summary, created_at=excluded.created_at`,
+		e.EpicKey, e.Summary, ts(e.CreatedAt))
+	return err
+}
+
+// EpicSummary returns nil, nil if none exists.
+func (s *Store) EpicSummary(epicKey string) (*EpicSummary, error) {
+	var e EpicSummary
+	var c string
+	err := s.db.QueryRow(`SELECT epic_key,summary,created_at FROM epic_summaries WHERE epic_key=?`, epicKey).
+		Scan(&e.EpicKey, &e.Summary, &c)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if e.CreatedAt, err = parseTS(c); err != nil {
+		return nil, err
+	}
+	return &e, nil
+}
+
+func (s *Store) CreateDraft(d Draft) (int64, error) {
+	r, err := s.db.Exec(`INSERT INTO drafts(epic_key,issue_type_id,summary,description_md,priority,size,created_at)
+VALUES(?,?,?,?,?,?,?)`, d.EpicKey, d.IssueTypeID, d.Summary, d.DescriptionMD, d.Priority, d.Size, ts(d.CreatedAt))
+	if err != nil {
+		return 0, err
+	}
+	return r.LastInsertId()
+}
+
+func rowsAffected(r sql.Result, what string, id any) error {
+	n, err := r.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return fmt.Errorf("%s %v: %w", what, id, ErrNotFound)
+	}
+	return nil
+}
+
+// UpdateDraft updates every field except CreatedAt; a missing id wraps ErrNotFound.
+func (s *Store) UpdateDraft(d Draft) error {
+	r, err := s.db.Exec(`UPDATE drafts SET epic_key=?,issue_type_id=?,summary=?,description_md=?,priority=?,size=? WHERE id=?`,
+		d.EpicKey, d.IssueTypeID, d.Summary, d.DescriptionMD, d.Priority, d.Size, d.ID)
+	if err != nil {
+		return err
+	}
+	return rowsAffected(r, "draft", d.ID)
+}
+
+func (s *Store) DeleteDraft(id int64) error {
+	r, err := s.db.Exec(`DELETE FROM drafts WHERE id=?`, id)
+	if err != nil {
+		return err
+	}
+	return rowsAffected(r, "draft", id)
+}
+
+const draftCols = `id,epic_key,issue_type_id,summary,description_md,priority,size,created_at`
+
+type scanner interface{ Scan(...any) error }
+
+func scanDraft(r scanner) (Draft, error) {
+	var d Draft
+	var c string
+	if err := r.Scan(&d.ID, &d.EpicKey, &d.IssueTypeID, &d.Summary, &d.DescriptionMD, &d.Priority, &d.Size, &c); err != nil {
+		return d, err
+	}
+	var err error
+	d.CreatedAt, err = parseTS(c)
+	return d, err
+}
+
+// Draft returns nil, nil if the id does not exist.
+func (s *Store) Draft(id int64) (*Draft, error) {
+	d, err := scanDraft(s.db.QueryRow(`SELECT `+draftCols+` FROM drafts WHERE id=?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &d, nil
+}
+
+// Drafts returns all drafts, oldest first.
+func (s *Store) Drafts() ([]Draft, error) {
+	rows, err := s.db.Query(`SELECT ` + draftCols + ` FROM drafts ORDER BY created_at, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Draft
+	for rows.Next() {
+		d, err := scanDraft(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) SaveEdit(e ProposedEdit) error {
+	pj, err := json.Marshal(e.Proposed)
+	if err != nil {
+		return err
+	}
+	bj, err := json.Marshal(e.Base)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`INSERT INTO edits(issue_key,proposed,base,base_updated,created_at) VALUES(?,?,?,?,?)
+ON CONFLICT(issue_key) DO UPDATE SET proposed=excluded.proposed, base=excluded.base,
+ base_updated=excluded.base_updated, created_at=excluded.created_at`,
+		e.IssueKey, string(pj), string(bj), ts(e.BaseUpdated), ts(e.CreatedAt))
+	return err
+}
+
+// Edit returns nil, nil if none exists.
+func (s *Store) Edit(issueKey string) (*ProposedEdit, error) {
+	e := ProposedEdit{IssueKey: issueKey}
+	var pj, bj, bu, c string
+	err := s.db.QueryRow(`SELECT proposed,base,base_updated,created_at FROM edits WHERE issue_key=?`, issueKey).
+		Scan(&pj, &bj, &bu, &c)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal([]byte(pj), &e.Proposed); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal([]byte(bj), &e.Base); err != nil {
+		return nil, err
+	}
+	if e.BaseUpdated, err = parseTS(bu); err != nil {
+		return nil, err
+	}
+	if e.CreatedAt, err = parseTS(c); err != nil {
+		return nil, err
+	}
+	return &e, nil
+}
+
+func (s *Store) DeleteEdit(issueKey string) error {
+	_, err := s.db.Exec(`DELETE FROM edits WHERE issue_key=?`, issueKey)
+	return err
+}
+
+// Session returns "" if none.
+func (s *Store) Session(folder, selection string) (string, error) {
+	var id string
+	err := s.db.QueryRow(`SELECT session_id FROM sessions WHERE folder=? AND selection=?`, folder, selection).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}
+
+func (s *Store) SetSession(folder, selection, sessionID string) error {
+	_, err := s.db.Exec(`INSERT INTO sessions(folder,selection,session_id) VALUES(?,?,?)
+ON CONFLICT(folder,selection) DO UPDATE SET session_id=excluded.session_id`, folder, selection, sessionID)
+	return err
+}
+
+func (s *Store) DeleteSession(folder, selection string) error {
+	_, err := s.db.Exec(`DELETE FROM sessions WHERE folder=? AND selection=?`, folder, selection)
+	return err
+}
+
+// Get returns "" if the key is absent.
+func (s *Store) Get(key string) (string, error) {
+	var v string
+	err := s.db.QueryRow(`SELECT value FROM kv WHERE key=?`, key).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return v, err
+}
+
+func (s *Store) Set(key, value string) error {
+	_, err := s.db.Exec(`INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value)
+	return err
+}
