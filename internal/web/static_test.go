@@ -17,8 +17,8 @@ func TestStaticEmbedded(t *testing.T) {
 		"/static/epics.js":   {"text/javascript", "application/javascript"},
 		"/static/tickets.js": {"text/javascript", "application/javascript"},
 		"/static/dom.js":     {"text/javascript", "application/javascript"},
-		"/static/drafts.js": {"text/javascript", "application/javascript"},
-	"/static/detail.js":  {"text/javascript", "application/javascript"},
+		"/static/drafts.js":  {"text/javascript", "application/javascript"},
+		"/static/detail.js":  {"text/javascript", "application/javascript"},
 	}
 	for path, types := range files {
 		resp, body := e.do(t, "GET", path, "")

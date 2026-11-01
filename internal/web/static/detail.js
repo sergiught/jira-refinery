@@ -1,6 +1,8 @@
 import { api } from "./api.js";
 import { el, clear, relTime, toast } from "./dom.js";
-import { state, hooks } from "./state.js";
+import { state, set, hooks } from "./state.js";
+import { loadTickets } from "./tickets.js";
+import { loadEpics } from "./epics.js";
 import { renderDraft } from "./drafts.js";
 import { healthText } from "./epics.js";
 
@@ -54,6 +56,7 @@ function renderOverview() {
 }
 
 export function onDetailEvent(type, d) {
+  if (type === "draft.deleted" && d && state.draftId && (d.id === state.draftId || d.ID === state.draftId)) set({ draftId: null });
   if (type === "edit.proposed" && d && state.ticketKey && d.key === state.ticketKey) renderDetail().catch(() => {});
 }
 
@@ -69,7 +72,7 @@ async function pushEdit(key) {
         if (!window.confirm("This ticket changed in JIRA after Claude proposed this edit. Review the current ticket above. Push anyway?")) return false;
         opts.accept_stale = true;
       } else if (e.status === 409 && e.code === "lossy" && !opts.accept_loss) {
-        const u = (e.unsupported || []).join(", ");
+        const u = (Array.isArray(e.unsupported) ? e.unsupported : []).join(", ");
         if (!window.confirm("Pushing will remove content this tool can't edit: " + u + ". Push anyway?")) return false;
         opts.accept_loss = true;
       } else {
@@ -120,11 +123,15 @@ function editBox(tv) {
     if (await pushEdit(d.Key)) {
       toast("Pushed " + d.Key, "draft");
       await renderDetail();
+      loadTickets().catch(() => {});
+      loadEpics().catch(() => {});
     }
   }));
   disc.addEventListener("click", run(async () => {
     await api.del("/api/edits/" + encodeURIComponent(d.Key));
     await renderDetail();
+    loadTickets().catch(() => {});
+    loadEpics().catch(() => {});
   }));
   box.append(err, el("div", { class: "actions" }, [push, disc]));
   return box;

@@ -26,6 +26,7 @@ export function relTime(iso) {
 // toast shows a message in #toast tagged with its owner. toast("", owner) clears only a message that owner set,
 // so one module cannot wipe another's message.
 let toastOwner = null;
+let toastTimer = null;
 export function toast(msg, owner) {
   const b = document.getElementById("toast");
   if (!b) return;
@@ -39,4 +40,6 @@ export function toast(msg, owner) {
   toastOwner = owner;
   b.textContent = msg;
   b.hidden = false;
+  clearTimeout(toastTimer);
+  if (owner === "draft") toastTimer = setTimeout(() => toast("", "draft"), 4000);
 }

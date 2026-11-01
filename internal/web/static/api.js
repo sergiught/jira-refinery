@@ -4,6 +4,7 @@ export class ApiError extends Error {
     super(message);
     this.code = code || "";
     this.status = status;
+    this.unsupported = [];
   }
 }
 
@@ -32,6 +33,7 @@ async function request(method, path, body) {
   }
   if (!resp.ok) {
     const err = new ApiError((data && data.error) || resp.statusText, data && data.code, resp.status);
+    if (data && Array.isArray(data.unsupported)) err.unsupported = data.unsupported;
     if (err.code === "jira_auth") showAuthBanner();
     throw err;
   }
