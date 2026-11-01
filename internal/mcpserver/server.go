@@ -10,6 +10,7 @@ import (
 	"html"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/microcosm-cc/bluemonday"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -18,6 +19,8 @@ import (
 	"tl-jira-view/internal/app"
 	"tl-jira-view/internal/store"
 )
+
+var strictPolicy = bluemonday.StrictPolicy()
 
 type keyIn struct {
 	Key string `json:"key" jsonschema:"JIRA issue key, e.g. PAY-12"`
@@ -118,12 +121,12 @@ func allowed(label string, vals []string) string {
 // Handler returns an http.Handler serving MCP Streamable HTTP. Requests without
 // "Authorization: Bearer <token>" get 401.
 func Handler(svc *app.Service, token string) http.Handler {
-	srv := newServer(svc)
-	mh := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil)
+	mh := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return newServer(svc) },
+		&mcp.StreamableHTTPOptions{SessionTimeout: 10 * time.Minute})
 	want := []byte("Bearer " + token)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got := []byte(r.Header.Get("Authorization"))
-		if subtle.ConstantTimeCompare(got, want) != 1 {
+		if token == "" || subtle.ConstantTimeCompare(got, want) != 1 {
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
@@ -235,7 +238,7 @@ func getTicket(ctx context.Context, svc *app.Service, key string) (ticketOut, er
 	out := ticketOut{Key: d.Key, Summary: d.Summary, Priority: d.Priority, Size: d.Size, Status: d.Status,
 		DescriptionMD: v.Markdown, Comments: []comment{}, Links: []link{}}
 	for _, c := range d.Comments {
-		out.Comments = append(out.Comments, comment{c.Author, html.UnescapeString(bluemonday.StrictPolicy().Sanitize(c.HTML))})
+		out.Comments = append(out.Comments, comment{c.Author, html.UnescapeString(strictPolicy.Sanitize(c.HTML))})
 	}
 	for _, l := range d.Links {
 		out.Links = append(out.Links, link{l.Type, l.Direction, l.Key, l.Summary})

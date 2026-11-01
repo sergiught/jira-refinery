@@ -26,6 +26,8 @@ func validateChoice(what, v string, allowed []string) error {
 	return fmt.Errorf("%w: invalid %s %q (allowed: %s)", ErrValidation, what, v, strings.Join(allowed, ", "))
 }
 
+var errSummaryRequired = fmt.Errorf("%w: summary is required", ErrValidation)
+
 func (s *Service) validateFields(priority, size string) error {
 	m := s.Meta()
 	if err := validateChoice("priority", priority, m.Priorities); err != nil {
@@ -35,6 +37,9 @@ func (s *Service) validateFields(priority, size string) error {
 }
 
 func (s *Service) validateDraft(d *store.Draft) error {
+	if strings.TrimSpace(d.Summary) == "" {
+		return errSummaryRequired
+	}
 	s.mu.Lock()
 	_, ok := s.c.hasEpic(d.EpicKey)
 	s.mu.Unlock()
@@ -92,6 +97,9 @@ func (s *Service) DeleteDraft(id int64) error {
 
 // ProposeEdit reads the issue live (bypassing the ticket cache) to record the base.
 func (s *Service) ProposeEdit(ctx context.Context, key string, f store.EditFields) error {
+	if f.Summary != nil && strings.TrimSpace(*f.Summary) == "" {
+		return errSummaryRequired
+	}
 	if f.Priority != nil {
 		if err := s.validateFields(*f.Priority, ""); err != nil {
 			return err

@@ -427,3 +427,17 @@ func TestPushEditDeleteFailureStillCompletes(t *testing.T) {
 		t.Fatalf("cache = %q", is.Summary)
 	}
 }
+
+func TestBlankSummaryRejected(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	if _, err := e.svc.CreateDraft(store.Draft{EpicKey: "PAY-3", Summary: "  "}); !errors.Is(err, ErrValidation) {
+		t.Fatalf("create err = %v", err)
+	}
+	if err := e.svc.UpdateDraft(store.Draft{EpicKey: "PAY-3", Summary: ""}); !errors.Is(err, ErrValidation) {
+		t.Fatalf("update err = %v", err)
+	}
+	if err := e.svc.ProposeEdit(context.Background(), "PAY-12", store.EditFields{Summary: str(" ")}); !errors.Is(err, ErrValidation) {
+		t.Fatalf("propose err = %v", err)
+	}
+}

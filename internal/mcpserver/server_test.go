@@ -42,12 +42,18 @@ func setup(t *testing.T) *env {
 	t.Cleanup(func() { st.Close() })
 	hub := events.NewHub()
 	svc := app.New(c, st, hub, "/tmp/folder")
-	if err := svc.OpenBoard(context.Background(), 1); err != nil {
-		t.Fatal(err)
-	}
 	srv := httptest.NewServer(Handler(svc, "tok"))
 	t.Cleanup(srv.Close)
 	return &env{svc, st, hub, srv}
+}
+
+func setupOpen(t *testing.T) *env {
+	t.Helper()
+	e := setup(t)
+	if err := e.svc.OpenBoard(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+	return e
 }
 
 type bearer struct{ tok string }
@@ -91,9 +97,10 @@ func text(r *mcp.CallToolResult) string {
 }
 
 func TestRejectsMissingToken(t *testing.T) {
-	e := setup(t)
-	for _, auth := range []string{"", "Bearer nope"} {
-		req, _ := http.NewRequest("POST", e.srv.URL, strings.NewReader("{}"))
+	e := setupOpen(t)
+	for _, c := range [][2]string{{"POST", ""}, {"POST", "Bearer nope"}, {"GET", ""}, {"DELETE", ""}, {"OPTIONS", ""}} {
+		auth := c[1]
+		req, _ := http.NewRequest(c[0], e.srv.URL, strings.NewReader("{}"))
 		if auth != "" {
 			req.Header.Set("Authorization", auth)
 		}
@@ -109,7 +116,7 @@ func TestRejectsMissingToken(t *testing.T) {
 }
 
 func TestListTools(t *testing.T) {
-	e := setup(t)
+	e := setupOpen(t)
 	res, err := e.connect(t).ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -129,7 +136,7 @@ func TestListTools(t *testing.T) {
 }
 
 func TestGetEpic(t *testing.T) {
-	e := setup(t)
+	e := setupOpen(t)
 	res := e.call(t, "get_epic", map[string]any{"key": "PAY-3"})
 	if res.IsError {
 		t.Fatal(text(res))
@@ -148,7 +155,7 @@ func TestGetEpic(t *testing.T) {
 }
 
 func TestCreateDraftViaTool(t *testing.T) {
-	e := setup(t)
+	e := setupOpen(t)
 	ch, cancel := e.hub.Subscribe()
 	defer cancel()
 	res := e.call(t, "create_draft", map[string]any{"epic_key": "PAY-3", "summary": "New thing", "description_md": "## Context\nx"})
@@ -173,7 +180,7 @@ func TestCreateDraftViaTool(t *testing.T) {
 }
 
 func TestCreateDraftBadSizeIsToolError(t *testing.T) {
-	e := setup(t)
+	e := setupOpen(t)
 	res := e.call(t, "create_draft", map[string]any{"epic_key": "PAY-3", "summary": "x", "description_md": "y", "size": "HUGE"})
 	if !res.IsError || !strings.Contains(text(res), "XS, S, M, L, XL") {
 		t.Fatalf("res = %v %s", res.IsError, text(res))
@@ -181,7 +188,7 @@ func TestCreateDraftBadSizeIsToolError(t *testing.T) {
 }
 
 func TestProposeEditViaTool(t *testing.T) {
-	e := setup(t)
+	e := setupOpen(t)
 	res := e.call(t, "propose_edit", map[string]any{"ticket_key": "PAY-12", "summary": "Better title"})
 	if res.IsError {
 		t.Fatal(text(res))
@@ -189,5 +196,65 @@ func TestProposeEditViaTool(t *testing.T) {
 	ed, err := e.st.Edit("PAY-12")
 	if err != nil || ed == nil || ed.Proposed.Summary == nil || *ed.Proposed.Summary != "Better title" {
 		t.Fatalf("edit = %+v %v", ed, err)
+	}
+}
+
+func TestDescriptionsReflectCurrentMeta(t *testing.T) {
+	e := setup(t) // Handler built before the board is open
+	if err := e.svc.OpenBoard(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+	res, err := e.connect(t).ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tl := range res.Tools {
+		if tl.Name == "create_draft" {
+			if !strings.Contains(tl.Description, "XL") || !strings.Contains(tl.Description, "High") {
+				t.Fatalf("desc = %s", tl.Description)
+			}
+			return
+		}
+	}
+	t.Fatal("no create_draft")
+}
+
+func TestEmptyTokenDeniesAll(t *testing.T) {
+	e := setup(t)
+	srv := httptest.NewServer(Handler(e.svc, ""))
+	defer srv.Close()
+	req, _ := http.NewRequest("POST", srv.URL, strings.NewReader("{}"))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 401 {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+}
+
+func TestGetEpicExcludesDraftsAndShowsVerdict(t *testing.T) {
+	e := setupOpen(t)
+	if _, err := e.svc.CreateDraft(store.Draft{EpicKey: "PAY-3", Summary: "Unpushed zebra"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.st.SaveAssessment(store.Assessment{IssueKey: "PAY-12", EpicKey: "PAY-3", Verdict: "not_ready", AssessedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	s := text(e.call(t, "get_epic", map[string]any{"key": "PAY-3"}))
+	if strings.Contains(s, "Unpushed zebra") {
+		t.Fatalf("draft leaked: %s", s)
+	}
+	if !strings.Contains(s, `"verdict":"not_ready"`) {
+		t.Fatalf("no verdict: %s", s)
+	}
+}
+
+func TestBlankSummaryIsToolError(t *testing.T) {
+	e := setupOpen(t)
+	res := e.call(t, "create_draft", map[string]any{"epic_key": "PAY-3", "summary": " ", "description_md": "y"})
+	if !res.IsError || !strings.Contains(text(res), "summary is required") {
+		t.Fatalf("res = %v %s", res.IsError, text(res))
 	}
 }
