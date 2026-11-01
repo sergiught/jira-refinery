@@ -36,7 +36,7 @@ export function flagChips(row) {
 
 function rowNode(r) {
   const isDraft = r.DraftID !== 0 && r.DraftID != null;
-  const li = el("li", { class: "row" + (isDraft ? " draft" : "") + (r.Issue.Key === state.ticketKey && !isDraft ? " selected" : "") });
+  const li = el("li", { class: "row" + (isDraft ? " draft" : "") + (isDraft ? (r.DraftID === state.draftId ? " selected" : "") : r.Issue.Key === state.ticketKey ? " selected" : "") });
   li.dataset.key = r.Issue.Key;
   if (isDraft) li.append(el("span", { class: "pill draft-pill", text: "DRAFT" }));
   if (r.Issue.Priority) li.append(el("span", { class: "pill prio", text: r.Issue.Priority }));
@@ -49,7 +49,8 @@ function rowNode(r) {
     li.append(el("span", { class: "chip ok", text: "✓" }));
   }
   if (r.Stale) li.append(el("span", { class: "chip stale", text: "changed since" }));
-  if (!isDraft) li.addEventListener("click", () => set({ ticketKey: r.Issue.Key }));
+  if (isDraft) li.addEventListener("click", () => set({ draftId: r.DraftID, ticketKey: null }));
+  else li.addEventListener("click", () => set({ ticketKey: r.Issue.Key, draftId: null }));
   return li;
 }
 
@@ -93,7 +94,7 @@ export function moveSelection(delta) {
   if (!keys.length) return;
   const i = keys.indexOf(state.ticketKey);
   const n = i < 0 ? (delta > 0 ? 0 : keys.length - 1) : Math.min(keys.length - 1, Math.max(0, i + delta));
-  set({ ticketKey: keys[n] });
+  set({ ticketKey: keys[n], draftId: null });
   const node = pane().querySelector('li[data-key="' + CSS.escape(keys[n]) + '"]');
   if (node) node.scrollIntoView({ block: "nearest" });
 }

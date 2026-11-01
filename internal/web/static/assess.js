@@ -1,4 +1,5 @@
 import { api } from "./api.js";
+import { toast as domToast } from "./dom.js";
 import { state, hooks } from "./state.js";
 import { loadEpics, renderEpics } from "./epics.js";
 import { loadTickets } from "./tickets.js";
@@ -6,11 +7,7 @@ import { renderDetail } from "./detail.js";
 
 const ACTIVE = new Set(["queued", "running"]);
 
-function toast(msg) {
-  const b = document.getElementById("error-banner");
-  b.textContent = msg;
-  b.hidden = !msg;
-}
+const toast = (msg) => domToast(msg, "assess");
 
 function setAssess(running, epics) {
   state.assess = { running, epics };

@@ -1,6 +1,7 @@
 import { api } from "./api.js";
-import { el, clear, relTime } from "./dom.js";
+import { el, clear, relTime, toast } from "./dom.js";
 import { state, hooks } from "./state.js";
+import { renderDraft } from "./drafts.js";
 import { healthText } from "./epics.js";
 
 const pane = () => document.getElementById("detail-pane");
@@ -8,6 +9,7 @@ let seq = 0;
 
 export async function renderDetail() {
   const my = ++seq;
+  if (state.draftId && !state.ticketKey) return renderDraft();
   if (!state.ticketKey) return renderOverview();
   const key = state.ticketKey;
   let tv;
@@ -51,6 +53,83 @@ function renderOverview() {
   p.append(box);
 }
 
+export function onDetailEvent(type, d) {
+  if (type === "edit.proposed" && d && state.ticketKey && d.key === state.ticketKey) renderDetail().catch(() => {});
+}
+
+// pushEdit posts the push, answering stale/lossy 409s with a confirm that re-posts with the matching flag.
+async function pushEdit(key) {
+  const opts = {};
+  for (;;) {
+    try {
+      await api.post("/api/edits/" + encodeURIComponent(key) + "/push", opts);
+      return true;
+    } catch (e) {
+      if (e.status === 409 && e.code === "stale" && !opts.accept_stale) {
+        if (!window.confirm("This ticket changed in JIRA after Claude proposed this edit. Review the current ticket above. Push anyway?")) return false;
+        opts.accept_stale = true;
+      } else if (e.status === 409 && e.code === "lossy" && !opts.accept_loss) {
+        const u = (e.unsupported || []).join(", ");
+        if (!window.confirm("Pushing will remove content this tool can't edit: " + u + ". Push anyway?")) return false;
+        opts.accept_loss = true;
+      } else {
+        throw e;
+      }
+    }
+  }
+}
+
+function editBox(tv) {
+  const e = tv.Edit;
+  const d = tv.Detail;
+  const box = el("div", { class: "proposed" }, [el("strong", { text: "Proposed by Claude" })]);
+  if (tv.EditStale) box.append(el("span", { class: "chip stale", text: "ticket changed since" }));
+  const p = e.Proposed || {};
+  const rows = [["Summary", d.Summary, p.Summary], ["Priority", d.Priority, p.Priority], ["Size", d.Size, p.Size]];
+  for (const [name, oldV, newV] of rows) {
+    if (newV == null) continue;
+    box.append(el("div", { text: name + ": " + (oldV || "—") + " → " + newV }));
+  }
+  if (tv.EditDiff && tv.EditDiff.length) {
+    const pre = el("div", { class: "diff" });
+    for (const l of tv.EditDiff) {
+      const op = l.Op === "+" ? "add" : l.Op === "-" ? "del" : "eq";
+      pre.append(el("div", { class: "diff-line " + op, text: (l.Op === "=" ? " " : l.Op) + " " + l.Text }));
+    }
+    box.append(pre);
+  }
+  const err = el("div", { class: "error" });
+  err.hidden = true;
+  const push = el("button", { text: "Push", attrs: { type: "button", id: "edit-push" } });
+  const disc = el("button", { text: "Discard", attrs: { type: "button", id: "edit-discard" } });
+  const run = (fn) => async () => {
+    err.hidden = true;
+    push.disabled = disc.disabled = true;
+    try {
+      await fn();
+    } catch (x) {
+      if (x.code !== "jira_auth") {
+        err.textContent = x.message;
+        err.hidden = false;
+      }
+    } finally {
+      push.disabled = disc.disabled = false;
+    }
+  };
+  push.addEventListener("click", run(async () => {
+    if (await pushEdit(d.Key)) {
+      toast("Pushed " + d.Key, "draft");
+      await renderDetail();
+    }
+  }));
+  disc.addEventListener("click", run(async () => {
+    await api.del("/api/edits/" + encodeURIComponent(d.Key));
+    await renderDetail();
+  }));
+  box.append(err, el("div", { class: "actions" }, [push, disc]));
+  return box;
+}
+
 function pill(text, cls) {
   return text ? el("span", { class: "pill " + (cls || ""), text }) : null;
 }
@@ -71,6 +150,7 @@ function renderTicket(tv) {
     pills.append(a);
   }
   box.append(pills);
+  if (tv.Edit) box.append(editBox(tv));
 
   const a = tv.Assessment;
   if (a) {

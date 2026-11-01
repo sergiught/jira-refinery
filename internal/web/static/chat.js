@@ -42,10 +42,24 @@ function renderControls() {
   ui.input.disabled = busy;
   ui.reset.hidden = !cur;
   ui.input.placeholder = cur ? (running.has(cur.sel) ? "Claude is working…" : "Ask Claude (Enter to send, Shift+Enter for newline)") : "";
-  if (wasDisabled && !busy) ui.input.focus();
+  if (wasDisabled && !busy && (document.activeElement === document.body || document.activeElement === ui.input)) ui.input.focus();
+}
+
+let shownSel = null;
+
+// resetRunning forgets in-flight chats; called on SSE reconnect since a chat.done may have been lost.
+export function resetRunning() {
+  running.clear();
+  if (ui) renderControls();
 }
 
 function render() {
+  const cur = currentSelection();
+  const sel = cur ? cur.sel : null;
+  if (sel !== shownSel) {
+    shownSel = sel;
+    ui.input.value = "";
+  }
   renderControls();
   renderLog();
 }
@@ -53,7 +67,7 @@ function render() {
 function append(sel, kind, text) {
   const list = items(sel);
   const last = list[list.length - 1];
-  if (kind === "text" && last && last.kind === "text") last.text += text;
+  if (kind === "text" && last && last.kind === "text") last.text += "\n" + text;
   else list.push({ kind, text });
   const cur = currentSelection();
   if (cur && cur.sel === sel) renderLog();

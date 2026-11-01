@@ -19,6 +19,7 @@ const ratio = parseFloat(lsGet("dividerRatio"));
 export const state = {
   epicKey: null,
   ticketKey: null,
+  draftId: null,
   groupBy: lsGet("groupBy") === "size" ? "size" : "priority",
   weakOnly: lsGet("weakOnly") === "1",
   dividerRatio: ratio > 0.1 && ratio < 0.9 ? ratio : 0.6,

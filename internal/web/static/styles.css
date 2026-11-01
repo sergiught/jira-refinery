@@ -75,3 +75,16 @@ a { color: var(--accent); }
 .chat-error { color: #c9372c; font-weight: 600; }
 .chat-input { flex: none; padding: 6px 12px; border-top: 1px solid var(--border); }
 .chat-input textarea { width: 100%; resize: none; background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 3px; font: inherit; padding: 4px 6px; }
+
+/* drafts and proposed edits */
+.toast { background: var(--ok-bg); color: var(--ok); }
+.draft-editor .field { display: flex; flex-direction: column; gap: 2px; margin: 6px 0; flex: 1; }
+.draft-editor input, .draft-editor textarea, .draft-editor select { background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 3px; font: inherit; padding: 4px 6px; }
+.draft-editor textarea { width: 100%; font-family: ui-monospace, monospace; }
+.field-row { display: flex; gap: 10px; }
+.actions { display: flex; gap: 8px; margin: 8px 0; }
+.proposed { border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 3px; padding: 8px 10px; margin: 8px 0; }
+.diff { font-family: ui-monospace, monospace; font-size: 12px; margin: 6px 0; overflow: auto; }
+.diff-line { white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff-line.add { background: var(--ok-bg); color: var(--ok); }
+.diff-line.del { background: var(--warn-bg); color: var(--warn); }

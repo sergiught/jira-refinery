@@ -2,9 +2,9 @@ import { api, events } from "./api.js";
 import { state, set, subscribe, hooks } from "./state.js";
 import { loadEpics, renderEpics } from "./epics.js";
 import { loadTickets, renderTickets, moveSelection } from "./tickets.js";
-import { renderDetail } from "./detail.js";
+import { renderDetail, onDetailEvent } from "./detail.js";
 import { initAssess, onAssessEvent, loadAssessStatus } from "./assess.js";
-import { initChat, onChatEvent } from "./chat.js";
+import { initChat, onChatEvent, resetRunning } from "./chat.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -80,7 +80,7 @@ function setupKeys() {
       e.preventDefault();
       moveSelection(-1);
     } else if (e.key === "Escape") {
-      set({ ticketKey: null });
+      set({ ticketKey: null, draftId: null });
     }
   });
 }
@@ -90,7 +90,7 @@ subscribe((changed) => {
     guarded(loadTickets);
   }
   if (changed.includes("epicKey")) renderEpics();
-  if (changed.includes("ticketKey")) {
+  if (changed.includes("ticketKey") || changed.includes("draftId")) {
     renderTickets();
     guarded(renderDetail);
   } else if (changed.includes("epicKey")) {
@@ -121,11 +121,15 @@ async function main() {
     (type, data) => {
       if (type === "board.loaded") guarded(reload);
       if (type.startsWith("draft.")) guarded(loadTickets);
+      onDetailEvent(type, data);
       onAssessEvent(type, data);
       onChatEvent(type, data);
       hooks.onEvent(type, data);
     },
-    () => loadAssessStatus().catch(() => {}),
+    () => {
+      resetRunning();
+      loadAssessStatus().catch(() => {});
+    },
   );
   await guarded(reload);
 }

@@ -17,7 +17,7 @@ export function healthText(h) {
 export async function loadEpics() {
   state.epics = (await api.get("/api/epics")) || [];
   if (state.epicKey && !state.epics.some((e) => e.Epic.Key === state.epicKey)) {
-    set({ epicKey: null, ticketKey: null });
+    set({ epicKey: null, ticketKey: null, draftId: null });
   }
   renderEpics();
 }
@@ -48,7 +48,7 @@ export function renderEpics() {
       li.append(el("div", { class: "progress " + pr.state, text: key + counts + " · " + pr.state }));
     }
     li.append(el("div", { class: "health " + (t === "good" ? "good" : t.includes("weak") ? "weak" : "muted"), text: t }));
-    li.addEventListener("click", () => set({ epicKey: key, ticketKey: null }));
+    li.addEventListener("click", () => set({ epicKey: key, ticketKey: null, draftId: null }));
     list.append(li);
   }
   if (!state.epics.length) list.append(el("li", { class: "muted pad", text: "No epics on this board." }));

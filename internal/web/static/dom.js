@@ -22,3 +22,21 @@ export function relTime(iso) {
   if (s < 86400) return Math.floor(s / 3600) + " h ago";
   return Math.floor(s / 86400) + " d ago";
 }
+
+// toast shows a message in #toast tagged with its owner. toast("", owner) clears only a message that owner set,
+// so one module cannot wipe another's message.
+let toastOwner = null;
+export function toast(msg, owner) {
+  const b = document.getElementById("toast");
+  if (!b) return;
+  if (!msg) {
+    if (toastOwner !== owner) return;
+    b.hidden = true;
+    b.textContent = "";
+    toastOwner = null;
+    return;
+  }
+  toastOwner = owner;
+  b.textContent = msg;
+  b.hidden = false;
+}
