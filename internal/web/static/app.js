@@ -9,9 +9,8 @@ import { initChat, onChatEvent, resetRunning } from "./chat.js";
 const $ = (id) => document.getElementById(id);
 
 function showError(msg) {
-  const b = $("error-banner");
-  b.textContent = msg || "";
-  b.hidden = !msg;
+  $("error-msg").textContent = msg || "";
+  $("error-banner").hidden = !msg;
 }
 
 async function guarded(fn) {
@@ -26,7 +25,7 @@ async function guarded(fn) {
 async function loadInfo() {
   const info = await api.get("/api/info");
   const parts = String(info.folder || "").split("/").filter(Boolean);
-  $("folder").textContent = "project: " + (parts[parts.length - 1] || "");
+  $("folder").textContent = (parts[parts.length - 1] || "");
   const sel = $("board-picker");
   sel.replaceChildren();
   for (const b of info.boards || []) {
@@ -42,7 +41,8 @@ async function loadInfo() {
 function setupDivider() {
   const right = $("right-pane");
   const apply = (r) => {
-    right.style.gridTemplateRows = r + "fr 6px " + (1 - r) + "fr";
+    $("detail-pane").style.flex = r + " 1 0";
+    $("claude-pane").style.flex = 1 - r + " 1 0";
   };
   apply(state.dividerRatio);
   const div = $("divider");
@@ -66,6 +66,14 @@ function setupDivider() {
     div.addEventListener("pointerup", end);
     div.addEventListener("pointercancel", end);
     div.addEventListener("lostpointercapture", end);
+  });
+  div.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    e.preventDefault();
+    e.stopPropagation(); // keep the list-selection shortcuts out of it
+    const r = Math.min(0.9, Math.max(0.1, state.dividerRatio + (e.key === "ArrowUp" ? -0.05 : 0.05)));
+    apply(r);
+    set({ dividerRatio: r });
   });
 }
 
@@ -110,6 +118,7 @@ async function reload() {
 
 async function main() {
   $("board-picker").addEventListener("change", (e) => guarded(() => api.post("/api/board", { id: Number(e.target.value) })));
+  $("error-dismiss").addEventListener("click", () => showError(""));
   $("refresh").addEventListener("click", () => guarded(() => api.post("/api/refresh")));
   setupDivider();
   setupKeys();

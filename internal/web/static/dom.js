@@ -8,6 +8,20 @@ export function el(tag, opts = {}, children = []) {
   return n;
 }
 
+// icon builds a decorative CSS-mask icon: <i class="ic ic-NAME extra" aria-hidden="true">.
+// With a label it becomes an informative image instead (used for ticket type icons).
+export function icon(name, extra, label) {
+  const i = document.createElement("i");
+  i.className = "ic ic-" + name + (extra ? " " + extra : "");
+  if (label) {
+    i.setAttribute("role", "img");
+    i.setAttribute("aria-label", label);
+  } else {
+    i.setAttribute("aria-hidden", "true");
+  }
+  return i;
+}
+
 export function clear(n) {
   n.replaceChildren();
   return n;
@@ -27,18 +41,20 @@ export function relTime(iso) {
 // so one module cannot wipe another's message.
 let toastOwner = null;
 let toastTimer = null;
-export function toast(msg, owner) {
+export function toast(msg, owner, bad) {
   const b = document.getElementById("toast");
   if (!b) return;
   if (!msg) {
     if (toastOwner !== owner) return;
     b.hidden = true;
-    b.textContent = "";
+    document.getElementById("toast-msg").textContent = "";
     toastOwner = null;
     return;
   }
   toastOwner = owner;
-  b.textContent = msg;
+  document.getElementById("toast-msg").textContent = msg;
+  b.classList.toggle("toast--bad", !!bad);
+  document.getElementById("toast-ic").className = "ic " + (bad ? "ic-alert-circle" : "ic-check-circle");
   b.hidden = false;
   clearTimeout(toastTimer);
   if (owner === "draft") toastTimer = setTimeout(() => toast("", "draft"), 4000);

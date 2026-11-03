@@ -8,26 +8,37 @@
 </head>
 <body>
 <div id="app">
-<header id="header">
-  <span class="brand">tl-jira-view</span>
-  <span id="folder" class="muted"></span>
-  <span class="spacer"></span>
-  <label class="muted" for="board-picker">Board:</label>
-  <select id="board-picker"></select>
-  <button id="refresh" type="button">Refresh</button>
+<div class="app">
+<header class="hdr">
+  <div class="hdr__brand"><span class="hdr__mark"><i class="ic ic-sparkle" aria-hidden="true"></i></span>tl-jira-view</div>
+  <div class="hdr__folder"><i class="ic ic-folder ic--sm" aria-hidden="true"></i><span id="folder"></span></div>
+  <div class="hdr__sp"></div>
+  <label class="select"><span class="select__l">Board</span><select id="board-picker" aria-label="Board"></select><i class="ic ic-chev-down" aria-hidden="true"></i></label>
+  <button id="refresh" class="btn" type="button"><i class="ic ic-refresh" aria-hidden="true"></i>Refresh</button>
 </header>
-<div id="auth-banner" class="banner" hidden>JIRA rejected the token — check ~/.config/tl-jira-view/config.yaml</div>
-<div id="error-banner" class="banner" hidden></div>
-<div id="toast" class="banner toast" hidden></div>
-<main id="main">
-  <section id="epics-pane" class="pane"></section>
-  <section id="tickets-pane" class="pane"></section>
-  <section id="right-pane">
-    <div id="detail-pane" class="pane"></div>
-    <div id="divider" role="separator" aria-orientation="horizontal" title="Drag to resize"></div>
-    <div id="claude-pane" class="pane"></div>
+<div id="auth-banner" class="banner banner--danger" role="alert" hidden>
+  <i class="ic ic-alert" aria-hidden="true"></i>
+  <span><b>JIRA rejected the API token.</b> Check ~/.config/tl-jira-view/config.yaml, then restart tl-jira-view. Nothing can be read or pushed until then.</span>
+</div>
+<div id="error-banner" class="banner banner--error" role="status" hidden>
+  <i class="ic ic-alert-circle" aria-hidden="true"></i>
+  <span id="error-msg"></span>
+  <span class="banner__sp"></span>
+  <button id="error-dismiss" class="btn btn--ghost btn--icon btn--sm x" type="button" aria-label="Dismiss"><i class="ic ic-x" aria-hidden="true"></i></button>
+</div>
+<main class="cols">
+  <section id="epics-pane" class="col col--rail" aria-label="Epics"></section>
+  <section id="tickets-pane" class="col" aria-label="Tickets"></section>
+  <section id="right-pane" class="col right" aria-label="Selection detail and chat">
+    <div id="detail-pane" class="detail"></div>
+    <button id="divider" class="divider" type="button" aria-label="Resize chat pane. Drag, or use the up and down arrow keys."></button>
+    <div id="claude-pane" class="chat"></div>
   </section>
 </main>
+<div class="toasts">
+  <div id="toast" class="toast" role="status" hidden><i id="toast-ic" class="ic ic-check-circle" aria-hidden="true"></i><span id="toast-msg"></span></div>
+</div>
+</div>
 </div>
 <script type="module" src="/static/app.js"></script>
 </body>

@@ -1,6 +1,7 @@
 import { api } from "./api.js";
-import { el, clear } from "./dom.js";
+import { el, clear, icon } from "./dom.js";
 import { state, set } from "./state.js";
+import { PRIS, priorityPill, sizePill } from "./epics.js";
 
 const pane = () => document.getElementById("tickets-pane");
 let seq = 0;
@@ -34,57 +35,91 @@ export function flagChips(row) {
   return chips;
 }
 
+const TYPE_ICONS = ["story", "bug", "task", "epic"];
+
+export function typeIcon(issueType, extra) {
+  const slug = String(issueType || "").toLowerCase();
+  return icon(TYPE_ICONS.includes(slug) ? slug : "task", "ty" + (extra ? " " + extra : ""), issueType || "Task");
+}
+
 function rowNode(r) {
   const isDraft = r.DraftID !== 0 && r.DraftID != null;
-  const li = el("li", { class: "row" + (isDraft ? " draft" : "") + (isDraft ? (r.DraftID === state.draftId ? " selected" : "") : r.Issue.Key === state.ticketKey ? " selected" : "") });
-  li.dataset.key = r.Issue.Key;
-  if (isDraft) li.append(el("span", { class: "pill draft-pill", text: "DRAFT" }));
-  if (r.Issue.Priority) li.append(el("span", { class: "pill prio", text: r.Issue.Priority }));
-  li.append(el("span", { class: "pill size", text: r.Issue.Size || "–" }));
-  if (!isDraft) li.append(el("span", { class: "key", text: r.Issue.Key }));
-  li.append(el("span", { class: "summary", text: r.Issue.Summary }));
-  const chips = flagChips(r);
-  for (const c of chips) li.append(el("span", { class: "chip", text: c }));
-  if (!chips.length && r.Assessment && r.Assessment.Verdict === "ready") {
-    li.append(el("span", { class: "chip ok", text: "✓" }));
-  }
-  if (r.Stale) li.append(el("span", { class: "chip stale", text: "changed since" }));
-  if (isDraft) li.addEventListener("click", () => set({ draftId: r.DraftID, ticketKey: null }));
-  else li.addEventListener("click", () => set({ ticketKey: r.Issue.Key, draftId: null }));
-  return li;
+  const sel = isDraft ? r.DraftID === state.draftId : r.Issue.Key === state.ticketKey;
+  const b = el("button", { class: "trow" + (isDraft ? " trow--draft" : "") + (sel ? " trow--sel" : ""), attrs: { type: "button" } });
+  if (sel) b.setAttribute("aria-current", "true");
+  if (!isDraft) b.dataset.key = r.Issue.Key;
+  // The group header already says one of priority/size, so the pill shows the other.
+  const pill = state.groupBy === "priority" ? sizePill(r.Issue.Size) : r.Issue.Priority ? priorityPill(r.Issue.Priority) : null;
+  const l1 = el("span", { class: "trow__l1" });
+  if (isDraft) l1.append(el("span", { class: "chip chip--draft" }, [icon("pencil"), document.createTextNode("DRAFT")]));
+  else l1.append(typeIcon(r.Issue.IssueType), el("span", { class: "key trow__k", text: r.Issue.Key }));
+  l1.append(el("span", { class: "trow__sum", text: r.Issue.Summary }));
+  if (pill) l1.append(pill);
+  b.append(l1);
+  const l2 = el("span", { class: "trow__l2" });
+  for (const c of flagChips(r)) l2.append(el("span", { class: "chip chip--flag" }, [icon("alert-circle"), document.createTextNode(c)]));
+  const v = r.Assessment && r.Assessment.Verdict;
+  if (v === "ready") l2.append(el("span", { class: "verdict verdict--ok" }, [icon("check-circle", "ic--sm"), document.createTextNode("ready")]));
+  else if (v === "not_ready") l2.append(el("span", { class: "verdict verdict--bad" }, [icon("x-circle", "ic--sm"), document.createTextNode("not ready")]));
+  if (r.Stale) l2.append(el("span", { class: "chip chip--stale" }, [icon("clock"), document.createTextNode("stale")]));
+  if (l2.children.length) b.append(l2);
+  if (isDraft) b.addEventListener("click", () => set({ draftId: r.DraftID, ticketKey: null }));
+  else b.addEventListener("click", () => set({ ticketKey: r.Issue.Key, draftId: null }));
+  return b;
+}
+
+function groupIcon(name) {
+  const slug = name.toLowerCase();
+  return PRIS.includes(slug) ? icon("pri-" + slug) : icon(name.startsWith("No ") ? "circle" : "task");
+}
+
+function empty(ic, title, text) {
+  return el("div", { class: "empty" }, [
+    el("div", { class: "empty__ic" }, [icon(ic)]),
+    el("h3", { text: title }),
+    text ? el("p", { text }) : null,
+  ]);
 }
 
 export function renderTickets() {
   const p = clear(pane());
+  const head = el("div", { class: "col__head" }, [el("span", { class: "col__title", text: "Tickets" })]);
   if (!state.epicKey) {
-    p.append(el("div", { class: "muted pad", text: "Select an epic." }));
+    p.append(head, empty("epic", "No epic selected", "Pick an epic to see its tickets, or use \u2191 \u2193 in the list."));
     return;
   }
-  const group = el("select", { attrs: { "aria-label": "Group by" } }, [
-    el("option", { text: "Priority", attrs: { value: "priority" } }),
-    el("option", { text: "Size", attrs: { value: "size" } }),
-  ]);
-  group.value = state.groupBy;
-  group.addEventListener("change", () => set({ groupBy: group.value }));
+  const total = state.groups.reduce((n, g) => n + (g.Rows ? g.Rows.length : 0), 0);
+  head.append(
+    el("span", { class: "key key--accent", text: state.epicKey === "_orphans" ? "Orphaned drafts" : state.epicKey }),
+    el("span", { class: "col__count", text: String(total) }),
+    el("span", { class: "col__sp" }),
+    el("span", { class: "kbd", text: "\u2191", attrs: { "aria-hidden": "true" } }),
+    el("span", { class: "kbd", text: "\u2193", attrs: { "aria-hidden": "true" } }),
+  );
+  const seg = el("span", { class: "seg2__g", attrs: { role: "group", "aria-label": "Group by" } });
+  for (const [v, label] of [["priority", "Priority"], ["size", "Size"]]) {
+    const btn = el("button", { text: label, attrs: { type: "button", "aria-pressed": String(state.groupBy === v) } });
+    btn.addEventListener("click", () => set({ groupBy: v }));
+    seg.append(btn);
+  }
   const weak = el("input", { attrs: { type: "checkbox" } });
   weak.checked = state.weakOnly;
   weak.addEventListener("change", () => set({ weakOnly: weak.checked }));
-  p.append(
-    el("div", { class: "pane-head" }, [
-      el("strong", { text: state.epicKey === "_orphans" ? "Orphaned drafts" : state.epicKey }),
-      el("label", {}, [document.createTextNode(" Group: "), group]),
-      el("label", {}, [weak, document.createTextNode(" weak only")]),
-    ]),
-  );
-  const body = el("div", { class: "scroll", attrs: { id: "ticket-scroll" } });
+  const tools = el("div", { class: "tools" }, [
+    el("div", { class: "seg2" }, [document.createTextNode("Group by"), seg]),
+    el("span", { class: "col__sp" }),
+    el("label", { class: "toggle" }, [weak, document.createTextNode("Weak only")]),
+  ]);
+  p.append(head, tools);
+  const body = el("div", { class: "col__body", attrs: { id: "ticket-scroll" } });
   for (const g of state.groups) {
     if (!g.Rows || !g.Rows.length) continue;
-    body.append(el("h4", { class: "group", text: g.Name }));
-    const ul = el("ul", { class: "list" });
-    for (const r of g.Rows) ul.append(rowNode(r));
-    body.append(ul);
+    body.append(el("div", { class: "grp" }, [groupIcon(g.Name), document.createTextNode(g.Name), el("span", { class: "grp__n", text: String(g.Rows.length) })]));
+    const list = el("div", { class: "col__list" });
+    for (const r of g.Rows) list.append(rowNode(r));
+    body.append(list);
   }
-  if (!body.children.length) body.append(el("div", { class: "muted pad", text: "No tickets." }));
+  if (!body.children.length) body.append(empty("file", "No tickets", state.weakOnly ? "Nothing is weak in this epic." : ""));
   p.append(body);
 }
 
@@ -95,6 +130,6 @@ export function moveSelection(delta) {
   const i = keys.indexOf(state.ticketKey);
   const n = i < 0 ? (delta > 0 ? 0 : keys.length - 1) : Math.min(keys.length - 1, Math.max(0, i + delta));
   set({ ticketKey: keys[n], draftId: null });
-  const node = pane().querySelector('li[data-key="' + CSS.escape(keys[n]) + '"]');
+  const node = pane().querySelector('.trow[data-key="' + CSS.escape(keys[n]) + '"]');
   if (node) node.scrollIntoView({ block: "nearest" });
 }

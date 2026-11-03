@@ -24,6 +24,7 @@ export const state = {
   weakOnly: lsGet("weakOnly") === "1",
   dividerRatio: ratio > 0.1 && ratio < 0.9 ? ratio : 0.6,
   epics: [],
+  epicsLoaded: false,
   groups: [],
   assess: { running: false, epics: {} }, // from /api/assess/status and assess.progress
 };

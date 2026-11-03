@@ -7,7 +7,7 @@ import { renderDetail } from "./detail.js";
 
 const ACTIVE = new Set(["queued", "running"]);
 
-const toast = (msg) => domToast(msg, "assess");
+const toast = (msg, bad) => domToast(msg, "assess", bad);
 
 function setAssess(running, epics) {
   state.assess = { running, epics };
@@ -40,7 +40,7 @@ export function onAssessEvent(type, d) {
   if (type === "assess.progress" && d) {
     const epics = { ...state.assess.epics, [d.epic]: { done: d.done, total: d.total, state: d.state } };
     setAssess(Object.values(epics).some((p) => ACTIVE.has(p.state)), epics);
-    if (d.state === "failed" && d.message) toast(d.epic + ": assessment failed. " + d.message);
+    if (d.state === "failed" && d.message) toast(d.epic + ": assessment failed. " + d.message, true);
   } else if (type === "assessment.saved" || type === "epic.summary") {
     refreshSoon();
   }
@@ -51,7 +51,7 @@ async function post(body) {
     toast("");
     await api.post("/api/assess", body);
   } catch (e) {
-    if (e.code !== "jira_auth") toast(e.message);
+    if (e.code !== "jira_auth") toast(e.message, true);
   }
 }
 
@@ -67,7 +67,7 @@ export function initAssess() {
     try {
       await api.post("/api/assess/cancel");
     } catch (e) {
-      toast(e.message);
+      toast(e.message, true);
     }
   };
 }

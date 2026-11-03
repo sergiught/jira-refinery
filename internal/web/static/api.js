@@ -8,13 +8,10 @@ export class ApiError extends Error {
   }
 }
 
-const AUTH_MSG = "JIRA rejected the token — check ~/.config/tl-jira-view/config.yaml";
-
 // showAuthBanner reveals the persistent auth banner. Called for jira_auth API errors and jira.auth_error events.
 export function showAuthBanner() {
   const b = document.getElementById("auth-banner");
   if (!b) return;
-  b.textContent = AUTH_MSG;
   b.hidden = false;
 }
 
