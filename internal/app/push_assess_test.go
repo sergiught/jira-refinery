@@ -1,0 +1,125 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"tl-jira-view/internal/claude"
+	"tl-jira-view/internal/store"
+)
+
+// assessAllCurrent stores a current assessment for every non-draft row of epic.
+func assessAllCurrent(t *testing.T, e *env, epic string) {
+	t.Helper()
+	rows, err := e.svc.EpicRows(epic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range nonDraft(rows) {
+		if err := e.st.SaveAssessment(store.Assessment{IssueKey: r.Issue.Key, EpicKey: epic, Verdict: "ready",
+			AssessedAt: time.Now().UTC(), IssueUpdated: r.Issue.Updated}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func assessedKeys(fr *fakeRunner) string {
+	var b strings.Builder
+	for _, r := range fr.requests() {
+		if r.AppendSystem == AssessSystemPrompt {
+			b.WriteString(r.Prompt)
+		}
+	}
+	return b.String()
+}
+
+func TestPushEditReassessesEpic(t *testing.T) {
+	fr := &fakeRunner{}
+	e := withRunner(t, fr)
+	ctx := context.Background()
+	assessAllCurrent(t, e, "PAY-3")
+	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{Summary: str("Renamed")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.PushEdit(ctx, "PAY-12", PushOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, e, "PAY-3", "done")
+	p := assessedKeys(fr)
+	if fr.assessReqs() != 1 || !strings.Contains(p, "### PAY-12 —") {
+		t.Fatalf("assess reqs = %d, prompt = %q", fr.assessReqs(), p)
+	}
+	if strings.Count(p, "### PAY-") != 1 {
+		t.Fatalf("only the pushed ticket should be assessed: %q", p)
+	}
+	iss, _ := e.svc.CachedIssue("PAY-12")
+	a, _ := e.st.Assessments("PAY-3")
+	if !a["PAY-12"].IssueUpdated.Equal(iss.Updated) {
+		t.Fatalf("assessment not refreshed: %v vs %v", a["PAY-12"].IssueUpdated, iss.Updated)
+	}
+}
+
+func TestPushDraftAssessesEpic(t *testing.T) {
+	fr := &fakeRunner{}
+	e := withRunner(t, fr)
+	assessAllCurrent(t, e, "PAY-3")
+	id, err := e.svc.CreateDraft(store.Draft{EpicKey: "PAY-3", Summary: "Fresh"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := e.svc.PushDraft(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, e, "PAY-3", "done")
+	if p := assessedKeys(fr); fr.assessReqs() != 1 || !strings.Contains(p, "### "+key+" —") || strings.Count(p, "### PAY-") != 1 {
+		t.Fatalf("assess reqs = %d, prompt = %q", fr.assessReqs(), p)
+	}
+}
+
+func TestFailedPushDoesNotAssess(t *testing.T) {
+	fr := &fakeRunner{}
+	e := withRunner(t, fr)
+	ctx := context.Background()
+	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{Summary: str("Renamed")}); err != nil {
+		t.Fatal(err)
+	}
+	e.fake.Mutate(func() { e.fake.Issues["PAY-12"].Updated = e.fake.Issues["PAY-12"].Updated.Add(time.Hour) })
+	if err := e.svc.PushEdit(ctx, "PAY-12", PushOpts{}); !errors.Is(err, ErrStale) {
+		t.Fatalf("err = %v", err)
+	}
+	waitIdle(t, e)
+	if _, ok := e.svc.AssessStatus().Epics["PAY-3"]; ok || len(fr.requests()) != 0 {
+		t.Fatalf("assessment started after failed push: %+v", e.svc.AssessStatus())
+	}
+}
+
+func TestPushIgnoresAssessBusy(t *testing.T) {
+	release := make(chan struct{})
+	fr := &fakeRunner{fn: func(ctx context.Context, req claude.Request, on func(claude.Event)) (claude.Result, error) {
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+		return defaultRun(req), nil
+	}}
+	e := withRunner(t, fr)
+	ctx := context.Background()
+	if err := e.svc.AssessEpic("PAY-3", false); err != nil {
+		t.Fatal(err)
+	}
+	defer close(release)
+	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{Summary: str("Renamed")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.PushEdit(ctx, "PAY-12", PushOpts{}); err != nil {
+		t.Fatalf("push result affected by ErrBusy: %v", err)
+	}
+	id, _ := e.svc.CreateDraft(store.Draft{EpicKey: "PAY-3", Summary: "Fresh"})
+	if _, err := e.svc.PushDraft(ctx, id); err != nil {
+		t.Fatalf("push result affected by ErrBusy: %v", err)
+	}
+}

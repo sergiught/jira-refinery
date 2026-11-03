@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"log"
 
 	"tl-jira-view/internal/adf"
 	"tl-jira-view/internal/jira"
@@ -33,6 +34,23 @@ func (s *Service) acquire(id string) (func(), error) {
 		delete(s.inFlight, id)
 		s.pushMu.Unlock()
 	}, nil
+}
+
+// reassessEpic starts a best-effort pass over the missing or stale tickets of
+// epicKey after a successful JIRA write. Errors never affect the push.
+func (s *Service) reassessEpic(epicKey string) {
+	if epicKey == "" {
+		return
+	}
+	s.mu.Lock()
+	_, ok := s.c.hasEpic(epicKey)
+	s.mu.Unlock()
+	if !ok {
+		return
+	}
+	if err := s.AssessEpic(epicKey, true); err != nil {
+		log.Printf("assess %s after push: %v", epicKey, err)
+	}
 }
 
 // PushDraft creates the draft in JIRA. A non-empty key means the issue was
@@ -83,6 +101,7 @@ func (s *Service) PushDraft(ctx context.Context, id int64) (string, error) {
 		s.mu.Unlock()
 	}
 	s.publish("draft.pushed", map[string]any{"id": id, "key": key})
+	s.reassessEpic(epic.Key)
 	if delErr != nil {
 		return key, delErr
 	}
@@ -138,6 +157,9 @@ func (s *Service) PushEdit(ctx context.Context, key string, opts PushOpts) error
 		s.mu.Unlock()
 	}
 	s.publish("edit.pushed", map[string]any{"key": key})
+	if is, ok := s.CachedIssue(key); ok {
+		s.reassessEpic(is.ParentKey)
+	}
 	if delErr != nil {
 		return fmt.Errorf("issue %s updated but edit not deleted: %w", key, delErr)
 	}
