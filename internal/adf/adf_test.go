@@ -337,7 +337,7 @@ func TestInlineNodesFlaggedAndCardRoundTrips(t *testing.T) {
 	}
 }
 
-const panelMD = "> [!info]\n> ## Context\n>\n> Finance cannot see fees.\n>\n> - a\n> - b\n\n> [!success]\n> ## Acceptance criteria\n>\n> - CSV has a fee column\n> - Totals match"
+const panelMD = "> [!info]\n>\n> ## Context\n>\n> Finance cannot see fees.\n>\n> - a\n> - b\n\n> [!success]\n>\n> ## Acceptance criteria\n>\n> - CSV has a fee column\n> - Totals match"
 
 func TestPanelRoundTrip(t *testing.T) {
 	doc, err := FromMarkdown(panelMD)
@@ -364,7 +364,7 @@ func TestPanelToMarkdownExact(t *testing.T) {
 	if err != nil || len(un) != 0 {
 		t.Fatal(err, un)
 	}
-	if want := "> [!warning]\n> ## Risks\n>\n> careful"; md != want {
+	if want := "> [!warning]\n>\n> ## Risks\n>\n> careful"; md != want {
 		t.Fatalf("got %q want %q", md, want)
 	}
 }
@@ -417,5 +417,40 @@ func TestQuoteStartingWithMarkerStaysQuote(t *testing.T) {
 	out, _ := FromMarkdown(md)
 	if canon(t, []byte(in)) != canon(t, out) {
 		t.Fatalf("out=%s", out)
+	}
+}
+
+// Panels are only valid at the top level of an ADF doc.
+func TestPanelOnlyTopLevel(t *testing.T) {
+	for _, in := range []string{"> quote\n>\n> > [!info]\n> > x", "- > [!info]\n  > x"} {
+		doc, err := FromMarkdown(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(doc), `"type":"panel"`) {
+			t.Fatalf("%q produced a nested panel: %s", in, doc)
+		}
+	}
+}
+
+// The marker must not merge with a first block that cannot interrupt a paragraph.
+func TestPanelFirstBlockRoundTrip(t *testing.T) {
+	for _, first := range []string{
+		`{"type":"orderedList","attrs":{"order":2},"content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"a"}]}]}]}`,
+		`{"type":"rule"}`,
+	} {
+		in := `{"type":"doc","version":1,"content":[{"type":"panel","attrs":{"panelType":"info"},"content":[` + first +
+			`,{"type":"paragraph","content":[{"type":"text","text":"x"}]}]}]}`
+		md, un, err := ToMarkdown([]byte(in))
+		if err != nil || len(un) != 0 {
+			t.Fatal(err, un)
+		}
+		out, err := FromMarkdown(md)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if canon(t, []byte(in)) != canon(t, out) {
+			t.Fatalf("md=%q\nout=%s", md, out)
+		}
 	}
 }

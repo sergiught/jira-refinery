@@ -74,12 +74,15 @@ func (c *converter) block(n ast.Node) (node, bool) {
 	case *ast.CodeBlock:
 		return c.code(n, nil), true
 	case *ast.Blockquote:
-		if pt := c.panelType(v); pt != "" {
-			content := c.panelBlocks(v)
-			if len(content) == 0 {
-				content = []node{{Type: "paragraph"}}
+		// ADF allows panels only at the top level of the doc.
+		if _, top := v.Parent().(*ast.Document); top {
+			if pt := c.panelType(v); pt != "" {
+				content := c.panelBlocks(v)
+				if len(content) == 0 {
+					content = []node{{Type: "paragraph"}}
+				}
+				return node{Type: "panel", Attrs: map[string]any{"panelType": pt}, Content: content}, true
 			}
-			return node{Type: "panel", Attrs: map[string]any{"panelType": pt}, Content: content}, true
 		}
 		content := c.blocks(n)
 		if len(content) == 0 {

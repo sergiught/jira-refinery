@@ -33,7 +33,7 @@ const TOOL_ICONS = { Read: "file", Grep: "search", Glob: "search", propose_edit:
 function toolNode(it, live) {
   const act = it.text === "propose_edit" || it.text === "create_draft";
   const cls = "tool" + (act ? " tool--act" : "") + (live ? " tool--run" : "");
-  return el("div", { class: cls }, [icon(live ? "spin" : TOOL_ICONS[it.text] || "terminal"), el("b", { text: it.text })]);
+  return el("div", { class: cls }, [icon(live ? "spin" : (Object.hasOwn(TOOL_ICONS, it.text) ? TOOL_ICONS[it.text] : "terminal")), el("b", { text: it.text })]);
 }
 
 function msgNode(it) {

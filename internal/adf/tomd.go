@@ -86,7 +86,8 @@ func (r *renderer) block(n node) (string, bool) {
 		return quote(r.blocks(n.Content)), true
 	case "panel":
 		if pt := n.str("panelType"); panelTypes[pt] {
-			return quote("[!" + pt + "]\n" + r.blocks(n.Content)), true
+			// Blank line after the marker so the first block can't merge into its paragraph.
+			return quote("[!" + pt + "]\n\n" + r.blocks(n.Content)), true
 		}
 		r.unsupported[n.Type] = true
 		s := r.blocks(n.Content)
