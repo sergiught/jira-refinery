@@ -16,6 +16,22 @@ func para(s string) map[string]any {
 	return map[string]any{"type": "paragraph", "content": []any{text(s)}}
 }
 
+func codeText(s string) map[string]any {
+	return map[string]any{"type": "text", "text": s, "marks": []any{map[string]any{"type": "code"}}}
+}
+
+func strongText(s string) map[string]any {
+	return map[string]any{"type": "text", "text": s, "marks": []any{map[string]any{"type": "strong"}}}
+}
+
+func paraOf(inl ...any) map[string]any {
+	return map[string]any{"type": "paragraph", "content": inl}
+}
+
+func panel(kind string, blocks ...any) map[string]any {
+	return map[string]any{"type": "panel", "attrs": map[string]any{"panelType": kind}, "content": blocks}
+}
+
 func heading(s string) map[string]any {
 	return map[string]any{"type": "heading", "attrs": map[string]any{"level": 2}, "content": []any{text(s)}}
 }
@@ -112,6 +128,30 @@ func (f *Fake) Seed() {
 		}
 		add(is)
 	}
+
+	// PAY-15 demonstrates panels and brace-laden inline code; its rendered HTML
+	// mimics JIRA's legacy wiki renderer (flat panels, broken {id} macros) so
+	// the ADF-versus-fallback difference is visible.
+	li := func(inl ...any) map[string]any {
+		return map[string]any{"type": "listItem", "content": []any{paraOf(inl...)}}
+	}
+	f.Issues["PAY-15"].Description = adf(
+		panel("info", heading("Context"),
+			paraOf(text("Totals on "), codeText("GET /api/payouts/{id}/summary"), text(" ignore processing fees, so "), strongText("net"), text(" never matches the bank statement."))),
+		panel("success", heading("Acceptance criteria"),
+			map[string]any{"type": "bulletList", "content": []any{
+				li(text("Totals are net of fees"), text(" for "), codeText("{currency}"), text(" payouts")),
+				li(text("Reconciliation passes for the last 30 days")),
+			}}),
+		panel("note", heading("Notes"),
+			paraOf(text("Draft the migration for "), codeText("PATCH /api/payouts/{id}"), text(" separately."))),
+	)
+	jp := func(bg, inner string) string {
+		return `<div class="panel" style="background-color: ` + bg + `;border-width: 1px;"><div class="panelContent" style="background-color: ` + bg + `;">` + inner + `</div></div>`
+	}
+	f.Issues["PAY-15"].RenderedHTML = jp("#deebff", `<h2><a name="Context"></a>Context</h2><p>Totals on {{GET /api/payouts/<div class="error"><span class="error">Unknown macro: {id}</span></div>/summary}} ignore processing fees, so <b>net</b> never matches the bank statement.</p>`) +
+		jp("#e3fcef", `<h2>Acceptance criteria</h2><ul><li>Totals are net of fees for {{<div class="error"><span class="error">Unknown macro: {currency}</span></div>}} payouts</li><li>Reconciliation passes for the last 30 days</li></ul>`) +
+		jp("#eae6ff", `<h2>Notes</h2><p>Draft the migration for {{PATCH /api/payouts/<div class="error"><span class="error">Unknown macro: {id}</span></div>}} separately.</p>`)
 
 	t := now.Add(-time.Hour)
 	f.Issues["PAY-14"].RenderedHTML = "<p>Customers ask why payouts are late. <script>alert(1)</script></p><table><tr><th>Region</th><th>Delay</th></tr><tr><td>EU</td><td>1 day</td></tr></table>"

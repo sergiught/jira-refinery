@@ -43,6 +43,7 @@ type FakeComment struct {
 	Author  string
 	Created time.Time
 	HTML    string
+	Body    json.RawMessage // ADF body; nil omits the body so clients fall back to HTML
 }
 
 // FakeLink is an issue link. Direction is "outward" or "inward"; Key is the other issue.
@@ -547,7 +548,7 @@ func (f *Fake) handleIssue(w http.ResponseWriter, r *http.Request) {
 	comments, rendered := []map[string]any{}, []map[string]any{}
 	for _, c := range i.Comments {
 		comments = append(comments, map[string]any{"author": map[string]any{"displayName": c.Author},
-			"created": c.Created.Format(TimeLayout), "body": commentADF(c.HTML)})
+			"created": c.Created.Format(TimeLayout), "body": c.Body})
 		rendered = append(rendered, map[string]any{"body": c.HTML})
 	}
 	fields["comment"] = map[string]any{"comments": comments}
@@ -575,13 +576,6 @@ func (f *Fake) handleIssue(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{"key": i.Key, "id": i.Key, "fields": fields,
 		"renderedFields": map[string]any{"description": html, "comment": map[string]any{"comments": rendered}}})
-}
-
-// commentADF wraps plain text as a minimal ADF doc for comment bodies.
-func commentADF(s string) json.RawMessage {
-	b, _ := json.Marshal(map[string]any{"type": "doc", "version": 1, "content": []any{
-		map[string]any{"type": "paragraph", "content": []any{map[string]any{"type": "text", "text": s}}}}})
-	return b
 }
 
 type writeBody struct {

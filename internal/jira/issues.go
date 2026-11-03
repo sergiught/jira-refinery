@@ -6,11 +6,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/microcosm-cc/bluemonday"
+
+	"tl-jira-view/internal/adf"
 )
 
 type Comment struct {
@@ -44,7 +47,20 @@ func newSanitizer() *bluemonday.Policy {
 	p := bluemonday.UGCPolicy()
 	p.AddTargetBlankToFullyQualifiedLinks(true)
 	p.RequireNoReferrerOnFullyQualifiedLinks(true)
+	// classes emitted by adf.ToHTML; nothing else may carry a class
+	p.AllowAttrs("class").Matching(regexp.MustCompile(`^panel panel--(info|note|tip|success|warning|error)$`)).OnElements("div")
+	p.AllowAttrs("class").Matching(regexp.MustCompile(`^mention$`)).OnElements("span")
+	p.AllowAttrs("class").Matching(regexp.MustCompile(`^language-[A-Za-z0-9_+-]+$`)).OnElements("code")
 	return p
+}
+
+// bodyHTML renders ADF to sanitised HTML, falling back to JIRA's rendered
+// HTML when the ADF is absent or has nodes adf.ToHTML cannot render.
+func bodyHTML(adfDoc json.RawMessage, rendered string) string {
+	if h, ok, err := adf.ToHTML(adfDoc); err == nil && ok {
+		return sanitizer.Sanitize(h)
+	}
+	return sanitizer.Sanitize(rendered)
 }
 
 type linkedIssue struct {
@@ -60,7 +76,8 @@ type detailFields struct {
 			Author struct {
 				DisplayName string `json:"displayName"`
 			} `json:"author"`
-			Created string `json:"created"`
+			Created string          `json:"created"`
+			Body    json.RawMessage `json:"body"`
 		} `json:"comments"`
 	} `json:"comment"`
 	IssueLinks []struct {
@@ -101,7 +118,7 @@ func (c *Client) Issue(ctx context.Context, key string) (IssueDetail, error) {
 	}
 	d := IssueDetail{
 		Issue:           base,
-		DescriptionHTML: sanitizer.Sanitize(resp.RenderedFields.Description),
+		DescriptionHTML: bodyHTML(base.DescriptionADF, resp.RenderedFields.Description),
 		BrowseURL:       c.baseURL + "/browse/" + base.Key,
 	}
 	for i, cm := range df.Comment.Comments {
@@ -111,9 +128,11 @@ func (c *Client) Issue(ctx context.Context, key string) (IssueDetail, error) {
 				return IssueDetail{}, fmt.Errorf("jira: parse issue %s comment created: %w", key, err)
 			}
 		}
+		var rendered string
 		if i < len(resp.RenderedFields.Comment.Comments) {
-			com.HTML = sanitizer.Sanitize(resp.RenderedFields.Comment.Comments[i].Body)
+			rendered = resp.RenderedFields.Comment.Comments[i].Body
 		}
+		com.HTML = bodyHTML(cm.Body, rendered)
 		d.Comments = append(d.Comments, com)
 	}
 	for _, l := range df.IssueLinks {

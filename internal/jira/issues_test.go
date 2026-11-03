@@ -6,6 +6,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"tl-jira-view/internal/jira/jiratest"
 )
 
 func TestIssueDetail(t *testing.T) {
@@ -163,5 +165,60 @@ func TestSizeWriteShapes(t *testing.T) {
 	c.SetSizeField(SizeField{ID: "cf", Kind: "number"})
 	if _, err := c.fieldsPayload(IssueFields{Size: sp("abc")}); err == nil {
 		t.Error("want error for non-numeric size")
+	}
+}
+
+func TestIssueDescriptionFromADF(t *testing.T) {
+	c, _ := seeded(t)
+	d, err := c.Issue(context.Background(), "PAY-15")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{`<div class="panel panel--info">`, `panel--success`, `panel--note`, "<code>GET /api/payouts/{id}/summary</code>"} {
+		if !strings.Contains(d.DescriptionHTML, w) {
+			t.Errorf("missing %q in %s", w, d.DescriptionHTML)
+		}
+	}
+	if strings.Contains(d.DescriptionHTML, "Unknown macro") {
+		t.Errorf("used JIRA's broken rendering: %s", d.DescriptionHTML)
+	}
+}
+
+func TestIssueFallsBackToRenderedHTML(t *testing.T) {
+	c, f := seeded(t)
+	f.Lock()
+	f.Issues["PAY-13"].Description = json.RawMessage(`{"type":"doc","version":1,"content":[{"type":"mediaSingle","content":[{"type":"media","attrs":{"id":"x"}}]}]}`)
+	f.Issues["PAY-13"].RenderedHTML = `<p class="x" onclick="1">rendered by jira</p>`
+	f.Issues["PAY-13"].Comments = []jiratest.FakeComment{{Author: "A", HTML: "<p>html comment</p>"}}
+	f.Unlock()
+	d, err := c.Issue(context.Background(), "PAY-13")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.DescriptionHTML != "<p>rendered by jira</p>" {
+		t.Fatalf("description = %q", d.DescriptionHTML)
+	}
+	if len(d.Comments) != 1 || d.Comments[0].HTML != "<p>html comment</p>" {
+		t.Fatalf("comments = %+v", d.Comments)
+	}
+}
+
+func TestCommentFromADFAndClassPolicy(t *testing.T) {
+	c, f := seeded(t)
+	f.Lock()
+	f.Issues["PAY-13"].Comments = []jiratest.FakeComment{{
+		Author: "A", HTML: "<p>fallback</p>",
+		Body: json.RawMessage(`{"type":"doc","content":[{"type":"panel","attrs":{"panelType":"tip"},"content":[{"type":"paragraph","content":[{"type":"text","text":"x{id}","marks":[{"type":"code"}]}]}]}]}`),
+	}}
+	f.Unlock()
+	d, err := c.Issue(context.Background(), "PAY-13")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := d.Comments[0].HTML; got != `<div class="panel panel--tip"><p><code>x{id}</code></p></div>` {
+		t.Fatalf("comment = %q", got)
+	}
+	if got := sanitizer.Sanitize(`<div class="evil panel--info">a</div><span class="mention">m</span><span class="x">s</span><code class="language-go">c</code><code class="bad cls">d</code>`); got != `<div>a</div><span class="mention">m</span><span>s</span><code class="language-go">c</code><code>d</code>` {
+		t.Fatalf("sanitised = %q", got)
 	}
 }
