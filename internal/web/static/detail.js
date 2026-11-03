@@ -4,6 +4,7 @@ import { state, set, hooks } from "./state.js";
 import { loadTickets, typeIcon, empty } from "./tickets.js";
 import { loadEpics, priorityPill, sizePill } from "./epics.js";
 import { renderDraft } from "./drafts.js";
+import { ACTIVE } from "./assess.js";
 
 const pane = () => document.getElementById("detail-pane");
 let seq = 0;
@@ -118,15 +119,18 @@ function renderOverview() {
     body.append(el("p", { class: "none", text: "These drafts are not linked to an epic on the loaded board." }));
   } else {
     const actions = el("div", { class: "actions" });
-    const b = el("button", { class: "btn", attrs: { type: "button", id: "assess-epic" } }, [icon("sparkle"), text("Assess")]);
-    b.addEventListener("click", () => hooks.assessEpic && hooks.assessEpic(e.Key));
+    const b = el("button", { class: "btn", attrs: { type: "button", id: "assess-epic" } }, [icon(assessing(e.Key) ? "spin" : "sparkle"), text(assessing(e.Key) ? "Assessing\u2026" : "Assess tickets")]);
+    if (assessing(e.Key)) b.disabled = true;
+    else b.addEventListener("click", () => hooks.assessEpic && hooks.assessEpic(e.Key));
     actions.append(b);
     if (h.Assessed > 0 && (h.Assessed < h.Total || h.Stale)) {
       const r = el("button", { class: "btn", attrs: { type: "button", id: "assess-resume" } }, [icon("refresh"), text("Resume (only missing/changed)")]);
-      r.addEventListener("click", () => hooks.assessEpic && hooks.assessEpic(e.Key, true));
+      if (assessing(e.Key)) r.disabled = true;
+      else r.addEventListener("click", () => hooks.assessEpic && hooks.assessEpic(e.Key, true));
       actions.append(r);
     }
     body.append(actions);
+    body.append(verdictCard(ev.Assessment, ev.Stale, e.Key, e.Key));
     const when = ev.Summary ? relTime(ev.Summary.CreatedAt) : "";
     body.append(sectionHead("Claude\u2019s summary", when ? "\u00b7 " + when : "", "sparkle"));
     if (ev.Summary && ev.Summary.Summary) {
@@ -397,8 +401,28 @@ function editBox(tv) {
 
 const CRITERIA = [["context", "Context"], ["acceptance_criteria", "Acceptance criteria"], ["clear_ask", "Clear ask"]];
 
-function verdictCard(tv) {
-  const a = tv.Assessment;
+const assessing = (epicKey) => ACTIVE.has(state.assess.epics[epicKey]?.state);
+
+// assessButton asks Claude to (re-)assess one issue; busy while its epic is being assessed.
+function assessButton(label, ic, key, epicKey) {
+  const on = assessing(epicKey);
+  const b = el("button", { class: "btn btn--sm", attrs: { type: "button" } }, [on ? icon("spin") : icon(ic), text(on ? "Assessing\u2026" : label)]);
+  if (on) b.disabled = true;
+  else b.addEventListener("click", () => hooks.assessIssue && hooks.assessIssue(key));
+  return b;
+}
+
+// verdictCard shows an issue's verdict, or a neutral not-assessed card; null when nothing can be done.
+function verdictCard(a, stale, key, epicKey) {
+  if (!a) {
+    if (!epicKey) return null;
+    return el("div", { class: "vcard" }, [
+      el("div", { class: "vcard__head" }, [
+        el("span", { class: "vcard__v" }, [icon("circle"), text("Not assessed")]),
+        el("span", { class: "vcard__when" }, [assessButton("Assess", "sparkle", key, epicKey)]),
+      ]),
+    ]);
+  }
   const ok = a.Verdict === "ready";
   const missing = a.Missing || [];
   const crit = el("span", { class: "crit" });
@@ -409,7 +433,8 @@ function verdictCard(tv) {
   const when = el("span", { class: "vcard__when" });
   const ago = relTime(a.AssessedAt);
   if (ago) when.append(text("assessed " + ago));
-  if (tv.Stale) when.append(el("span", { class: "chip chip--stale" }, [icon("clock"), text("changed since assessed")]));
+  if (stale) when.append(el("span", { class: "chip chip--stale" }, [icon("clock"), text("changed since assessed")]));
+  if (epicKey) when.append(assessButton("Re-assess", "refresh", key, epicKey));
   const c = el("div", { class: "vcard " + (ok ? "vcard--ok" : "vcard--bad") }, [
     el("div", { class: "vcard__head" }, [
       el("span", { class: "vcard__v" }, [icon(ok ? "check-circle" : "x-circle"), text(ok ? "Ready" : "Not ready")]),
@@ -419,6 +444,34 @@ function verdictCard(tv) {
   ]);
   if (a.Reason) c.append(el("p", { class: "vcard__why", text: a.Reason }));
   return c;
+}
+
+let curTV = null;
+
+function ticketVerdict(tv) {
+  return verdictCard(tv.Assessment, tv.Stale, tv.Detail.Key, tv.Detail.ParentKey) || document.createDocumentFragment();
+}
+
+// syncAssessUI refreshes assessment-dependent parts of the detail pane without rebuilding
+// the ticket's edit box. With reload, the ticket's verdict is fetched again first.
+export async function syncAssessUI(reload) {
+  if (state.draftId) return;
+  if (!state.ticketKey) {
+    if (state.epicKey) renderOverview();
+    return;
+  }
+  const key = state.ticketKey;
+  if (reload) {
+    try {
+      const tv = await api.get("/api/tickets/" + encodeURIComponent(key));
+      if (state.ticketKey !== key || state.draftId) return;
+      curTV = tv;
+    } catch (_) {
+      return;
+    }
+  }
+  const slot = document.getElementById("verdict-slot");
+  if (slot && curTV && curTV.Detail.Key === key) slot.replaceChildren(ticketVerdict(curTV));
 }
 
 function renderTicket(tv) {
@@ -441,7 +494,8 @@ function renderTicket(tv) {
   const head = el("div", { class: "dhead" }, [top, el("h1", { class: "dtitle", text: d.Summary }), meta]);
 
   const body = el("div", { class: "dbody" });
-  if (tv.Assessment) body.append(verdictCard(tv));
+  curTV = tv;
+  body.append(el("div", { attrs: { id: "verdict-slot" } }, [ticketVerdict(tv)]));
   body.append(sectionHead("Description"));
   const desc = el("div", { class: "html" });
   if (d.DescriptionHTML) desc.innerHTML = d.DescriptionHTML; // server-sanitized

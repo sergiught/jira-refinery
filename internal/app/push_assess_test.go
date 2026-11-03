@@ -123,3 +123,83 @@ func TestPushIgnoresAssessBusy(t *testing.T) {
 		t.Fatalf("push result affected by ErrBusy: %v", err)
 	}
 }
+
+func TestAssessIssueTicket(t *testing.T) {
+	fr := &fakeRunner{}
+	e := withRunner(t, fr)
+	if err := e.svc.AssessIssue("PAY-12"); err != nil {
+		t.Fatal(err)
+	}
+	p := waitState(t, e, "PAY-3", "done")
+	if p.Done != 1 || p.Total != 1 {
+		t.Fatalf("progress = %+v", p)
+	}
+	if fr.assessReqs() != 1 || strings.Count(assessedKeys(fr), "### PAY-") != 1 {
+		t.Fatalf("prompt = %q", assessedKeys(fr))
+	}
+	a, _ := e.st.Assessments("PAY-3")
+	if a["PAY-12"].Verdict != "ready" || len(a) != 1 {
+		t.Fatalf("assessments = %+v", a)
+	}
+}
+
+func TestAssessIssueEpicItself(t *testing.T) {
+	fr := &fakeRunner{}
+	e := withRunner(t, fr)
+	if err := e.svc.AssessIssue("PAY-3"); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, e, "PAY-3", "done")
+	vs, err := e.svc.Epics()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range vs {
+		if v.Epic.Key == "PAY-3" {
+			if v.Assessment == nil || v.Assessment.IssueKey != "PAY-3" || v.Stale {
+				t.Fatalf("epic view = %+v", v)
+			}
+			return
+		}
+	}
+	t.Fatal("PAY-3 missing from Epics")
+}
+
+func TestAssessIssueUnknownAndBusy(t *testing.T) {
+	release := make(chan struct{})
+	fr := &fakeRunner{}
+	fr.fn = func(ctx context.Context, req claude.Request, _ func(claude.Event)) (claude.Result, error) {
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+		return defaultRun(req), nil
+	}
+	e := withRunner(t, fr)
+	if err := e.svc.AssessIssue("NOPE-1"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("unknown = %v", err)
+	}
+	if err := e.svc.AssessIssue("PAY-12"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.AssessIssue("PAY-3"); !errors.Is(err, ErrBusy) {
+		t.Fatalf("busy = %v", err)
+	}
+	close(release)
+	waitState(t, e, "PAY-3", "done")
+}
+
+func TestAssessIssueNoVerdictFails(t *testing.T) {
+	fr := &fakeRunner{}
+	fr.fn = func(context.Context, claude.Request, func(claude.Event)) (claude.Result, error) {
+		return claude.Result{Structured: []byte(`{"items":[]}`)}, nil
+	}
+	e := withRunner(t, fr)
+	if err := e.svc.AssessIssue("PAY-12"); err != nil {
+		t.Fatal(err)
+	}
+	p := waitState(t, e, "PAY-3", "failed")
+	if p.Message != "Claude returned no verdict" {
+		t.Fatalf("message = %q", p.Message)
+	}
+}

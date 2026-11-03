@@ -498,3 +498,20 @@ func TestWriteErrJiraRejected(t *testing.T) {
 		t.Fatalf("5xx: got %d", rec.Code)
 	}
 }
+
+func TestAssessIssueEndpoint(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	br := &blockRunner{release: make(chan struct{})}
+	e.svc.SetRunner(br)
+	t.Cleanup(func() { close(br.release) })
+	if resp, b := e.do(t, "POST", "/api/assess", `{"issue":"NOPE-1"}`); resp.StatusCode != 404 {
+		t.Fatalf("unknown: %d %s", resp.StatusCode, b)
+	}
+	if resp, b := e.do(t, "POST", "/api/assess", `{"issue":"PAY-12"}`); resp.StatusCode != 202 {
+		t.Fatalf("known: %d %s", resp.StatusCode, b)
+	}
+	if resp, b := e.do(t, "POST", "/api/assess", `{"issue":"PAY-3"}`); resp.StatusCode != 409 {
+		t.Fatalf("busy: %d %s", resp.StatusCode, b)
+	}
+}

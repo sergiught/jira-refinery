@@ -3,15 +3,16 @@ import { toast as domToast } from "./dom.js";
 import { state, hooks } from "./state.js";
 import { loadEpics, renderEpics } from "./epics.js";
 import { loadTickets } from "./tickets.js";
-import { renderDetail } from "./detail.js";
+import { renderDetail, syncAssessUI } from "./detail.js";
 
-const ACTIVE = new Set(["queued", "running"]);
+export const ACTIVE = new Set(["queued", "running"]);
 
 const toast = (msg, bad) => domToast(msg, "assess", bad);
 
 function setAssess(running, epics) {
   state.assess = { running, epics };
   renderEpics();
+  syncAssessUI(false);
 }
 
 // loadAssessStatus syncs progress from the server; used on load and on every SSE (re)open.
@@ -30,6 +31,7 @@ function refreshSoon() {
       await loadEpics();
       await loadTickets();
       if (!state.ticketKey && !state.draftId) await renderDetail(); // epic overview visible; keep open draft editor
+      else if (state.ticketKey && !state.draftId) await syncAssessUI(true); // refresh only the verdict, not the edit box
     } catch (_) {
       /* surfaced by next user action */
     }
@@ -56,6 +58,7 @@ async function post(body) {
 }
 
 export function initAssess() {
+  hooks.assessIssue = (key) => post({ issue: key });
   hooks.assessEpic = (epic, onlyMissingOrStale) =>
     post(onlyMissingOrStale ? { epic, only_missing_or_stale: true } : { epic });
   hooks.assessAll = () => {

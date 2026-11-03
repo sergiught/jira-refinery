@@ -174,6 +174,9 @@ type EpicView struct {
 	Epic    jira.Issue
 	Health  board.Health
 	Summary *store.EpicSummary
+	// Assessment is the epic's own description verdict, if any.
+	Assessment *store.Assessment
+	Stale      bool
 }
 
 func (s *Service) Epics() ([]EpicView, error) {
@@ -190,7 +193,16 @@ func (s *Service) Epics() ([]EpicView, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, EpicView{Epic: e, Health: board.EpicHealth(rows), Summary: sum})
+		ev := EpicView{Epic: e, Health: board.EpicHealth(rows), Summary: sum}
+		own, err := s.store.Assessments(e.Key)
+		if err != nil {
+			return nil, err
+		}
+		if a, ok := own[e.Key]; ok {
+			ev.Assessment = &a
+			ev.Stale = e.Updated.After(a.IssueUpdated)
+		}
+		out = append(out, ev)
 	}
 	orphans, err := s.orphanDrafts()
 	if err != nil {

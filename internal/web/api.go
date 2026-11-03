@@ -218,6 +218,7 @@ func (s *server) routes(mux *http.ServeMux) {
 
 	mux.HandleFunc("POST /api/assess", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
 		var in struct {
+			Issue              string `json:"issue"`
 			Epic               string `json:"epic"`
 			OnlyMissingOrStale bool   `json:"only_missing_or_stale"`
 		}
@@ -225,7 +226,9 @@ func (s *server) routes(mux *http.ServeMux) {
 			return 0, nil, err
 		}
 		var err error
-		if in.Epic != "" {
+		if in.Issue != "" {
+			err = s.svc.AssessIssue(in.Issue)
+		} else if in.Epic != "" {
 			err = s.svc.AssessEpic(in.Epic, in.OnlyMissingOrStale)
 		} else {
 			err = s.svc.AssessAll()
