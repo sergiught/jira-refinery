@@ -130,6 +130,7 @@ function renderOverview() {
       actions.append(r);
     }
     body.append(actions);
+    body.append(sectionHead("Epic description"));
     body.append(verdictCard(ev.Assessment, ev.Stale, e.Key, e.Key));
     const when = ev.Summary ? relTime(ev.Summary.CreatedAt) : "";
     body.append(sectionHead("Claude\u2019s summary", when ? "\u00b7 " + when : "", "sparkle"));
@@ -450,6 +451,11 @@ let curTV = null;
 
 function ticketVerdict(tv) {
   return verdictCard(tv.Assessment, tv.Stale, tv.Detail.Key, tv.Detail.ParentKey) || document.createDocumentFragment();
+}
+
+// openParentKey is the epic key of the open ticket, or "" when none is open.
+export function openParentKey() {
+  return state.ticketKey && curTV && curTV.Detail.Key === state.ticketKey ? curTV.Detail.ParentKey || "" : "";
 }
 
 // syncAssessUI refreshes assessment-dependent parts of the detail pane without rebuilding

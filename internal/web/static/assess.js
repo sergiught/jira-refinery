@@ -3,16 +3,16 @@ import { toast as domToast } from "./dom.js";
 import { state, hooks } from "./state.js";
 import { loadEpics, renderEpics } from "./epics.js";
 import { loadTickets } from "./tickets.js";
-import { renderDetail, syncAssessUI } from "./detail.js";
+import { renderDetail, syncAssessUI, openParentKey } from "./detail.js";
 
 export const ACTIVE = new Set(["queued", "running"]);
 
 const toast = (msg, bad) => domToast(msg, "assess", bad);
 
-function setAssess(running, epics) {
+function setAssess(running, epics, resync = true) {
   state.assess = { running, epics };
   renderEpics();
-  syncAssessUI(false);
+  if (resync) syncAssessUI(false);
 }
 
 // loadAssessStatus syncs progress from the server; used on load and on every SSE (re)open.
@@ -41,7 +41,10 @@ function refreshSoon() {
 export function onAssessEvent(type, d) {
   if (type === "assess.progress" && d) {
     const epics = { ...state.assess.epics, [d.epic]: { done: d.done, total: d.total, state: d.state } };
-    setAssess(Object.values(epics).some((p) => ACTIVE.has(p.state)), epics);
+    // Re-sync the detail pane only when the open epic (or the open ticket's epic) went busy or idle.
+    const wasBusy = ACTIVE.has(state.assess.epics[d.epic]?.state);
+    const relevant = d.epic === state.epicKey || d.epic === openParentKey();
+    setAssess(Object.values(epics).some((p) => ACTIVE.has(p.state)), epics, relevant && wasBusy !== ACTIVE.has(d.state));
     if (d.state === "failed" && d.message) toast(d.epic + ": assessment failed. " + d.message, true);
   } else if (type === "assessment.saved" || type === "epic.summary") {
     refreshSoon();
