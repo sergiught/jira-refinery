@@ -336,3 +336,86 @@ func TestInlineNodesFlaggedAndCardRoundTrips(t *testing.T) {
 		t.Fatalf("back=%s", back)
 	}
 }
+
+const panelMD = "> [!info]\n> ## Context\n>\n> Finance cannot see fees.\n>\n> - a\n> - b\n\n> [!success]\n> ## Acceptance criteria\n>\n> - CSV has a fee column\n> - Totals match"
+
+func TestPanelRoundTrip(t *testing.T) {
+	doc, err := FromMarkdown(panelMD)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(doc), `"type":"panel","attrs":{"panelType":"info"}`) || !strings.Contains(string(doc), `"panelType":"success"`) {
+		t.Fatalf("doc=%s", doc)
+	}
+	got, un, err := ToMarkdown(doc)
+	if err != nil || len(un) != 0 {
+		t.Fatalf("err=%v un=%v", err, un)
+	}
+	if got != panelMD {
+		t.Fatalf("got %q want %q", got, panelMD)
+	}
+}
+
+func TestPanelToMarkdownExact(t *testing.T) {
+	doc := `{"type":"doc","version":1,"content":[{"type":"panel","attrs":{"panelType":"warning"},"content":[
+	 {"type":"heading","attrs":{"level":2},"content":[{"type":"text","text":"Risks"}]},
+	 {"type":"paragraph","content":[{"type":"text","text":"careful"}]}]}]}`
+	md, un, err := ToMarkdown([]byte(doc))
+	if err != nil || len(un) != 0 {
+		t.Fatal(err, un)
+	}
+	if want := "> [!warning]\n> ## Risks\n>\n> careful"; md != want {
+		t.Fatalf("got %q want %q", md, want)
+	}
+}
+
+func TestPanelCustomUnsupported(t *testing.T) {
+	doc := `{"type":"doc","version":1,"content":[{"type":"panel","attrs":{"panelType":"custom"},"content":[{"type":"paragraph","content":[{"type":"text","text":"x"}]}]}]}`
+	md, un, _ := ToMarkdown([]byte(doc))
+	if !reflect.DeepEqual(un, []string{"panel"}) || md != "x" {
+		t.Fatalf("%q %v", md, un)
+	}
+}
+
+func TestPanelNestedBlockquoteHoisted(t *testing.T) {
+	doc, _ := FromMarkdown("> [!note]\n> > inner\n>\n> after")
+	want := `{"type":"doc","version":1,"content":[{"type":"panel","attrs":{"panelType":"note"},"content":[{"type":"paragraph","content":[{"type":"text","text":"inner"}]},{"type":"paragraph","content":[{"type":"text","text":"after"}]}]}]}`
+	if string(doc) != want {
+		t.Fatalf("got %s", doc)
+	}
+}
+
+func TestPanelMarkerSharesParagraph(t *testing.T) {
+	doc, _ := FromMarkdown("> [!INFO]\n> same para\n> more")
+	want := `{"type":"doc","version":1,"content":[{"type":"panel","attrs":{"panelType":"info"},"content":[{"type":"paragraph","content":[{"type":"text","text":"same para more"}]}]}]}`
+	if string(doc) != want {
+		t.Fatalf("got %s", doc)
+	}
+}
+
+func TestPanelEmptyAndPlainQuote(t *testing.T) {
+	doc, _ := FromMarkdown("> [!tip]")
+	want := `{"type":"doc","version":1,"content":[{"type":"panel","attrs":{"panelType":"tip"},"content":[{"type":"paragraph"}]}]}`
+	if string(doc) != want {
+		t.Fatalf("got %s", doc)
+	}
+	doc, _ = FromMarkdown("> [!bogus]\n> x")
+	if !strings.Contains(string(doc), `"type":"blockquote"`) {
+		t.Fatalf("got %s", doc)
+	}
+}
+
+func TestQuoteStartingWithMarkerStaysQuote(t *testing.T) {
+	in := `{"type":"doc","version":1,"content":[{"type":"blockquote","content":[{"type":"paragraph","content":[{"type":"text","text":"[!info]"}]}]}]}`
+	md, un, err := ToMarkdown([]byte(in))
+	if err != nil || len(un) != 0 {
+		t.Fatal(err, un)
+	}
+	if md != `> \[!info\]` {
+		t.Fatalf("md=%q", md)
+	}
+	out, _ := FromMarkdown(md)
+	if canon(t, []byte(in)) != canon(t, out) {
+		t.Fatalf("out=%s", out)
+	}
+}

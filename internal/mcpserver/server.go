@@ -137,7 +137,7 @@ func Handler(svc *app.Service, token string) http.Handler {
 
 func newServer(svc *app.Service) *mcp.Server {
 	meta := svc.Meta()
-	const tmpl = "Write description_md with these headings: ## Context, ## Ask, ## Acceptance criteria, ## Notes. "
+	const tmpl = "Write description_md as Markdown panels. Every ticket and epic description you write must use JIRA panels as GitHub-alert-style blockquotes: a blue Context panel (`> [!info]` then `> ## Context`, then the why, the where, and the deliverable to build; there is no separate Ask section) and a green acceptance panel (`> [!success]` then `> ## Acceptance criteria`, then a bullet list of verifiable statements). Add optional extra sections as further panels, e.g. `> [!note]` with `## Notes`, `> [!warning]` with `## Risks`; more sections are always allowed. Separate panels with a blank line; every line of a panel starts with `> `. "
 	vals := allowed("sizes", meta.Sizes) + " " + allowed("priorities", meta.Priorities)
 
 	s := mcp.NewServer(&mcp.Implementation{Name: "tljv", Version: "0.1.0"}, nil)

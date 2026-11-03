@@ -74,6 +74,13 @@ func (c *converter) block(n ast.Node) (node, bool) {
 	case *ast.CodeBlock:
 		return c.code(n, nil), true
 	case *ast.Blockquote:
+		if pt := c.panelType(v); pt != "" {
+			content := c.panelBlocks(v)
+			if len(content) == 0 {
+				content = []node{{Type: "paragraph"}}
+			}
+			return node{Type: "panel", Attrs: map[string]any{"panelType": pt}, Content: content}, true
+		}
 		content := c.blocks(n)
 		if len(content) == 0 {
 			content = []node{{Type: "paragraph"}}
@@ -90,6 +97,51 @@ func (c *converter) block(n ast.Node) (node, bool) {
 		return node{Type: "paragraph", Content: []node{{Type: "text", Text: strings.TrimSpace(sb.String())}}}, true
 	}
 	return node{}, false
+}
+
+// panelType returns the lowercase panel type if the blockquote's first line is
+// exactly a `[!type]` marker, and strips that line from the AST.
+func (c *converter) panelType(q *ast.Blockquote) string {
+	p, ok := q.FirstChild().(*ast.Paragraph)
+	if !ok || p.Lines().Len() == 0 {
+		return ""
+	}
+	l := p.Lines().At(0)
+	line := strings.ToLower(strings.TrimSpace(string(l.Value(c.src))))
+	if !strings.HasPrefix(line, "[!") || !strings.HasSuffix(line, "]") {
+		return ""
+	}
+	pt := line[2 : len(line)-1]
+	if !panelTypes[pt] {
+		return ""
+	}
+	for ch := p.FirstChild(); ch != nil; {
+		next := ch.NextSibling()
+		t, isText := ch.(*ast.Text)
+		p.RemoveChild(p, ch)
+		if isText && (t.SoftLineBreak() || t.HardLineBreak()) {
+			break
+		}
+		ch = next
+	}
+	if p.FirstChild() == nil {
+		q.RemoveChild(q, p)
+	}
+	return pt
+}
+
+// panelBlocks converts a panel's children, hoisting nested blockquotes
+// (ADF panels cannot contain them).
+func (c *converter) panelBlocks(parent ast.Node) []node {
+	var out []node
+	for ch := parent.FirstChild(); ch != nil; ch = ch.NextSibling() {
+		if q, ok := ch.(*ast.Blockquote); ok {
+			out = append(out, c.panelBlocks(q)...)
+		} else if n, ok := c.block(ch); ok {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 func (c *converter) code(n ast.Node, attrs map[string]any) node {

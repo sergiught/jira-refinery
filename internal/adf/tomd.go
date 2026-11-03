@@ -83,16 +83,14 @@ func (r *renderer) block(n node) (string, bool) {
 		}
 		return fence + n.str("language") + "\n" + code + "\n" + fence, true
 	case "blockquote":
-		inner := r.blocks(n.Content)
-		lines := strings.Split(inner, "\n")
-		for i, l := range lines {
-			if l == "" {
-				lines[i] = ">"
-			} else {
-				lines[i] = "> " + l
-			}
+		return quote(r.blocks(n.Content)), true
+	case "panel":
+		if pt := n.str("panelType"); panelTypes[pt] {
+			return quote("[!" + pt + "]\n" + r.blocks(n.Content)), true
 		}
-		return strings.Join(lines, "\n"), true
+		r.unsupported[n.Type] = true
+		s := r.blocks(n.Content)
+		return s, s != ""
 	case "rule":
 		return "---", true
 	case "table":
@@ -117,6 +115,22 @@ func (r *renderer) block(n node) (string, bool) {
 		}
 		return "", false
 	}
+}
+
+// panelTypes are the ADF panelType values rendered as `> [!type]` blockquotes.
+var panelTypes = map[string]bool{"info": true, "note": true, "tip": true, "success": true, "warning": true, "error": true}
+
+// quote prefixes every line of s with "> " (">" alone on blank lines).
+func quote(s string) string {
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		if l == "" {
+			lines[i] = ">"
+		} else {
+			lines[i] = "> " + l
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // plain flattens a node to its text, joining blocks with spaces.
