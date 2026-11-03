@@ -1,6 +1,6 @@
 import { api } from "./api.js";
 import { el, clear, icon } from "./dom.js";
-import { state, set } from "./state.js";
+import { state, set, hooks } from "./state.js";
 import { PRIS, priorityPill, sizePill } from "./epics.js";
 
 const pane = () => document.getElementById("tickets-pane");
@@ -17,6 +17,7 @@ export async function loadTickets() {
   const g = (await api.get("/api/epics/" + encodeURIComponent(state.epicKey) + "/tickets?" + q)) || [];
   if (my !== seq) return; // a newer request superseded this one
   state.groups = g;
+  if (hooks.onData) hooks.onData();
   renderTickets();
 }
 
@@ -73,7 +74,7 @@ function groupIcon(name) {
   return PRIS.includes(slug) ? icon("pri-" + slug) : icon(name.startsWith("No ") ? "circle" : "task");
 }
 
-function empty(ic, title, text) {
+export function empty(ic, title, text) {
   return el("div", { class: "empty" }, [
     el("div", { class: "empty__ic" }, [icon(ic)]),
     el("h3", { text: title }),

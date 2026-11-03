@@ -1,13 +1,33 @@
 import { api } from "./api.js";
-import { el, clear, relTime, toast } from "./dom.js";
+import { el, clear, icon, relTime, toast } from "./dom.js";
 import { state, set, hooks } from "./state.js";
-import { loadTickets } from "./tickets.js";
-import { loadEpics } from "./epics.js";
+import { loadTickets, typeIcon, empty } from "./tickets.js";
+import { loadEpics, priorityPill, sizePill } from "./epics.js";
 import { renderDraft } from "./drafts.js";
-import { healthText } from "./epics.js";
 
 const pane = () => document.getElementById("detail-pane");
 let seq = 0;
+
+const text = (t) => document.createTextNode(t);
+
+// show swaps the detail pane's content; the empty state needs the pane itself to be a flex box.
+function show(...nodes) {
+  const p = clear(pane());
+  p.classList.remove("is-empty");
+  p.append(...nodes);
+  return p;
+}
+
+function showEmpty(ic, title, msg) {
+  const p = show(empty(ic, title, msg));
+  p.classList.add("is-empty");
+}
+
+function failure(msg) {
+  return el("div", { class: "dbody" }, [
+    el("div", { class: "notice notice--lossy", attrs: { role: "alert" } }, [icon("alert-circle"), el("div", { class: "notice__body" }, [el("span", { text: msg })])]),
+  ]);
+}
 
 export async function renderDetail() {
   const my = ++seq;
@@ -19,40 +39,132 @@ export async function renderDetail() {
     tv = await api.get("/api/tickets/" + encodeURIComponent(key));
   } catch (e) {
     if (my !== seq) return;
-    clear(pane()).append(el("div", { class: "pad error", text: "Could not load " + key + ": " + e.message }));
+    show(failure("Could not load " + key + ": " + e.message));
     return;
   }
   if (my !== seq) return;
   renderTicket(tv);
 }
 
+function statusPill(status, category) {
+  if (!status) return null;
+  const mod = category === "indeterminate" ? " status--prog" : category === "done" ? " status--done" : "";
+  return el("span", { class: "status" + mod, text: status });
+}
+
+function openInJira(url) {
+  if (typeof url !== "string" || !/^https?:\/\//.test(url)) return null;
+  const a = el("a", { class: "btn btn--sm" }, [text("Open in JIRA"), icon("external")]);
+  a.setAttribute("href", url);
+  a.setAttribute("target", "_blank");
+  a.setAttribute("rel", "noreferrer");
+  return a;
+}
+
+function metaItem(label, ...nodes) {
+  return el("span", { class: "meta__i" }, [el("span", { class: "meta__l", text: label }), ...nodes]);
+}
+
+function notSet() {
+  return el("span", { class: "chip chip--flag" }, [icon("alert-circle"), text("not set")]);
+}
+
+function sectionHead(title, extra, ic) {
+  const h = el("h2", { class: "h-sec" });
+  if (ic) h.append(icon(ic, "ic--sm"));
+  h.append(text(title));
+  if (extra) h.append(el("span", { text: extra }));
+  return h;
+}
+
+function initials(name) {
+  const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "?";
+  const first = Array.from(parts[0])[0];
+  const last = parts.length > 1 ? Array.from(parts[parts.length - 1])[0] : "";
+  return (first + last).toUpperCase();
+}
+
 function renderOverview() {
-  const p = clear(pane());
   const ev = state.epics.find((e) => e.Epic.Key === state.epicKey);
   if (!ev) {
-    p.append(el("div", { class: "muted pad", text: "Select an epic." }));
+    showEmpty("file", "Nothing selected", "Epic summaries, ticket assessments and proposed edits appear here.");
     return;
   }
-  const box = el("div", { class: "pad" });
-  box.append(el("h2", { text: ev.Epic.Key === "_orphans" ? "Orphaned drafts" : ev.Epic.Key + " " + ev.Epic.Summary }));
-  box.append(el("p", { class: ev.Summary ? "" : "muted", text: ev.Summary ? ev.Summary.Summary : "Not assessed yet" }));
+  const orphan = ev.Epic.Key === "_orphans";
   const h = ev.Health || {};
-  box.append(el("p", { class: "muted", text: healthText(h) }));
-  box.append(
-    el("p", { text: ["Total " + h.Total, "not ready " + h.NotReady, "flagged " + h.Flagged, "assessed " + h.Assessed, (h.Stale ? "changed since" : "")].filter(Boolean).join(" · ") }),
-  );
-  if (ev.Epic.Key !== "_orphans") {
-    const b = el("button", { text: "Assess epic", attrs: { type: "button", id: "assess-epic" } });
-    b.addEventListener("click", () => hooks.assessEpic && hooks.assessEpic(ev.Epic.Key));
-    box.append(b);
-    const h2 = ev.Health || {};
-    if (h2.Assessed > 0 && (h2.Assessed < h2.Total || h2.Stale)) {
-      const r = el("button", { text: "Resume (only missing/changed)", attrs: { type: "button", id: "assess-resume" } });
-      r.addEventListener("click", () => hooks.assessEpic && hooks.assessEpic(ev.Epic.Key, true));
-      box.append(document.createTextNode(" "), r);
+  const e = ev.Epic;
+  const head = el("div", { class: "dhead" });
+  if (orphan) {
+    head.append(
+      el("div", { class: "dhead__top" }, [icon("pencil", "ty"), el("span", { class: "chip chip--draft" }, [icon("pencil"), text("DRAFT")])]),
+      el("h1", { class: "dtitle", text: "Orphaned drafts" }),
+    );
+  } else {
+    head.append(
+      el("div", { class: "dhead__top" }, [typeIcon("Epic"), el("span", { class: "key", text: e.Key }), el("span", { class: "meta__l dhead__type", text: "Epic" }), statusPill(e.Status, e.StatusCategory)]),
+      el("h1", { class: "dtitle", text: e.Summary }),
+    );
+    const meta = el("div", { class: "meta" });
+    if (e.Priority) meta.append(metaItem("Priority", priorityPill(e.Priority)));
+    meta.append(metaItem("Size", sizePill(e.Size) || notSet()));
+    meta.append(metaItem("Tickets", el("b", { class: "mono", text: String(h.Total || 0) })));
+    const upd = relTime(e.Updated);
+    if (upd) meta.append(metaItem("Updated", text(upd)));
+    head.append(meta);
+  }
+  const body = el("div", { class: "dbody" });
+  if (orphan) {
+    body.append(el("p", { class: "none", text: "These drafts are not linked to an epic on the loaded board." }));
+  } else {
+    const actions = el("div", { class: "actions" });
+    const b = el("button", { class: "btn", attrs: { type: "button", id: "assess-epic" } }, [icon("sparkle"), text("Assess")]);
+    b.addEventListener("click", () => hooks.assessEpic && hooks.assessEpic(e.Key));
+    actions.append(b);
+    if (h.Assessed > 0 && (h.Assessed < h.Total || h.Stale)) {
+      const r = el("button", { class: "btn", attrs: { type: "button", id: "assess-resume" } }, [icon("refresh"), text("Resume (only missing/changed)")]);
+      r.addEventListener("click", () => hooks.assessEpic && hooks.assessEpic(e.Key, true));
+      actions.append(r);
+    }
+    body.append(actions);
+    const when = ev.Summary ? relTime(ev.Summary.CreatedAt) : "";
+    body.append(sectionHead("Claude\u2019s summary", when ? "\u00b7 " + when : "", "sparkle"));
+    if (ev.Summary && ev.Summary.Summary) {
+      const prose = el("div", { class: "prose" });
+      for (const para of ev.Summary.Summary.split(/\n\s*\n/)) if (para.trim()) prose.append(el("p", { text: para.trim() }));
+      body.append(prose);
+    } else {
+      body.append(el("p", { class: "none", text: "Not assessed yet" }));
     }
   }
-  p.append(box);
+  body.append(sectionHead("Health"), healthCard(h));
+  show(head, body);
+}
+
+function healthCard(h) {
+  const total = h.Total || 0;
+  const ready = Math.max(0, (h.Assessed || 0) - (h.NotReady || 0));
+  const bad = h.NotReady || 0;
+  const none = Math.max(0, total - (h.Assessed || 0));
+  const bar = el("div", { class: "hov__bar", attrs: { role: "img", "aria-label": ready + " ready, " + bad + " not ready, " + none + " not assessed" } });
+  for (const [cls, n] of [["s-ok", ready], ["s-bad", bad], ["s-none", none]]) {
+    if (!n) continue;
+    const seg = el("i", { class: cls });
+    seg.style.flex = String(n);
+    bar.append(seg);
+  }
+  const leg = (ic, color, n, label) => el("span", {}, [icon(ic, "ic--sm " + color), el("b", { text: String(n) }), text(" " + label)]);
+  const legend = el("div", { class: "hov__legend" }, [
+    leg("check-circle", "tone-ok", ready, "ready"),
+    leg("x-circle", "tone-bad", bad, "not ready"),
+    leg("circle", "tone-none", none, "not assessed"),
+    h.Stale ? el("span", {}, [icon("clock", "ic--sm tone-warn"), text("changed since assessed")]) : null,
+  ]);
+  const stats = el("div", { class: "stats" }, [
+    el("div", { class: "stat" }, [el("b", { text: String(total) }), el("span", { text: "Tickets" })]),
+    el("div", { class: "stat" }, [el("b", { text: String(h.Flagged || 0) }), el("span", { text: "Flagged" })]),
+  ]);
+  return el("div", { class: "card hov" }, [bar, legend, stats]);
 }
 
 export function onDetailEvent(type, d) {
@@ -89,44 +201,177 @@ async function pushEdit(key) {
   }
 }
 
+
+const CONTEXT = 2; // unchanged lines kept on each side of a change
+const FOLD_OVER = 4; // runs longer than this are folded
+
+// diffLine builds one .dl row. oldN / newN are line numbers or null.
+function diffLine(l, oldN, newN) {
+  const cls = l.Op === "+" ? " dl--add" : l.Op === "-" ? " dl--del" : "";
+  const sign = l.Op === "+" ? "+" : l.Op === "-" ? "−" : "";
+  return el("div", { class: "dl" + cls }, [
+    el("span", { class: "n", text: oldN == null ? "" : String(oldN) }),
+    el("span", { class: "n", text: newN == null ? "" : String(newN) }),
+    el("span", { class: "s", text: sign }),
+    el("span", { class: "t", text: l.Text }),
+  ]);
+}
+
+function diffNode(lines) {
+  let add = 0;
+  let del = 0;
+  let o = 0;
+  let n = 0;
+  const rows = lines.map((l) => {
+    if (l.Op === "+") add++;
+    else if (l.Op === "-") del++;
+    const oldN = l.Op === "+" ? null : ++o;
+    const newN = l.Op === "-" ? null : ++n;
+    return { l, node: diffLine(l, oldN, newN) };
+  });
+  const box = el("div", { class: "diff" }, [
+    el("div", { class: "diff__h" }, [el("span", { text: "description" }), el("span", { class: "add", text: "+" + add }), el("span", { class: "del", text: "−" + del })]),
+  ]);
+  const changed = add + del > 0;
+  for (let i = 0; i < rows.length; ) {
+    if (rows[i].l.Op !== "=") {
+      box.append(rows[i++].node);
+      continue;
+    }
+    let j = i;
+    while (j < rows.length && rows[j].l.Op === "=") j++;
+    const run = rows.slice(i, j);
+    const keepHead = i === 0 ? 0 : CONTEXT;
+    const keepTail = j === rows.length ? 0 : CONTEXT;
+    if (!changed || run.length <= FOLD_OVER || run.length - keepHead - keepTail < 1) {
+      for (const r of run) box.append(r.node);
+    } else {
+      const hidden = run.slice(keepHead, run.length - keepTail);
+      for (const r of run.slice(0, keepHead)) box.append(r.node);
+      const fold = el("div", { class: "dl--fold", attrs: { role: "button", tabindex: "0", "aria-expanded": "false" } }, [
+        icon("chev-down", "ic--sm"),
+        text(hidden.length + (hidden.length === 1 ? " unchanged line" : " unchanged lines")),
+      ]);
+      const expand = () => fold.replaceWith(...hidden.map((r) => r.node));
+      fold.addEventListener("click", expand);
+      fold.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          expand();
+        }
+      });
+      box.append(fold);
+      for (const r of run.slice(run.length - keepTail)) box.append(r.node);
+    }
+    i = j;
+  }
+  return box;
+}
+
+// fieldChange builds one fchg label/value pair of grid cells.
+function fieldChange(name, oldNode, newNode) {
+  return [
+    el("span", { class: "fchg__l", text: name }),
+    el("span", { class: "fchg__v" }, [oldNode, icon("chev-right", "arrow"), newNode]),
+  ];
+}
+
 function editBox(tv) {
   const e = tv.Edit;
   const d = tv.Detail;
-  const box = el("div", { class: "proposed" }, [el("strong", { text: "Proposed by Claude" })]);
-  if (tv.EditStale) box.append(el("span", { class: "chip stale", text: "ticket changed since" }));
   const p = e.Proposed || {};
-  const rows = [["Summary", d.Summary, p.Summary], ["Priority", d.Priority, p.Priority], ["Size", d.Size, p.Size]];
-  for (const [name, oldV, newV] of rows) {
-    if (newV == null) continue;
-    box.append(el("div", { text: name + ": " + (oldV || "—") + " → " + newV }));
+  const lossy = p.DescriptionMD != null && tv.Unsupported && tv.Unsupported.length;
+  const changes = [];
+  const cells = [];
+  if (p.Summary != null) {
+    changes.push("summary");
+    cells.push(...fieldChange("Summary", el("span", { class: "old", text: d.Summary || "—" }), el("span", { class: "new", text: p.Summary })));
   }
-  if (p.DescriptionMD != null && tv.Unsupported && tv.Unsupported.length) {
-    box.append(el("div", { class: "error", text: "Pushing this edit will remove content this tool can't edit: " + tv.Unsupported.join(", ") + "." }));
+  if (p.Priority != null) {
+    changes.push("priority");
+    const np = priorityPill(p.Priority);
+    np.classList.add("is-new");
+    cells.push(...fieldChange("Priority", d.Priority ? priorityPill(d.Priority) : notSet(), np));
   }
-  if (tv.EditDiff && tv.EditDiff.length) {
-    const pre = el("div", { class: "diff" });
-    for (const l of tv.EditDiff) {
-      const op = l.Op === "+" ? "add" : l.Op === "-" ? "del" : "eq";
-      pre.append(el("div", { class: "diff-line " + op, text: (l.Op === "=" ? " " : l.Op) + " " + l.Text }));
-    }
-    box.append(pre);
+  if (p.Size != null) {
+    changes.push("size");
+    const ns = sizePill(p.Size) || el("span", { class: "pill pill--size", text: "—" });
+    ns.classList.add("is-new");
+    cells.push(...fieldChange("Size", sizePill(d.Size) || notSet(), ns));
   }
-  const err = el("div", { class: "error" });
+  const hasDiff = tv.EditDiff && tv.EditDiff.length;
+  if (p.DescriptionMD != null) changes.push("description");
+
+  const chip = el("span", { class: "chip chip--draft", text: "NOT PUSHED" });
+  const meta = el("span", { class: "edit__meta", text: changes.join(" · ") });
+  const head = el("div", { class: "edit__head" }, [
+    el("span", { class: "edit__title" }, [icon("sparkle"), text("Proposed edit from Claude")]),
+    chip,
+  ]);
+  if (tv.EditStale) head.append(el("span", { class: "chip chip--stale" }, [icon("clock"), text("ticket changed since")]));
+  head.append(el("span", { class: "edit__sp" }), meta);
+
+  const body = el("div", { class: "edit__body" });
+  if (cells.length) body.append(el("div", {}, [el("h3", { class: "edit__sub", text: "Fields" }), el("div", { class: "fchg" }, cells)]));
+  if (hasDiff) body.append(el("div", {}, [el("h3", { class: "edit__sub", text: "Description" }), diffNode(tv.EditDiff)]));
+
+  if (staleSeen.has(d.Key)) {
+    body.append(
+      el("div", { class: "notice notice--stale", attrs: { role: "status" } }, [
+        icon("clock"),
+        el("div", { class: "notice__body" }, [el("span", {}, [el("b", { text: "Ticket changed in JIRA." }), text(" Review the description above, then press Push again.")])]),
+      ]),
+    );
+  }
+  if (lossy) {
+    const chips = el("span", { class: "notice__chips" });
+    for (const u of tv.Unsupported) chips.append(el("span", { class: "chip chip--bad chip--mono", text: u }));
+    body.append(
+      el("div", { class: "notice notice--lossy", attrs: { role: "alert" } }, [
+        icon("alert"),
+        el("div", { class: "notice__body" }, [
+          el("span", {}, [el("b", { text: "Pushing this edit will remove content this tool can't edit:" }), text(" " + tv.Unsupported.join(", ") + ".")]),
+          chips,
+        ]),
+      ]),
+    );
+  }
+  const errMsg = el("span");
+  const err = el("div", { class: "notice notice--lossy", attrs: { role: "alert" } }, [icon("alert-circle"), el("div", { class: "notice__body" }, [errMsg])]);
   err.hidden = true;
-  const push = el("button", { text: "Push", attrs: { type: "button", id: "edit-push" } });
-  const disc = el("button", { text: "Discard", attrs: { type: "button", id: "edit-discard" } });
-  const run = (fn) => async () => {
+  body.append(err);
+
+  const pushLabel = lossy ? "Push anyway" : "Push to JIRA";
+  const push = el("button", { class: "btn btn--primary btn--lg", attrs: { type: "button", id: "edit-push" } }, [icon("push"), text(pushLabel)]);
+  const disc = el("button", { class: "btn btn--danger", attrs: { type: "button", id: "edit-discard" } }, [icon("x"), text("Discard")]);
+  const foot = el("div", { class: "edit__foot" }, [
+    el("span", { class: "edit__note" }, [icon("push", "ic--sm"), el("span", {}, [el("b", { text: "Push writes this to " + d.Key + " in JIRA." }), text(" Nothing is sent until you press it.")])]),
+    disc,
+    push,
+  ]);
+  const box = el("div", { class: "edit", attrs: { role: "group", "aria-label": "Proposed edit to " + d.Key } }, [head, body, foot]);
+
+  const setPushing = (on) => {
+    box.classList.toggle("is-pushing", on);
+    box.toggleAttribute("aria-busy", on);
+    chip.textContent = on ? "PUSHING" : "NOT PUSHED";
+    meta.textContent = on ? "Writing to JIRA…" : changes.join(" · ");
+    push.replaceChildren(on ? icon("spin") : icon("push"), text(on ? "Pushing…" : pushLabel));
+  };
+  const run = (fn, pushing) => async () => {
     err.hidden = true;
     push.disabled = disc.disabled = true;
+    if (pushing) setPushing(true);
     try {
       await fn();
     } catch (x) {
       if (x.code !== "jira_auth") {
-        err.textContent = x.message;
+        errMsg.textContent = x.message;
         err.hidden = false;
       }
     } finally {
       push.disabled = disc.disabled = false;
+      if (pushing) setPushing(false);
     }
   };
   push.addEventListener("click", run(async () => {
@@ -139,78 +384,90 @@ function editBox(tv) {
       loadTickets().catch(() => {});
       loadEpics().catch(() => {});
     }
-  }));
+  }, true));
   disc.addEventListener("click", run(async () => {
     await api.del("/api/edits/" + encodeURIComponent(d.Key));
     staleSeen.delete(d.Key);
     await renderDetail();
     loadTickets().catch(() => {});
     loadEpics().catch(() => {});
-  }));
-  if (staleSeen.has(d.Key)) {
-    box.append(el("div", { class: "error", text: "Ticket changed in JIRA. Review the description above, then press Push again." }));
-  }
-  box.append(err, el("div", { class: "actions" }, [push, disc]));
+  }, false));
   return box;
 }
 
-function pill(text, cls) {
-  return text ? el("span", { class: "pill " + (cls || ""), text }) : null;
+const CRITERIA = [["context", "Context"], ["acceptance_criteria", "Acceptance criteria"], ["clear_ask", "Clear ask"]];
+
+function verdictCard(tv) {
+  const a = tv.Assessment;
+  const ok = a.Verdict === "ready";
+  const missing = a.Missing || [];
+  const crit = el("span", { class: "crit" });
+  for (const [k, label] of CRITERIA) {
+    const bad = missing.includes(k);
+    crit.append(el("span", { class: bad ? "n" : "y" }, [icon(bad ? "x" : "check", "ic--sm"), text(label)]));
+  }
+  const when = el("span", { class: "vcard__when" });
+  const ago = relTime(a.AssessedAt);
+  if (ago) when.append(text("assessed " + ago));
+  if (tv.Stale) when.append(el("span", { class: "chip chip--stale" }, [icon("clock"), text("changed since assessed")]));
+  const c = el("div", { class: "vcard " + (ok ? "vcard--ok" : "vcard--bad") }, [
+    el("div", { class: "vcard__head" }, [
+      el("span", { class: "vcard__v" }, [icon(ok ? "check-circle" : "x-circle"), text(ok ? "Ready" : "Not ready")]),
+      crit,
+      when,
+    ]),
+  ]);
+  if (a.Reason) c.append(el("p", { class: "vcard__why", text: a.Reason }));
+  return c;
 }
 
 function renderTicket(tv) {
   const d = tv.Detail;
-  const p = clear(pane());
-  const box = el("div", { class: "pad" });
-  box.append(el("h2", {}, [el("span", { class: "key", text: d.Key }), document.createTextNode(" "), el("span", { text: d.Summary })]));
-  const pills = el("div", { class: "pills" }, [
-    pill(d.Priority, "prio"), pill(d.Size, "size"), pill(d.Status, "status"), pill(d.Assignee ? "@ " + d.Assignee : "unassigned", ""),
+  const meta = el("div", { class: "meta" });
+  meta.append(
+    metaItem("Assignee", ...(d.Assignee ? [el("span", { class: "avatar", text: initials(d.Assignee), attrs: { "aria-hidden": "true" } }), text(d.Assignee)] : [text("unassigned")])),
+  );
+  if (d.Priority) meta.append(metaItem("Priority", priorityPill(d.Priority)));
+  meta.append(metaItem("Size", sizePill(d.Size) || notSet()));
+  if (d.ParentKey) meta.append(metaItem("Epic", el("span", { class: "key key--accent", text: d.ParentKey })));
+  const top = el("div", { class: "dhead__top" }, [
+    typeIcon(d.IssueType),
+    el("span", { class: "key", text: d.Key }),
+    el("span", { class: "meta__l dhead__type", text: d.IssueType }),
+    statusPill(d.Status, d.StatusCategory),
+    el("span", { class: "dhead__sp" }),
+    openInJira(d.BrowseURL),
   ]);
-  if (typeof d.BrowseURL === "string" && /^https?:\/\//.test(d.BrowseURL)) {
-    const a = el("a", { text: "Open in JIRA ↗" });
-    a.setAttribute("href", d.BrowseURL);
-    a.setAttribute("target", "_blank");
-    a.setAttribute("rel", "noopener noreferrer");
-    pills.append(a);
-  }
-  box.append(pills);
-  if (tv.Edit) box.append(editBox(tv));
+  const head = el("div", { class: "dhead" }, [top, el("h1", { class: "dtitle", text: d.Summary }), meta]);
 
-  const a = tv.Assessment;
-  if (a) {
-    const v = el("div", { class: "verdict " + (a.Verdict === "ready" ? "ready" : "notready") });
-    v.append(el("strong", { text: a.Verdict === "ready" ? "Ready" : "Not ready" }));
-    if (a.Reason) v.append(el("div", { text: a.Reason }));
-    if (a.Missing && a.Missing.length) v.append(el("div", { class: "muted", text: "Missing: " + a.Missing.join(", ") }));
-    v.append(el("div", { class: "muted", text: tv.Stale ? "changed since assessed " + relTime(a.AssessedAt) : "assessed " + relTime(a.AssessedAt) }));
-    box.append(v);
-  }
-
-  box.append(el("h3", { text: "Description" }));
+  const body = el("div", { class: "dbody" });
+  if (tv.Assessment) body.append(verdictCard(tv));
+  body.append(sectionHead("Description"));
   const desc = el("div", { class: "html" });
   if (d.DescriptionHTML) desc.innerHTML = d.DescriptionHTML; // server-sanitized
-  else desc.append(el("span", { class: "muted", text: "No description." }));
-  box.append(desc);
+  else desc.append(el("span", { class: "none", text: "No description." }));
+  body.append(desc);
+  if (tv.Edit) body.append(editBox(tv));
 
   if (d.Comments && d.Comments.length) {
-    box.append(el("h3", { text: "Comments" }));
+    body.append(sectionHead("Comments", String(d.Comments.length)));
     for (const c of d.Comments) {
-      const body = el("div", { class: "html" });
-      body.innerHTML = c.HTML; // server-sanitized
-      box.append(el("div", { class: "comment" }, [el("div", { class: "muted", text: c.Author + " · " + relTime(c.Created) }), body]));
+      const html = el("div", { class: "html" });
+      html.innerHTML = c.HTML; // server-sanitized
+      body.append(
+        el("div", { class: "comment" }, [
+          el("span", { class: "avatar", text: initials(c.Author), attrs: { "aria-hidden": "true" } }),
+          el("div", { class: "comment__b" }, [el("div", { class: "comment__h" }, [el("b", { text: c.Author }), el("span", { text: relTime(c.Created) })]), html]),
+        ]),
+      );
     }
   }
-  if (d.Links && d.Links.length) {
-    box.append(el("h3", { text: "Links" }));
-    const ul = el("ul");
-    for (const l of d.Links) ul.append(el("li", { text: l.Type + " (" + l.Direction + ") " + l.Key + " " + l.Summary }));
-    box.append(ul);
-  }
-  if (d.Subtasks && d.Subtasks.length) {
-    box.append(el("h3", { text: "Subtasks" }));
-    const ul = el("ul");
-    for (const s of d.Subtasks) ul.append(el("li", { text: s.Key + " " + s.Summary + " [" + s.Status + "]" }));
-    box.append(ul);
-  }
-  p.append(box);
+  const rows = (items, rel) => {
+    const box = el("div", { class: "links" });
+    for (const it of items) box.append(el("div", { class: "lrow" }, [el("span", { class: "lrow__rel", text: rel(it) }), el("span", { class: "key", text: it.Key }), el("span", { class: "lrow__s", text: it.Summary })]));
+    return box;
+  };
+  if (d.Links && d.Links.length) body.append(sectionHead("Links", String(d.Links.length)), rows(d.Links, (l) => l.Type + " (" + l.Direction + ")"));
+  if (d.Subtasks && d.Subtasks.length) body.append(sectionHead("Subtasks", String(d.Subtasks.length)), rows(d.Subtasks, (s) => s.Status));
+  show(head, body);
 }

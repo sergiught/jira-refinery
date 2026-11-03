@@ -1,11 +1,11 @@
 import { api } from "./api.js";
-import { el, clear } from "./dom.js";
+import { el, clear, icon } from "./dom.js";
 import { state, hooks } from "./state.js";
 
 const pane = () => document.getElementById("claude-pane");
 const transcripts = new Map(); // selection -> [{kind: "user"|"text"|"tool"|"error", text}]
 const running = new Set(); // selections with a chat in flight
-let ui = null; // {label, log, input, reset}
+let ui = null; // {ctx, log, input, reset, send}
 
 export function currentSelection() {
   if (state.ticketKey) return { sel: "ticket:" + state.ticketKey, key: state.ticketKey };
@@ -18,30 +18,85 @@ function items(sel) {
   return transcripts.get(sel);
 }
 
-function itemNode(it) {
-  const cls = { user: "chat-user", text: "chat-text", tool: "chat-tool", error: "chat-error" }[it.kind];
-  return el("div", { class: "chat-item " + cls, text: it.text });
+// titleOf returns the known summary for the selection, or "".
+function titleOf(cur) {
+  if (cur.sel.startsWith("epic:")) {
+    const ev = state.epics.find((e) => e.Epic.Key === cur.key);
+    return ev ? ev.Epic.Summary : "";
+  }
+  for (const g of state.groups) for (const r of g.Rows || []) if (r.Issue && r.Issue.Key === cur.key) return r.Issue.Summary;
+  return "";
+}
+
+const TOOL_ICONS = { Read: "file", Grep: "search", Glob: "search", propose_edit: "pencil", create_draft: "pencil" };
+
+function toolNode(it, live) {
+  const act = it.text === "propose_edit" || it.text === "create_draft";
+  const cls = "tool" + (act ? " tool--act" : "") + (live ? " tool--run" : "");
+  return el("div", { class: cls }, [icon(live ? "spin" : TOOL_ICONS[it.text] || "terminal"), el("b", { text: it.text })]);
+}
+
+function msgNode(it) {
+  if (it.kind === "user") {
+    return el("div", { class: "msg msg--me" }, [el("span", { class: "msg__who", text: "You" }), el("p", { class: "msg__t", text: it.text })]);
+  }
+  const m = el("div", { class: "msg msg--ai" }, [el("span", { class: "msg__who" }, [icon("sparkle"), document.createTextNode("Claude")])]);
+  for (const para of it.text.split(/\n\s*\n/)) if (para.trim()) m.append(el("p", { class: "msg__t", text: para.trim() }));
+  return m;
+}
+
+function itemNode(it, live) {
+  if (it.kind === "tool") return toolNode(it, live);
+  if (it.kind === "error") return el("div", { class: "chat__err", attrs: { role: "alert" } }, [icon("alert-circle"), el("div", { text: it.text })]);
+  return msgNode(it);
 }
 
 function renderLog() {
   const cur = currentSelection();
   clear(ui.log);
   if (!cur) {
-    ui.log.append(el("div", { class: "muted pad", text: "Select an epic or ticket to chat with Claude." }));
+    ui.log.append(
+      el("div", { class: "empty" }, [
+        el("div", { class: "empty__ic" }, [icon("sparkle")]),
+        el("h3", { text: "Select an epic or ticket" }),
+        el("p", { text: "Pick something on the left to chat with Claude about it." }),
+      ]),
+    );
   } else {
-    for (const it of items(cur.sel)) ui.log.append(itemNode(it));
+    const list = items(cur.sel);
+    const busy = running.has(cur.sel);
+    if (!list.length && !busy) {
+      ui.log.append(
+        el("div", { class: "empty" }, [
+          el("div", { class: "empty__ic" }, [icon("sparkle")]),
+          el("h3", { text: "Ask about this " + (cur.sel.startsWith("epic:") ? "epic" : "ticket") }),
+          el("p", { text: "Claude can read the code in this folder and the tickets here. Nothing it proposes reaches JIRA until you push it." }),
+        ]),
+      );
+    }
+    list.forEach((it, i) => ui.log.append(itemNode(it, busy && i === list.length - 1)));
+    if (busy) ui.log.append(el("div", { class: "thinking", attrs: { role: "status" } }, [el("span", { class: "dots", attrs: { "aria-hidden": "true" } }, [el("i"), el("i"), el("i")]), document.createTextNode("Claude working\u2026")]));
   }
   ui.log.scrollTop = ui.log.scrollHeight;
 }
 
 function renderControls() {
   const cur = currentSelection();
-  ui.label.textContent = cur ? "Claude · about " + cur.key : "Claude";
+  clear(ui.ctx).append(icon("sparkle", "ic--sm tone-accent"));
+  if (cur) {
+    ui.ctx.append(document.createTextNode("Chatting about "), el("span", { class: "key", text: cur.key }));
+    const t = titleOf(cur);
+    if (t) ui.ctx.append(el("b", { text: t }));
+  } else {
+    ui.ctx.append(document.createTextNode("Claude"));
+  }
   const busy = !cur || running.has(cur.sel);
   const wasDisabled = ui.input.disabled;
   ui.input.disabled = busy;
+  ui.send.disabled = busy;
+  ui.send.classList.toggle("is-disabled", busy);
   ui.reset.hidden = !cur;
-  ui.input.placeholder = cur ? (running.has(cur.sel) ? "Claude is working…" : "Ask Claude (Enter to send, Shift+Enter for newline)") : "";
+  ui.input.placeholder = cur ? (running.has(cur.sel) ? "Claude is working\u2026" : "Message " + cur.key + "\u2026") : "";
   if (wasDisabled && !busy && (document.activeElement === document.body || document.activeElement === ui.input)) ui.input.focus();
 }
 
@@ -82,6 +137,7 @@ async function send() {
   append(sel, "user", message);
   running.add(sel);
   renderControls();
+  renderLog(); // show the thinking line right away
   try {
     await api.post("/api/chat", { selection: sel, message });
   } catch (e) {
@@ -111,7 +167,7 @@ async function resetChat() {
 export function onChatEvent(type, d) {
   if (!d || !d.selection) return;
   if (type === "chat.event") {
-    if (d.kind === "tool") append(d.selection, "tool", "→ " + String(d.text || "").replace(/^mcp__tljv__/, ""));
+    if (d.kind === "tool") append(d.selection, "tool", String(d.text || "").replace(/^mcp__tljv__/, ""));
     else append(d.selection, "text", String(d.text || ""));
   } else if (type === "chat.error") {
     running.delete(d.selection);
@@ -120,27 +176,36 @@ export function onChatEvent(type, d) {
   } else if (type === "chat.done") {
     running.delete(d.selection);
     renderControls();
+    const cur = currentSelection();
+    if (cur && cur.sel === d.selection) renderLog(); // drop the thinking line
   }
 }
 
 export function initChat() {
-  const label = el("strong", { text: "Claude" });
-  const reset = el("button", { text: "New conversation", class: "link", attrs: { type: "button" } });
+  const ctx = el("div", { class: "chat__ctx" });
+  const reset = el("button", { class: "btn btn--ghost btn--sm", attrs: { type: "button" } }, [icon("plus"), document.createTextNode("New conversation")]);
   reset.addEventListener("click", resetChat);
-  const log = el("div", { class: "chat-log" });
-  const input = el("textarea", { attrs: { rows: "2", "aria-label": "Message to Claude" } });
+  const log = el("div", { class: "chat__log" });
+  const input = el("textarea", { class: "textarea", attrs: { "aria-label": "Message to Claude" } });
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       send();
     }
   });
+  const sendBtn = el("button", { class: "btn btn--accent btn--sm", attrs: { type: "button" } }, [document.createTextNode("Send"), icon("enter")]);
+  sendBtn.addEventListener("click", send);
+  const kbd = (t) => el("span", { class: "kbd", text: t });
   clear(pane()).append(
-    el("div", { class: "pane-head" }, [label, reset]),
+    el("div", { class: "chat__head" }, [ctx, el("span", { class: "chat__sp" }), reset]),
     log,
-    el("div", { class: "chat-input" }, [input]),
+    el("div", { class: "chat__in" }, [
+      input,
+      el("div", { class: "chat__bar" }, [kbd("Enter"), document.createTextNode("send"), kbd("Shift"), document.createTextNode("+"), kbd("Enter"), document.createTextNode("newline"), el("span", { class: "sp" }), sendBtn]),
+    ]),
   );
-  ui = { label, log, input, reset };
+  ui = { ctx, log, input, reset, send: sendBtn };
   hooks.onSelection = render;
+  hooks.onData = renderControls; // titles arrive after the selection
   render();
 }

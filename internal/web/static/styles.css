@@ -545,28 +545,23 @@ body { background: var(--bg-app); }
 .trow, .epic { font: inherit; color: inherit; }
 .empty--inline { padding: 8px; }
 
-/* legacy classes still emitted by detail.js, drafts.js and chat.js; Part B removes these */
-.pad { padding: 12px 16px; }
-.muted { color: var(--text-3); }
-.error { color: var(--bad-fg); }
-.link { border: 0; background: none; color: var(--accent-text); text-decoration: underline; padding: 0; }
-.pane-head { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--border); }
-.pane-head .link { margin-left: auto; }
-#claude-pane { overflow: hidden; }
-#claude-pane .pane-head { flex: none; }
-.chat-log { flex: 1; min-height: 0; overflow: auto; padding: 8px 14px; }
-.chat-item { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0; }
-.chat-user { background: var(--accent-tint); padding: 4px 8px; border-radius: 8px; }
-.chat-tool { color: var(--text-3); font-size: 12px; }
-.chat-error { color: var(--bad-fg); font-weight: 600; }
-.chat-input { flex: none; padding: 8px 14px; border-top: 1px solid var(--border); }
-.chat-input textarea { width: 100%; resize: none; background: var(--bg-raised); border: 1px solid var(--border); border-radius: 8px; padding: 4px 6px; }
-.draft-editor .field { display: flex; flex-direction: column; gap: 2px; margin: 6px 0; flex: 1; }
-.draft-editor input, .draft-editor textarea, .draft-editor select { background: var(--bg-raised); border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; }
-.draft-editor textarea { width: 100%; }
-.field-row { display: flex; gap: 10px; }
-.diff-line { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 12px; }
-.diff-line.add { background: var(--ok-bg); color: var(--ok-fg); }
-.diff-line.del { background: var(--bad-bg); color: var(--bad-fg); }
-.proposed, .verdict-box { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
-.comment { border-top: 1px solid var(--border); padding: 6px 0; }
+/* detail, edit, drafts, chat glue */
+.detail.is-empty { display: flex; }
+.none { color: var(--text-3); }
+.tone-ok { color: var(--ok-fg); }
+.tone-bad { color: var(--bad-fg); }
+.tone-none { color: var(--text-3); }
+.tone-warn { color: var(--warn-fg); }
+.tone-accent { color: var(--accent-text); }
+.dhead__type { font-size: 12px; }
+.pill.is-new { border-color: var(--add-strong); background: var(--add-bg); }
+.edit__meta { font-size: 12px; color: var(--accent-text); }
+.dl--fold[role="button"] { cursor: pointer; }
+.comment .avatar { flex: none; margin-top: 1px; }
+.draft-row { display: grid; gap: 12px; }
+.draft-row--top { grid-template-columns: 150px minmax(0, 1fr); }
+.draft-row--bottom { grid-template-columns: 200px 200px; }
+.draft-desc { height: 300px; }
+.chat__sp { flex: 1; }
+.msg__t { white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat .textarea { resize: none; }

@@ -1,14 +1,16 @@
 import { api } from "./api.js";
-import { el, clear, toast } from "./dom.js";
+import { el, clear, icon, toast } from "./dom.js";
 import { state, set } from "./state.js";
 import { loadTickets } from "./tickets.js";
 
 const pane = () => document.getElementById("detail-pane");
 let seq = 0;
 
-function select(label, values, current, withBlank) {
-  const s = el("select", { attrs: { "aria-label": label } });
-  if (withBlank) s.append(el("option", { text: "—", attrs: { value: "" } }));
+const text = (t) => document.createTextNode(t);
+
+function selectField(id, label, values, current, withBlank) {
+  const s = el("select", { class: "sel", attrs: { id, "aria-label": label } });
+  if (withBlank) s.append(el("option", { text: "\u2014", attrs: { value: "" } }));
   const vals = values.slice();
   if (current && !vals.includes(current)) vals.push(current);
   for (const v of vals) s.append(el("option", { text: v, attrs: { value: v } }));
@@ -16,8 +18,10 @@ function select(label, values, current, withBlank) {
   return s;
 }
 
-function field(label, node) {
-  return el("label", { class: "field" }, [el("span", { class: "muted", text: label }), node]);
+function field(id, label, control, hint) {
+  const l = el("label", { class: "field__l", text: label, attrs: { for: id } });
+  if (hint) l.append(el("i", { text: hint }));
+  return el("div", { class: "field" }, [l, control.tagName === "SELECT" ? el("div", { class: "selwrap" }, [control, icon("chev-down")]) : control]);
 }
 
 export async function renderDraft() {
@@ -28,7 +32,13 @@ export async function renderDraft() {
     [d, meta] = await Promise.all([api.get("/api/drafts/" + id), api.get("/api/meta")]);
   } catch (e) {
     if (my !== seq) return;
-    clear(pane()).append(el("div", { class: "pad error", text: "Could not load draft: " + e.message }));
+    const p = clear(pane());
+    p.classList.remove("is-empty");
+    p.append(
+      el("div", { class: "dbody" }, [
+        el("div", { class: "notice notice--lossy", attrs: { role: "alert" } }, [icon("alert-circle"), el("div", { class: "notice__body" }, [el("span", { text: "Could not load draft: " + e.message })])]),
+      ]),
+    );
     return;
   }
   if (my !== seq || !d) return;
@@ -36,20 +46,30 @@ export async function renderDraft() {
   // Allowed sizes/priorities come from the draft's own issue type when listed, else the default type.
   const t = types.find((x) => x.ID === d.IssueTypeID) || types[0] || {};
 
-  const summary = el("input", { attrs: { type: "text", "aria-label": "Summary" } });
+  const summary = el("input", { class: "input", attrs: { type: "text", id: "d-sum" } });
   summary.value = d.Summary || "";
-  const type = el("select", { attrs: { "aria-label": "Issue type" } });
+  const type = el("select", { class: "sel", attrs: { id: "d-type" } });
   for (const x of types) type.append(el("option", { text: x.Name, attrs: { value: x.ID } }));
   type.value = d.IssueTypeID || (types[0] ? types[0].ID : "");
-  const prio = select("Priority", t.Priorities || [], d.Priority, true);
-  const size = select("Size", t.Sizes || [], d.Size, true);
-  const desc = el("textarea", { class: "draft-desc", attrs: { rows: "14", "aria-label": "Description" } });
+  const prio = selectField("d-pri", "Priority", t.Priorities || [], d.Priority, true);
+  const size = selectField("d-size", "Size", t.Sizes || [], d.Size, true);
+  const desc = el("textarea", { class: "textarea draft-desc", attrs: { id: "d-desc" } });
   desc.value = d.DescriptionMD || "";
-  const err = el("div", { class: "error" });
+  const controls = { summary, size, priority: prio, type, description: desc };
+
+  const errMsg = el("span");
+  const err = el("div", { class: "notice notice--lossy", attrs: { role: "alert" } }, [icon("alert-circle"), el("div", { class: "notice__body" }, [errMsg])]);
   err.hidden = true;
   const showErr = (m) => {
-    err.textContent = m || "";
+    errMsg.textContent = m || "";
     err.hidden = !m;
+    // Flag the field the server complained about (matched by name in the message).
+    for (const [name, c] of Object.entries(controls)) {
+      const bad = !!m && new RegExp("\\b" + name + "\\b", "i").test(m);
+      c.classList.toggle("is-invalid", bad);
+      if (bad) c.setAttribute("aria-invalid", "true");
+      else c.removeAttribute("aria-invalid");
+    }
   };
 
   const save = async () => {
@@ -58,8 +78,8 @@ export async function renderDraft() {
       DescriptionMD: desc.value, Priority: prio.value, Size: size.value,
     });
   };
-  const btn = (text, bid, fn) => {
-    const b = el("button", { text, attrs: { type: "button", id: bid } });
+  const btn = (cls, ic, label, bid, fn) => {
+    const b = el("button", { class: "btn btn--lg " + cls, attrs: { type: "button", id: bid } }, ic ? [icon(ic), text(label)] : [text(label)]);
     b.addEventListener("click", async () => {
       showErr("");
       const all = b.parentNode.querySelectorAll("button");
@@ -74,20 +94,22 @@ export async function renderDraft() {
     });
     return b;
   };
-  const bar = el("div", { class: "actions" }, [
-    btn("Save", "draft-save", async () => {
+  const bar = el("div", { class: "formbar" }, [
+    btn("", null, "Save", "draft-save", async () => {
       await save();
       toast("Draft saved", "draft");
       loadTickets().catch(() => {});
     }),
-    btn("Push to JIRA", "draft-push", async () => {
+    btn("btn--primary", "push", "Push to JIRA", "draft-push", async () => {
       await save();
       const r = await api.post("/api/drafts/" + id + "/push");
       toast("Created " + r.key + (r.warning ? " (" + r.warning + ")" : ""), "draft");
       set({ draftId: null, ticketKey: r.key });
       loadTickets().catch(() => {});
     }),
-    btn("Discard", "draft-discard", async () => {
+    el("span", { class: "actions__hint", text: "Creates a new ticket in " + d.EpicKey + "." }),
+    el("span", { class: "formbar__sp" }),
+    btn("btn--danger", "x", "Discard draft", "draft-discard", async () => {
       if (!window.confirm("Discard this draft?")) return;
       await api.del("/api/drafts/" + id);
       toast("", "draft");
@@ -96,13 +118,25 @@ export async function renderDraft() {
     }),
   ]);
 
-  clear(pane()).append(
-    el("div", { class: "pad draft-editor" }, [
-      el("h2", {}, [el("span", { class: "pill draft-pill", text: "DRAFT" }), document.createTextNode(" in " + d.EpicKey)]),
-      field("Summary", summary),
-      el("div", { class: "field-row" }, [field("Type", type), field("Priority", prio), field("Size", size)]),
-      field("Description (Markdown)", desc),
+  const head = el("div", { class: "dhead" }, [
+    el("div", { class: "dhead__top" }, [
+      icon("pencil", "ty"),
+      el("span", { class: "chip chip--draft", text: "DRAFT" }),
+      el("span", { class: "meta__l dhead__type", text: "New ticket in" }),
+      el("span", { class: "key key--accent", text: d.EpicKey }),
+    ]),
+    el("h1", { class: "dtitle", text: d.Summary || "Draft ticket" }),
+    el("div", { class: "meta" }, [el("span", { class: "meta__i" }, [icon("sparkle", "ic--sm tone-accent"), text("Not in JIRA yet.")])]),
+  ]);
+  const p = clear(pane());
+  p.classList.remove("is-empty");
+  p.append(
+    head,
+    el("div", { class: "dbody" }, [
       err,
+      el("div", { class: "draft-row draft-row--top" }, [field("d-type", "Type", type), field("d-sum", "Summary", summary)]),
+      field("d-desc", "Description", desc, "Markdown \u00b7 converted to JIRA format on push"),
+      el("div", { class: "draft-row draft-row--bottom" }, [field("d-pri", "Priority", prio), field("d-size", "Size", size)]),
       bar,
     ]),
   );

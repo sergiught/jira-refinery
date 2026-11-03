@@ -17,6 +17,7 @@ export function healthText(h) {
 export async function loadEpics() {
   state.epics = (await api.get("/api/epics")) || [];
   state.epicsLoaded = true;
+  if (hooks.onData) hooks.onData();
   if (state.epicKey && !state.epics.some((e) => e.Epic.Key === state.epicKey)) {
     set({ epicKey: null, ticketKey: null, draftId: null });
   }
