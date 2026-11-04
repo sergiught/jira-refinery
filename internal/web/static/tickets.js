@@ -194,9 +194,15 @@ export function renderTickets() {
     return;
   }
   const total = state.groups.reduce((n, g) => n + (g.Rows ? g.Rows.length : 0), 0);
+  const count = el("span", { class: "col__count" });
+  const setCount = () => {
+    const shown = filteredGroups().reduce((n, g) => n + (g.Rows ? g.Rows.length : 0), 0);
+    count.textContent = state.search.trim() ? shown + " / " + total : String(total);
+  };
+  setCount();
   head.append(
     el("span", { class: "key key--accent", text: state.epicKey === "_orphans" ? "Orphaned drafts" : state.epicKey }),
-    el("span", { class: "col__count", text: String(total) }),
+    count,
     el("span", { class: "col__sp" }),
     state.epicKey === "_orphans" ? null : newTicketMenu(state.epicKey),
     el("span", { class: "kbd", text: "\u2191", attrs: { "aria-hidden": "true" } }),
@@ -230,6 +236,7 @@ export function renderTickets() {
   });
   search.addEventListener("input", () => {
     state.search = search.value;
+    setCount();
     fillBody(body);
   });
   p.append(body);

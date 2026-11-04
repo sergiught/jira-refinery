@@ -22,6 +22,7 @@ export const state = {
   draftId: null,
   groupBy: ["size", "status", "assignee"].includes(lsGet("groupBy")) ? lsGet("groupBy") : "priority",
   search: "",
+  editing: false, // a ticket edit form is open; auto-refresh must not rebuild the detail pane
   weakOnly: lsGet("weakOnly") === "1",
   dividerRatio: ratio > 0.1 && ratio < 0.9 ? ratio : 0.6,
   epics: [],

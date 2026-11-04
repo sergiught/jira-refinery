@@ -82,7 +82,7 @@ function setupKeys() {
     const t = e.target;
     if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !(t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t && t.isContentEditable)) {
       const s = document.getElementById("ticket-search");
-      if (s) {
+      if (s && !document.querySelector("dialog[open]")) {
         e.preventDefault();
         s.focus();
       }
@@ -122,8 +122,26 @@ async function reload() {
   loadFolders();
   await loadEpics();
   await loadTickets();
-  if (!state.draftId) await renderDetail(); // never rebuild an open draft editor
+  if (!state.draftId && !state.editing) await renderDetail(); // never rebuild an open draft editor or edit form
 }
+
+// refreshNow reloads from JIRA quietly: no toast, no error banner; the board.loaded event re-renders.
+let refreshing = false;
+export async function refreshNow() {
+  if (refreshing) return;
+  refreshing = true;
+  try {
+    await api.post("/api/refresh");
+  } catch (e) {
+    console.warn("auto-refresh failed:", e.message);
+  } finally {
+    refreshing = false;
+  }
+}
+window.refreshNow = refreshNow;
+setInterval(() => {
+  if (document.visibilityState === "visible") refreshNow();
+}, 5 * 60 * 1000);
 
 async function main() {
   $("board-picker").addEventListener("change", (e) => guarded(() => api.post("/api/board", { id: Number(e.target.value) })));

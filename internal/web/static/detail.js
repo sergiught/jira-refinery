@@ -32,6 +32,7 @@ function failure(msg) {
 
 export async function renderDetail() {
   const my = ++seq;
+  state.editing = false;
   if (state.draftId && !state.ticketKey) return renderDraft();
   if (!state.ticketKey) return renderOverview();
   const key = state.ticketKey;
@@ -135,7 +136,69 @@ function renderOverview() {
     }
   }
   body.append(sectionHead("Health"), healthCard(h));
+  if (!orphan) {
+    const stats = el("div", { class: "estats" });
+    body.append(sectionHead("Stats"), stats);
+    fillStats(stats, e.Key);
+  }
   show(head, body);
+}
+
+function statBar(label, c, unit) {
+  const total = c.New + c.InProgress + c.Done;
+  const bar = el("div", { class: "sbar__bar", attrs: { role: "img", "aria-label": c.New + " to do, " + c.InProgress + " in progress, " + c.Done + " done" + unit } });
+  for (const [cls, n] of [["new", c.New], ["prog", c.InProgress], ["done", c.Done]]) {
+    if (!n) continue;
+    const seg = el("span", { class: "sbar__seg sbar__seg--" + cls });
+    seg.style.width = (n * 100) / total + "%";
+    bar.append(seg);
+  }
+  const legend = el("span", { class: "sbar__legend", text: c.New + " to do \u00b7 " + c.InProgress + " in progress \u00b7 " + c.Done + " done" });
+  return el("div", { class: "sbar" }, [el("span", { class: "sbar__l", text: label }), bar, legend]);
+}
+
+function statList(title, items) {
+  return el("div", { class: "estats__blk" }, [el("h3", { class: "edit__sub", text: title }), ...items]);
+}
+
+function statsNodes(s) {
+  const out = [];
+  const bars = el("div", { class: "estats__bars" }, [statBar("Tickets", s.Counts, ""), statBar("Points", s.Points, " points")]);
+  if (s.Unsized > 0) bars.append(el("span", { class: "estats__line", text: s.Unsized + " unsized" }));
+  out.push(bars);
+  const stuck = (s.Stuck || []).map((t) => {
+    const b = el("button", { class: "srow", attrs: { type: "button" } }, [
+      el("span", { class: "key", text: t.Key }),
+      el("span", { class: "srow__s", text: t.Summary }),
+      el("span", { class: "srow__m", text: t.Days + "d in " + t.Status }),
+      el("span", { class: "srow__m", text: t.Assignee || "" }),
+    ]);
+    b.addEventListener("click", () => set({ ticketKey: t.Key, draftId: null }));
+    return b;
+  });
+  out.push(statList("Stuck (> 5 working days)", stuck.length ? stuck : [el("p", { class: "none", text: "Nothing stuck." })]));
+  if (s.Blocked && s.Blocked.length) {
+    out.push(statList("Blocked", s.Blocked.map((t) => el("div", { class: "srow srow--static" }, [el("span", { class: "key", text: t.Key }), el("span", { class: "srow__s", text: t.Summary }), el("span", { class: "srow__m", text: "by " + t.BlockedBy.join(", ") })]))));
+  }
+  if (s.ByAssignee && s.ByAssignee.length) {
+    out.push(statList("In progress per person", s.ByAssignee.map((a) => el("div", { class: "srow srow--static" }, [el("span", { class: "srow__s", text: a.Name }), el("span", { class: "srow__m", text: String(a.InProgress) })]))));
+  }
+  const lines = [];
+  lines.push(s.CycleAvgDays == null ? "No finished tickets history yet." : "Avg cycle time: " + s.CycleAvgDays.toFixed(1) + " working days (" + s.CycleN + " done)");
+  if (s.OldestOpen) lines.push("Oldest open: " + s.OldestOpen.Key + " \u2014 " + s.OldestOpen.Days + " working days");
+  out.push(el("div", { class: "estats__lines" }, lines.map((l) => el("p", { class: "estats__line", text: l }))));
+  return out;
+}
+
+// fillStats loads the epic stats into box; a failure leaves one muted line.
+async function fillStats(box, key) {
+  try {
+    const s = await api.get("/api/epics/" + encodeURIComponent(key) + "/stats");
+    if (!box.isConnected || state.epicKey !== key) return;
+    box.append(...statsNodes(s));
+  } catch {
+    if (box.isConnected) box.append(el("p", { class: "none", text: "Stats unavailable" }));
+  }
 }
 
 function healthCard(h) {
@@ -499,7 +562,10 @@ function renderTicket(tv) {
   if (d.DescriptionHTML) desc.innerHTML = d.DescriptionHTML; // server-sanitized
   else desc.append(el("span", { class: "none", text: "No description." }));
   body.append(desc);
-  if (tv.Edit) body.append(editBox(tv));
+  if (tv.Edit) {
+    body.append(editBox(tv));
+    state.editing = true;
+  }
 
   if (d.Comments && d.Comments.length) {
     body.append(sectionHead("Comments", String(d.Comments.length)));
