@@ -3,6 +3,7 @@ package board
 import (
 	"encoding/json"
 	"strings"
+	"time"
 
 	"tl-jira-view/internal/jira"
 	"tl-jira-view/internal/store"
@@ -69,6 +70,11 @@ type Row struct {
 	Assessment *store.Assessment
 	Stale      bool
 	DraftID    int64
+
+	StatusSince  *time.Time // nil = unknown
+	DaysInStatus int        // working days
+	Stuck        bool
+	CycleDays    *int // working days, done issues with history only
 }
 
 func (r Row) Weak() bool {
