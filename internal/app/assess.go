@@ -485,14 +485,14 @@ func (s *Service) standup(ctx context.Context, r ClaudeRunner, epic jira.Issue) 
 	prev := board.PrevWorkdayStart(now)
 	var b strings.Builder
 	fmt.Fprintf(&b, "Epic %s — %s\nToday is %s. Changed since = moved into its current status on or after %s.\n\nTickets (key | summary | status | assignee | days in status | flags):\n",
-		epic.Key, epic.Summary, now.Format("Mon 2006-01-02"), prev.Format("Mon 2006-01-02"))
+		epic.Key, flatten(epic.Summary), now.Format("Mon 2006-01-02"), prev.Format("Mon 2006-01-02"))
 	for _, row := range nonDraft(rows) {
 		is := row.Issue
-		assignee := is.Assignee
-		if assignee == "" {
+		assignee := flatten(is.Assignee)
+		if strings.TrimSpace(assignee) == "" {
 			assignee = "Unassigned"
 		}
-		fmt.Fprintf(&b, "%s | %s | %s | %s | %dd in status", is.Key, is.Summary, is.Status, assignee, row.DaysInStatus)
+		fmt.Fprintf(&b, "%s | %s | %s | %s | %dd in status", is.Key, flatten(is.Summary), is.Status, assignee, row.DaysInStatus)
 		if row.Stuck {
 			b.WriteString(" | stuck")
 		}
@@ -520,3 +520,8 @@ func (s *Service) standup(ctx context.Context, r ClaudeRunner, epic jira.Issue) 
 	}
 	return s.store.SaveStandup(store.EpicStandup{EpicKey: epic.Key, Text: out.Standup, CreatedAt: time.Now().UTC()})
 }
+
+var flattenRE = strings.NewReplacer("\r", " ", "\n", " ", "|", " ")
+
+// flatten keeps pasted text from forging columns or lines in a prompt table.
+func flatten(s string) string { return flattenRE.Replace(s) }

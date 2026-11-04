@@ -134,8 +134,10 @@ function renderOverview() {
       body.append(el("p", { class: "none", text: "Not assessed yet" }));
     }
   }
-  const sd = ev.Standup;
-  body.append(sectionHead("Standup", sd ? "\u00b7 generated " + relTime(sd.CreatedAt) : "", "sparkle"), standupCard(e.Key, sd));
+  if (!orphan) {
+    const sd = ev.Standup;
+    body.append(sectionHead("Standup", sd ? "\u00b7 generated " + relTime(sd.CreatedAt) : "", "sparkle"), standupCard(e.Key, sd));
+  }
   body.append(sectionHead("Health"), healthCard(h));
   if (!orphan) {
     const stats = el("div", { class: "estats" });
@@ -278,7 +280,15 @@ export function onDetailEvent(type, d) {
     loadEpics()
       .then(() => {
         if (d.epic_key !== state.epicKey || state.ticketKey) return;
-        if (state.draftId || document.querySelector("dialog[open]")) return; // same guard as reload(): never rebuild an open editor or dialog
+        if (state.draftId || document.querySelector("dialog[open]")) {
+          // same guard as reload(): never rebuild an open editor or dialog; just unstick the button
+          const gen = document.getElementById("standup-gen");
+          if (gen) {
+            gen.disabled = false;
+            gen.replaceChildren(icon("sparkle"), text(state.epics.find((x) => x.Epic.Key === d.epic_key)?.Standup ? "Regenerate" : "Generate"));
+          }
+          return;
+        }
         return renderDetail();
       })
       .catch(() => {});

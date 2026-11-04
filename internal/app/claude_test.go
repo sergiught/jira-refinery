@@ -766,6 +766,37 @@ func TestGenerateStandupSaves(t *testing.T) {
 	}
 }
 
+func TestGenerateStandupPromptLines(t *testing.T) {
+	fr := standupRunner("ok")
+	e := withRunner(t, fr)
+	ch, _ := e.hub.Subscribe()
+	if err := e.svc.GenerateStandup("PAY-1"); err != nil {
+		t.Fatal(err)
+	}
+	waitEvent(t, ch, "epic.standup")
+	line := func(key string) string {
+		for _, l := range strings.Split(fr.requests()[0].Prompt, "\n") {
+			if strings.HasPrefix(l, key+" |") {
+				return l
+			}
+		}
+		t.Fatalf("no line for %s", key)
+		return ""
+	}
+	if l := line("PAY-7"); !strings.Contains(l, "changed since") {
+		t.Errorf("PAY-7 (entered status hours ago): %q", l)
+	}
+	if l := line("PAY-6"); !strings.Contains(l, "| Unassigned |") {
+		t.Errorf("PAY-6 should be Unassigned: %q", l)
+	}
+}
+
+func TestFlatten(t *testing.T) {
+	if got := flatten("a | b\nc\r\nd"); strings.ContainsAny(got, "|\n\r") {
+		t.Fatalf("got %q", got)
+	}
+}
+
 func TestGenerateStandupBusy(t *testing.T) {
 	release := make(chan struct{})
 	e := withRunner(t, &fakeRunner{fn: func(ctx context.Context, _ claude.Request, _ func(claude.Event)) (claude.Result, error) {

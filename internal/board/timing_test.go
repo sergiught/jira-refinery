@@ -87,6 +87,7 @@ func TestPrevWorkdayStart(t *testing.T) {
 		now, want time.Time
 	}{
 		{"tue", time.Date(2026, 11, 3, 15, 0, 0, 0, z), time.Date(2026, 11, 2, 0, 0, 0, 0, z)},
+		{"tue midnight", time.Date(2026, 11, 3, 0, 0, 0, 0, z), time.Date(2026, 11, 2, 0, 0, 0, 0, z)},
 		{"mon", time.Date(2026, 11, 2, 9, 0, 0, 0, z), time.Date(2026, 10, 30, 0, 0, 0, 0, z)},
 		{"sun", time.Date(2026, 11, 8, 9, 0, 0, 0, z), time.Date(2026, 11, 6, 0, 0, 0, 0, z)},
 		{"sat", time.Date(2026, 11, 7, 9, 0, 0, 0, z), time.Date(2026, 11, 6, 0, 0, 0, 0, z)},
