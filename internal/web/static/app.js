@@ -80,6 +80,14 @@ function setupDivider() {
 function setupKeys() {
   document.addEventListener("keydown", (e) => {
     const t = e.target;
+    if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !(t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t && t.isContentEditable)) {
+      const s = document.getElementById("ticket-search");
+      if (s) {
+        e.preventDefault();
+        s.focus();
+      }
+      return;
+    }
     if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();

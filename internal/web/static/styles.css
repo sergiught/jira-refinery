@@ -563,6 +563,9 @@ body { background: var(--bg-app); }
 .trow__l1>.pill{grid-column:5;justify-self:end}
 .trow__l2{grid-row:2;grid-column:2 / -1;padding-left:0}
 .grp__bad{font:600 11px/1 var(--font-ui);color:var(--bad-fg)}
+.tsearch__row{flex:none;padding:8px 12px 8px 16px;border-bottom:1px solid var(--border)}
+.tsearch{width:100%;box-sizing:border-box;height:30px;padding:0 10px;border:1px solid var(--border-strong);border-radius:var(--r-md);background:var(--bg-raised);color:var(--text);font:13px/1 var(--font-ui)}
+.tsearch:focus-visible{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--focus)}
 /* "New ticket" menu in the tickets column header */
 .newt{position:relative;display:inline-flex}
 .newt__menu{position:absolute;top:calc(100% + 6px);right:0;z-index:5;width:270px;padding:5px;display:flex;flex-direction:column;gap:2px;

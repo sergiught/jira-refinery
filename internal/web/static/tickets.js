@@ -78,6 +78,16 @@ function rowNode(r) {
   const l2 = el("span", { class: "trow__l2" });
   for (const c of flagChips(r)) l2.append(el("span", { class: "chip chip--flag" }, [icon("alert-circle"), document.createTextNode(c)]));
   if (r.Stale) l2.append(el("span", { class: "chip chip--stale" }, [icon("clock"), document.createTextNode("stale")]));
+  if (!isDraft) {
+    if (state.groupBy !== "status" && r.Issue.Status) l2.append(el("span", { class: "chip chip--flag", text: r.Issue.Status }));
+    if (r.Issue.StatusCategory === "indeterminate" && r.StatusSince) {
+      l2.append(el("span", { class: "chip " + (r.Stuck ? "chip--bad" : "chip--flag"), text: r.DaysInStatus + "d in " + r.Issue.Status, attrs: { title: "In " + r.Issue.Status + " for " + r.DaysInStatus + " working days (limit 5)" } }));
+    }
+    const blockers = r.Issue.BlockedBy || [];
+    if (blockers.length) {
+      l2.append(el("span", { class: "chip chip--bad", attrs: { title: "Blocked by " + blockers.join(", ") } }, [icon("alert-circle"), document.createTextNode("Blocked")]));
+    }
+  }
   if (l2.children.length) b.append(l2);
   if (isDraft) b.addEventListener("click", () => set({ draftId: r.DraftID, ticketKey: null }));
   else b.addEventListener("click", () => set({ ticketKey: r.Issue.Key, draftId: null }));
@@ -145,7 +155,38 @@ function newTicketMenu(epicKey) {
   return wrap;
 }
 
+function filteredGroups() {
+  const q = state.search.trim().toLowerCase();
+  if (!q) return state.groups;
+  const hit = (r) => [r.Issue && r.Issue.Key, r.Issue && r.Issue.Summary, r.Issue && r.Issue.Assignee].some((v) => String(v || "").toLowerCase().includes(q));
+  return state.groups.map((g) => ({ ...g, Rows: (g.Rows || []).filter(hit) }));
+}
+
+// Fills (or refills) the scroll body in place so the search input keeps focus and the list keeps its scroll position.
+function fillBody(body) {
+  clear(body);
+  for (const g of filteredGroups()) {
+    if (!g.Rows || !g.Rows.length) continue;
+    const grp = el("div", { class: "grp" }, [groupIcon(g.Name), document.createTextNode(g.Name), el("span", { class: "grp__n", text: String(g.Rows.length) })]);
+    const bad = g.Rows.filter((r) => r.Assessment && r.Assessment.Verdict === "not_ready").length;
+    if (bad) grp.append(el("span", { class: "grp__bad", text: bad + " not ready" }));
+    const stuck = g.Rows.filter((r) => r.Stuck).length;
+    if (stuck) grp.append(el("span", { class: "grp__bad", text: stuck + " stuck" }));
+    body.append(grp);
+    const list = el("div", { class: "col__list" });
+    for (const r of g.Rows) list.append(rowNode(r));
+    body.append(list);
+  }
+  if (!body.children.length) {
+    if (state.search.trim()) body.append(empty("search", "No tickets match", "Nothing matches \u201c" + state.search.trim() + "\u201d."));
+    else body.append(empty("file", "No tickets", state.weakOnly ? "Nothing is weak in this epic." : ""));
+  }
+}
+
 export function renderTickets() {
+  const prev = document.getElementById("ticket-scroll");
+  const prevTop = prev ? prev.scrollTop : 0;
+  const hadFocus = document.activeElement && document.activeElement.id === "ticket-search";
   const p = clear(pane());
   const head = el("div", { class: "col__head" }, [el("span", { class: "col__title", text: "Tickets" })]);
   if (!state.epicKey) {
@@ -162,7 +203,7 @@ export function renderTickets() {
     el("span", { class: "kbd", text: "\u2193", attrs: { "aria-hidden": "true" } }),
   );
   const seg = el("span", { class: "seg2__g", attrs: { role: "group", "aria-label": "Group by" } });
-  for (const [v, label] of [["priority", "Priority"], ["size", "Size"]]) {
+  for (const [v, label] of [["priority", "Priority"], ["size", "Size"], ["status", "Status"], ["assignee", "Assignee"]]) {
     const btn = el("button", { text: label, attrs: { type: "button", "aria-pressed": String(state.groupBy === v) } });
     btn.addEventListener("click", () => set({ groupBy: v }));
     seg.append(btn);
@@ -170,30 +211,35 @@ export function renderTickets() {
   const weak = el("input", { attrs: { type: "checkbox" } });
   weak.checked = state.weakOnly;
   weak.addEventListener("change", () => set({ weakOnly: weak.checked }));
+  const search = el("input", { class: "tsearch", attrs: { type: "search", id: "ticket-search", placeholder: "Filter tickets", "aria-label": "Filter tickets" } });
+  search.value = state.search;
   const tools = el("div", { class: "tools" }, [
     el("div", { class: "seg2" }, [document.createTextNode("Group by"), seg]),
     el("span", { class: "col__sp" }),
     el("label", { class: "toggle" }, [weak, document.createTextNode("Weak only")]),
   ]);
-  p.append(head, tools);
+  const searchRow = el("div", { class: "tsearch__row" }, [search]);
+  p.append(head, tools, searchRow);
   const body = el("div", { class: "col__body", attrs: { id: "ticket-scroll" } });
-  for (const g of state.groups) {
-    if (!g.Rows || !g.Rows.length) continue;
-    const grp = el("div", { class: "grp" }, [groupIcon(g.Name), document.createTextNode(g.Name), el("span", { class: "grp__n", text: String(g.Rows.length) })]);
-    const bad = g.Rows.filter((r) => r.Assessment && r.Assessment.Verdict === "not_ready").length;
-    if (bad) grp.append(el("span", { class: "grp__bad", text: bad + " not ready" }));
-    body.append(grp);
-    const list = el("div", { class: "col__list" });
-    for (const r of g.Rows) list.append(rowNode(r));
-    body.append(list);
-  }
-  if (!body.children.length) body.append(empty("file", "No tickets", state.weakOnly ? "Nothing is weak in this epic." : ""));
+  fillBody(body);
+  search.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !search.value) return;
+    e.stopPropagation();
+    search.value = "";
+    search.dispatchEvent(new Event("input"));
+  });
+  search.addEventListener("input", () => {
+    state.search = search.value;
+    fillBody(body);
+  });
   p.append(body);
+  body.scrollTop = prevTop;
+  if (hadFocus) search.focus();
 }
 
 export function moveSelection(delta) {
   const keys = [];
-  for (const g of state.groups) for (const r of g.Rows || []) if (!r.DraftID) keys.push(r.Issue.Key);
+  for (const g of filteredGroups()) for (const r of g.Rows || []) if (!r.DraftID) keys.push(r.Issue.Key);
   if (!keys.length) return;
   const i = keys.indexOf(state.ticketKey);
   const n = i < 0 ? (delta > 0 ? 0 : keys.length - 1) : Math.min(keys.length - 1, Math.max(0, i + delta));
