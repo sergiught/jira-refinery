@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -62,5 +63,30 @@ func TestChildEnv(t *testing.T) {
 	want = []string{"PATH=/bin", "FOO=" + tok, "HOME=/h", "EMPTY="}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("empty token: got %v want %v", got, want)
+	}
+}
+
+func TestLaunchFolder(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	proj := filepath.Join(home, "proj")
+	data := filepath.Join(home, "data")
+	for _, d := range []string{proj, data} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	protected := []string{data}
+
+	if got, note := launchFolder(proj, home, protected); got != proj || note != "" {
+		t.Fatalf("project: got %q, %q", got, note)
+	}
+	for name, wd := range map[string]string{"home": home, "data dir": data, "root": "/"} {
+		got, note := launchFolder(wd, home, protected)
+		if got != "" || !strings.HasPrefix(note, "tl-jira-view: not using "+wd+" as a code folder: ") {
+			t.Fatalf("%s: got %q, %q", name, got, note)
+		}
 	}
 }

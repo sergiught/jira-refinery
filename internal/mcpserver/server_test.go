@@ -41,7 +41,7 @@ func setup(t *testing.T) *env {
 	}
 	t.Cleanup(func() { st.Close() })
 	hub := events.NewHub()
-	svc := app.New(c, st, hub, "/tmp/folder")
+	svc := app.New(c, st, hub, app.Folders{Launch: "/tmp/folder"})
 	srv := httptest.NewServer(Handler(svc, "tok"))
 	t.Cleanup(srv.Close)
 	return &env{svc, st, hub, srv}

@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"sync"
@@ -12,6 +15,7 @@ import (
 	"time"
 
 	"tl-jira-view/internal/claude"
+	"tl-jira-view/internal/folders"
 	"tl-jira-view/internal/jira/jiratest"
 	"tl-jira-view/internal/store"
 )
@@ -112,7 +116,7 @@ func TestChatResumesSession(t *testing.T) {
 	ch, cancel := e.hub.Subscribe()
 	defer cancel()
 	for i := 0; i < 2; i++ {
-		if err := e.svc.Chat("epic:PAY-1", "hello"); err != nil {
+		if _, err := e.svc.Chat("epic:PAY-1", "hello"); err != nil {
 			t.Fatal(err)
 		}
 		waitEvent(t, ch, "chat.done")
@@ -127,10 +131,10 @@ func TestChatResumesSession(t *testing.T) {
 	if err := e.svc.ResetChat("epic:PAY-1"); err != nil {
 		t.Fatal(err)
 	}
-	if v, _ := e.st.Session(e.svc.Folder(), "epic:PAY-1"); v != "" {
+	if v, _ := e.st.Session(e.svc.workspace, "epic:PAY-1"); v != "" {
 		t.Fatalf("session after reset = %q", v)
 	}
-	if err := e.svc.Chat("bogus", "x"); !errors.Is(err, ErrValidation) {
+	if _, err := e.svc.Chat("bogus", "x"); !errors.Is(err, ErrValidation) {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -146,11 +150,11 @@ func TestChatBusy(t *testing.T) {
 	e := withRunner(t, fr)
 	ch, cancel := e.hub.Subscribe()
 	defer cancel()
-	if err := e.svc.Chat("ticket:PAY-4", "a"); err != nil {
+	if _, err := e.svc.Chat("ticket:PAY-4", "a"); err != nil {
 		t.Fatal(err)
 	}
 	<-started
-	if err := e.svc.Chat("ticket:PAY-4", "b"); !errors.Is(err, ErrBusy) {
+	if _, err := e.svc.Chat("ticket:PAY-4", "b"); !errors.Is(err, ErrBusy) {
 		t.Fatalf("err = %v", err)
 	}
 	if err := e.svc.ResetChat("ticket:PAY-4"); !errors.Is(err, ErrBusy) {
@@ -163,7 +167,7 @@ func TestChatBusy(t *testing.T) {
 func TestChatNoRunner(t *testing.T) {
 	e := setup(t)
 	defer e.svc.Close()
-	if err := e.svc.Chat("epic:PAY-1", "x"); err == nil {
+	if _, err := e.svc.Chat("epic:PAY-1", "x"); err == nil {
 		t.Fatal("want error")
 	}
 	if err := e.svc.AssessEpic("PAY-1", false); err == nil {
@@ -181,7 +185,7 @@ func TestChatRunnerErrorPublishesChatError(t *testing.T) {
 	e := withRunner(t, fr)
 	ch, cancel := e.hub.Subscribe()
 	defer cancel()
-	if err := e.svc.Chat("epic:PAY-1", "x"); err != nil {
+	if _, err := e.svc.Chat("epic:PAY-1", "x"); err != nil {
 		t.Fatal(err)
 	}
 	ev := waitEvent(t, ch, "chat.error")
@@ -229,7 +233,7 @@ func TestCloseCancelsBlockedChat(t *testing.T) {
 	}}
 	e := setup(t)
 	e.svc.SetRunner(fr)
-	if err := e.svc.Chat("epic:PAY-1", "x"); err != nil {
+	if _, err := e.svc.Chat("epic:PAY-1", "x"); err != nil {
 		t.Fatal(err)
 	}
 	<-started
@@ -502,5 +506,144 @@ func TestAssessFailureEventCarriesMessage(t *testing.T) {
 			t.Fatalf("message = %q", m)
 		}
 		return
+	}
+}
+
+func folderEnv(t *testing.T, fr *fakeRunner) (*env, string) {
+	t.Helper()
+	e := withRunner(t, fr)
+	home, err := filepath.EvalSymlinks(e.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.svc.home = home
+	return e, home
+}
+
+func mkdir(t *testing.T, parts ...string) string {
+	t.Helper()
+	p := filepath.Join(parts...)
+	if err := os.MkdirAll(p, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func chatAndWait(t *testing.T, e *env, sel, msg string) ChatAdded {
+	t.Helper()
+	ch, cancel := e.hub.Subscribe()
+	defer cancel()
+	added, err := e.svc.Chat(sel, msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitEvent(t, ch, "chat.done")
+	return added
+}
+
+func TestChatAddDirsAndPromptLine(t *testing.T) {
+	fr := &fakeRunner{}
+	e, home := folderEnv(t, fr)
+	board := mkdir(t, home, "board")
+	chatDir := mkdir(t, home, "chatonly")
+	if _, err := e.svc.AddBoardFolder(board); err != nil {
+		t.Fatal(err)
+	}
+	e.svc.folder = board // duplicate of board folder must be de-duplicated
+	added := chatAndWait(t, e, "epic:PAY-1", "look at "+chatDir+" please, and /no/such/thing and "+chatDir)
+	if len(added.Added) != 1 || added.Added[0] != chatDir || len(added.Rejected) != 0 {
+		t.Fatalf("added = %+v", added)
+	}
+	rs := fr.requests()
+	if want := []string{board, chatDir}; !reflect.DeepEqual(rs[0].AddDirs, want) {
+		t.Fatalf("AddDirs = %v want %v", rs[0].AddDirs, want)
+	}
+	if !strings.Contains(rs[0].Prompt, "Code folders you can read: "+board+", "+chatDir+".\n\n") {
+		t.Fatalf("prompt = %q", rs[0].Prompt)
+	}
+	fs := e.svc.CodeFolders("epic:PAY-1")
+	if !reflect.DeepEqual(fs.Chat, []string{chatDir}) || !reflect.DeepEqual(fs.Board, []string{board}) {
+		t.Fatalf("folders = %+v", fs)
+	}
+	if fs := e.svc.CodeFolders(""); len(fs.Chat) != 0 {
+		t.Fatalf("empty selection chat = %v", fs.Chat)
+	}
+	// a second mention is not re-added
+	if again := chatAndWait(t, e, "epic:PAY-1", chatDir); len(again.Added) != 0 {
+		t.Fatalf("again = %+v", again)
+	}
+	// vanished folder is skipped
+	os.RemoveAll(chatDir)
+	chatAndWait(t, e, "epic:PAY-1", "x")
+	if got := fr.requests()[2].AddDirs; !reflect.DeepEqual(got, []string{board}) {
+		t.Fatalf("AddDirs after removal = %v", got)
+	}
+}
+
+func TestChatNoFoldersPromptLine(t *testing.T) {
+	fr := &fakeRunner{}
+	e, _ := folderEnv(t, fr)
+	chatAndWait(t, e, "epic:PAY-1", "hello")
+	r := fr.requests()[0]
+	if len(r.AddDirs) != 0 || !strings.Contains(r.Prompt, "No code folders are available in this conversation; answer from JIRA only.\n\nhello") {
+		t.Fatalf("req = %+v", r)
+	}
+}
+
+func TestChatRejectedAndIgnoredTokens(t *testing.T) {
+	fr := &fakeRunner{}
+	e, home := folderEnv(t, fr)
+	hidden := mkdir(t, home, ".secret")
+	outside := t.TempDir()
+	added := chatAndWait(t, e, "epic:PAY-1", "see "+hidden+" and "+outside+" and /not/a/real/dir.")
+	if len(added.Added) != 0 || len(added.Rejected) != 2 {
+		t.Fatalf("added = %+v", added)
+	}
+	if added.Rejected[0].Path != hidden || added.Rejected[0].Reason != "hidden folder" {
+		t.Fatalf("rejected[0] = %+v", added.Rejected[0])
+	}
+	if added.Rejected[1].Path != outside || added.Rejected[1].Reason == "" {
+		t.Fatalf("rejected[1] = %+v", added.Rejected[1])
+	}
+	if len(fr.requests()[0].AddDirs) != 0 {
+		t.Fatalf("AddDirs = %v", fr.requests()[0].AddDirs)
+	}
+}
+
+func TestResetChatClearsChatFolders(t *testing.T) {
+	e, home := folderEnv(t, &fakeRunner{})
+	d := mkdir(t, home, "proj")
+	chatAndWait(t, e, "epic:PAY-1", d)
+	if got := e.svc.CodeFolders("epic:PAY-1").Chat; len(got) != 1 {
+		t.Fatalf("chat folders = %v", got)
+	}
+	if err := e.svc.ResetChat("epic:PAY-1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.svc.CodeFolders("epic:PAY-1").Chat; len(got) != 0 {
+		t.Fatalf("after reset = %v", got)
+	}
+}
+
+func TestBoardFolderAddRemove(t *testing.T) {
+	e, home := folderEnv(t, &fakeRunner{})
+	d := mkdir(t, home, "proj")
+	if _, err := e.svc.AddBoardFolder(filepath.Join(home, ".hid")); !errors.Is(err, folders.ErrMissing) {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := e.svc.AddBoardFolder(home); !errors.Is(err, folders.ErrNotAllowed) {
+		t.Fatalf("err = %v", err)
+	}
+	if p, err := e.svc.AddBoardFolder(d); err != nil || p != d {
+		t.Fatalf("p=%q err=%v", p, err)
+	}
+	if got := e.svc.CodeFolders("").Board; !reflect.DeepEqual(got, []string{d}) {
+		t.Fatalf("board = %v", got)
+	}
+	if err := e.svc.RemoveBoardFolder(d); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.svc.CodeFolders("").Board; len(got) != 0 {
+		t.Fatalf("board = %v", got)
 	}
 }

@@ -203,10 +203,11 @@ func (s *server) routes(mux *http.ServeMux) {
 		if err := decode(w, r, &in); err != nil {
 			return 0, nil, err
 		}
-		if err := s.svc.Chat(in.Selection, in.Message); err != nil {
+		added, err := s.svc.Chat(in.Selection, in.Message)
+		if err != nil {
 			return 0, nil, err
 		}
-		return 202, nil, nil
+		return 202, added, nil
 	}))
 	mux.HandleFunc("POST /api/chat/reset", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
 		var in struct{ Selection string }

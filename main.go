@@ -36,21 +36,19 @@ func main() {
 	os.Exit(run())
 }
 
-// checkWorkdir refuses to run from a dangerous working directory.
-func checkWorkdir(cfgPath string) error {
-	wd, err := os.Getwd()
-	if err != nil {
-		return fmt.Errorf("cannot determine working directory: %v", err)
-	}
-	if r, err := filepath.EvalSymlinks(wd); err == nil {
-		wd = r
-	}
+// resolveHome returns the user's home directory with symlinks resolved.
+func resolveHome() string {
 	home, _ := os.UserHomeDir()
 	if r, err := filepath.EvalSymlinks(home); err == nil {
 		home = r
 	}
+	return home
+}
+
+// protectedDirs lists the config and data directories, raw and
+// symlink-resolved, that Claude must never be given.
+func protectedDirs(cfgPath, storePath string) []string {
 	var protected []string
-	storePath, _ := store.DefaultPath()
 	for _, p := range []string{cfgPath, storePath} {
 		if p == "" {
 			continue
@@ -64,10 +62,18 @@ func checkWorkdir(cfgPath string) error {
 			protected = append(protected, r)
 		}
 	}
-	if folders.Unsafe(wd, home, protected) {
-		return fmt.Errorf("refusing to run from %s: start it from a project folder (Claude can read everything under the working directory).", wd)
+	return protected
+}
+
+// launchFolder returns wd as a validated code folder for this run, or "" and
+// a note saying why it is not used. Starting anywhere is allowed.
+func launchFolder(wd, home string, protected []string) (string, string) {
+	p, err := folders.Validate(wd, home, protected)
+	if err != nil {
+		reason := strings.TrimPrefix(err.Error(), folders.ErrNotAllowed.Error()+": ")
+		return "", fmt.Sprintf("tl-jira-view: not using %s as a code folder: %s", wd, reason)
 	}
-	return nil
+	return p, ""
 }
 
 func fail(format string, a ...any) int {
@@ -89,9 +95,6 @@ func run() int {
 		}
 		cfgPath = p
 	}
-	if err := checkWorkdir(cfgPath); err != nil {
-		return fail("%v", err)
-	}
 	cfg, err := config.Load(cfgPath)
 	if errors.Is(err, config.ErrNotFound) {
 		if err := config.WriteTemplate(cfgPath); err != nil {
@@ -102,11 +105,6 @@ func run() int {
 	}
 	if err != nil {
 		return fail("%v", err)
-	}
-
-	folder, err := os.Getwd()
-	if err != nil {
-		return fail("cannot determine working directory: %v", err)
 	}
 
 	jc := jira.New(cfg.JiraURL, cfg.JiraEmail, cfg.JiraToken, nil)
@@ -153,11 +151,31 @@ func run() int {
 	}
 
 	home, _ := os.UserHomeDir()
+	resolvedHome := resolveHome()
+	protected := protectedDirs(cfgPath, storePath)
+	var folder string
+	if wd, err := os.Getwd(); err != nil {
+		fmt.Fprintf(os.Stderr, "tl-jira-view: not using working directory as a code folder: %v\n", err)
+	} else {
+		var note string
+		folder, note = launchFolder(wd, resolvedHome, protected)
+		if note != "" {
+			fmt.Fprintln(os.Stderr, note)
+		}
+	}
+	// Fixed, empty working directory for Claude; inside the data dir, which
+	// is already covered by the read deny.
+	workspace := filepath.Join(filepath.Dir(storePath), "workspace")
+	if err := os.MkdirAll(workspace, 0o700); err != nil {
+		st.Close()
+		ln.Close()
+		return fail("cannot create workspace %s: %v", workspace, err)
+	}
 	hub := events.NewHub()
-	svc := app.New(jc, st, hub, folder)
+	svc := app.New(jc, st, hub, app.Folders{Launch: folder, Workspace: workspace, Home: resolvedHome, Protected: protected})
 	svc.SetRunner(&claude.Runner{
 		Bin:           cfg.ClaudeBin,
-		Dir:           folder,
+		Dir:           workspace,
 		Model:         cfg.ClaudeModel,
 		MCPURL:        fmt.Sprintf("http://127.0.0.1:%d/mcp", actualPort),
 		MCPToken:      mcpToken,
@@ -180,7 +198,7 @@ func run() int {
 	go func() { serveErr <- srv.Serve(ln) }()
 
 	url := fmt.Sprintf("http://127.0.0.1:%d/?key=%s", actualPort, uiToken)
-	fmt.Printf("tl-jira-view: %s → %s\n", folder, url)
+	fmt.Printf("tl-jira-view: %s\n", url)
 	if !*noOpen {
 		if err := openBrowser(url); err != nil {
 			log.Printf("could not open browser: %v", err)

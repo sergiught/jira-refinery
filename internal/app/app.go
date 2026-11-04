@@ -30,10 +30,13 @@ type JiraAPI interface {
 }
 
 type Service struct {
-	jira   JiraAPI
-	store  *store.Store
-	hub    *events.Hub
-	folder string
+	jira      JiraAPI
+	store     *store.Store
+	hub       *events.Hub
+	folder    string // launch folder, "" if none
+	workspace string // fixed Claude cwd; chat session key
+	home      string
+	protected []string // dirs Claude must never be given
 
 	mu sync.Mutex
 	c  cache
@@ -54,9 +57,17 @@ type Service struct {
 	progress  map[string]EpicProgress
 }
 
-func New(j JiraAPI, s *store.Store, h *events.Hub, folder string) *Service {
+// Folders configures code-folder handling: Launch is the run-only launch
+// folder ("" for none), Workspace the fixed Claude working directory, Home and
+// Protected the inputs to folders.Validate.
+type Folders struct {
+	Launch, Workspace, Home string
+	Protected               []string
+}
+
+func New(j JiraAPI, s *store.Store, h *events.Hub, f Folders) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Service{jira: j, store: s, hub: h, folder: folder, inFlight: map[string]bool{},
+	return &Service{jira: j, store: s, hub: h, folder: f.Launch, workspace: f.Workspace, home: f.Home, protected: f.Protected, inFlight: map[string]bool{},
 		rootCtx: ctx, rootCancel: cancel,
 		chatBusy: map[string]bool{}, active: map[string]context.CancelFunc{}, progress: map[string]EpicProgress{},
 		c: cache{children: map[string][]jira.Issue{}, tickets: map[string]ticketEntry{}}}

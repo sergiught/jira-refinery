@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"tl-jira-view/internal/claude"
+	"tl-jira-view/internal/folders"
 )
 
 // ClaudeRunner is the subset of claude.Runner the service needs.
@@ -66,43 +67,165 @@ func parseSelection(sel string) (kind, key string, err error) {
 	return kind, key, nil
 }
 
-func (s *Service) Chat(selection, message string) error {
+// Rejected is a folder named in a chat message that may not be used.
+type Rejected struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
+}
+
+// ChatAdded reports the folders a chat message added to its conversation.
+type ChatAdded struct {
+	Added    []string   `json:"added"`
+	Rejected []Rejected `json:"rejected"`
+}
+
+// FolderSet is the code folders visible to one conversation.
+type FolderSet struct {
+	Launch string   `json:"launch"`
+	Board  []string `json:"board"`
+	Chat   []string `json:"chat"`
+}
+
+// CodeFolders returns the launch folder, the current board's folders and the
+// selection's chat folders. Slices are never nil.
+func (s *Service) CodeFolders(selection string) FolderSet {
+	fs := FolderSet{Launch: s.folder, Board: []string{}, Chat: []string{}}
+	if id := s.CurrentBoard(); id != 0 {
+		if b, err := s.store.BoardFolders(id); err == nil && b != nil {
+			fs.Board = b
+		}
+	}
+	if selection != "" {
+		if c, err := s.store.ChatFolders(selection); err == nil && c != nil {
+			fs.Chat = c
+		}
+	}
+	return fs
+}
+
+// AddBoardFolder validates raw and saves it for the current board.
+func (s *Service) AddBoardFolder(raw string) (string, error) {
+	id := s.CurrentBoard()
+	if id == 0 {
+		return "", errors.New("no board open")
+	}
+	p, err := folders.Validate(raw, s.home, s.protected)
+	if err != nil {
+		return "", err
+	}
+	return p, s.store.AddBoardFolder(id, p)
+}
+
+// RemoveBoardFolder forgets a saved folder of the current board.
+func (s *Service) RemoveBoardFolder(path string) error {
+	id := s.CurrentBoard()
+	if id == 0 {
+		return errors.New("no board open")
+	}
+	return s.store.RemoveBoardFolder(id, path)
+}
+
+// effectiveDirs is launch + board + chat folders, de-duplicated, each
+// re-validated so vanished or newly forbidden folders are skipped.
+func (s *Service) effectiveDirs(selection string) []string {
+	fs := s.CodeFolders(selection)
+	all := append(append([]string{fs.Launch}, fs.Board...), fs.Chat...)
+	var out []string
+	seen := map[string]bool{}
+	for _, p := range all {
+		if p == "" {
+			continue
+		}
+		v, err := folders.Validate(p, s.home, s.protected)
+		if err != nil || seen[v] {
+			continue
+		}
+		seen[v] = true
+		out = append(out, v)
+	}
+	return out
+}
+
+// addChatFolders saves valid folders named in message. Tokens that do not
+// exist are ignored (probably prose); forbidden ones are reported.
+func (s *Service) addChatFolders(selection, message string) (ChatAdded, error) {
+	res := ChatAdded{Added: []string{}, Rejected: []Rejected{}}
+	have := map[string]bool{}
+	saved, err := s.store.ChatFolders(selection)
+	if err != nil {
+		return res, err
+	}
+	for _, p := range saved {
+		have[p] = true
+	}
+	for _, tok := range folders.FindPaths(message) {
+		p, err := folders.Validate(tok, s.home, s.protected)
+		switch {
+		case errors.Is(err, folders.ErrMissing):
+		case err != nil:
+			reason := strings.TrimPrefix(err.Error(), folders.ErrNotAllowed.Error()+": ")
+			res.Rejected = append(res.Rejected, Rejected{Path: tok, Reason: reason})
+		case !have[p]:
+			if err := s.store.AddChatFolder(selection, p); err != nil {
+				return res, err
+			}
+			have[p] = true
+			res.Added = append(res.Added, p)
+		}
+	}
+	return res, nil
+}
+
+func (s *Service) Chat(selection, message string) (ChatAdded, error) {
+	var none ChatAdded
 	kind, key, err := parseSelection(selection)
 	if err != nil {
-		return err
+		return none, err
 	}
 	r, err := s.getRunner()
 	if err != nil {
-		return err
+		return none, err
 	}
 	summary := ""
 	if is, ok := s.CachedIssue(key); ok {
 		summary = is.Summary
 	}
-	resume, err := s.store.Session(s.folder, selection)
+	resume, err := s.store.Session(s.workspace, selection)
 	if err != nil {
-		return err
+		return none, err
 	}
 	s.asyncMu.Lock()
 	if s.chatBusy[selection] {
 		s.asyncMu.Unlock()
-		return ErrBusy
+		return none, ErrBusy
 	}
 	s.chatBusy[selection] = true
 	s.asyncMu.Unlock()
 
+	added, err := s.addChatFolders(selection, message)
+	if err != nil {
+		s.releaseChat(selection)
+		return none, err
+	}
+	dirs := s.effectiveDirs(selection)
+	line := "No code folders are available in this conversation; answer from JIRA only."
+	if len(dirs) > 0 {
+		line = "Code folders you can read: " + strings.Join(dirs, ", ") + "."
+	}
+
 	req := claude.Request{
 		Mode:          claude.ModeChat,
-		Prompt:        fmt.Sprintf("Current selection: %s %s %q. Use the tljv tools to read it.\n\n%s", kind, key, summary, message),
+		Prompt:        fmt.Sprintf("Current selection: %s %s %q. Use the tljv tools to read it.\n%s\n\n%s", kind, key, summary, line, message),
 		AppendSystem:  ChatSystemPrompt,
 		ResumeSession: resume,
+		AddDirs:       dirs,
 	}
 	ok := s.spawn(func() { s.runChat(r, selection, req) })
 	if !ok {
 		s.releaseChat(selection)
-		return errClosed
+		return none, errClosed
 	}
-	return nil
+	return added, nil
 }
 
 func (s *Service) releaseChat(selection string) {
@@ -119,7 +242,7 @@ func (s *Service) runChat(r ClaudeRunner, selection string, req claude.Request) 
 	})
 	if err == nil {
 		if res.SessionID != "" {
-			if serr := s.store.SetSession(s.folder, selection, res.SessionID); serr != nil {
+			if serr := s.store.SetSession(s.workspace, selection, res.SessionID); serr != nil {
 				err = serr
 			}
 		}
@@ -155,5 +278,8 @@ func (s *Service) ResetChat(selection string) error {
 	if busy {
 		return ErrBusy
 	}
-	return s.store.DeleteSession(s.folder, selection)
+	if err := s.store.ClearChatFolders(selection); err != nil {
+		return err
+	}
+	return s.store.DeleteSession(s.workspace, selection)
 }

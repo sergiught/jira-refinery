@@ -22,6 +22,7 @@ type env struct {
 	fake *jiratest.Fake
 	st   *store.Store
 	hub  *events.Hub
+	home string
 }
 
 func setup(t *testing.T) *env {
@@ -40,7 +41,8 @@ func setup(t *testing.T) *env {
 	}
 	t.Cleanup(func() { st.Close() })
 	hub := events.NewHub()
-	return &env{New(c, st, hub, "/tmp/folder"), fake, st, hub}
+	home := t.TempDir()
+	return &env{New(c, st, hub, Folders{Workspace: "/tmp/workspace", Home: home}), fake, st, hub, home}
 }
 
 func (e *env) open(t *testing.T) {
