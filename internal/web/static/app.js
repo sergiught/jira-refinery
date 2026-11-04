@@ -89,6 +89,7 @@ function setupKeys() {
       return;
     }
     if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+    if (document.querySelector("dialog[open]")) return; // keys inside a dialog must not move or clear the selection behind it
     if (e.key === "ArrowDown") {
       e.preventDefault();
       moveSelection(1);
