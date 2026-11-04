@@ -719,3 +719,91 @@ func TestCodeFoldersMarksUnusable(t *testing.T) {
 		t.Fatalf("board = %+v", fs.Board)
 	}
 }
+
+func standupRunner(text string) *fakeRunner {
+	return &fakeRunner{fn: func(_ context.Context, _ claude.Request, _ func(claude.Event)) (claude.Result, error) {
+		b, _ := json.Marshal(map[string]string{"standup": text})
+		return claude.Result{Structured: b}, nil
+	}}
+}
+
+func TestGenerateStandupSaves(t *testing.T) {
+	fr := standupRunner("Done: X")
+	e := withRunner(t, fr)
+	ch, _ := e.hub.Subscribe()
+	if err := e.svc.GenerateStandup("PAY-1"); err != nil {
+		t.Fatal(err)
+	}
+	ev := waitEvent(t, ch, "epic.standup")
+	if m, _ := ev.Data.(map[string]any); m["epic_key"] != "PAY-1" || m["error"] != nil {
+		t.Fatalf("event = %+v", ev.Data)
+	}
+	views, err := e.svc.Epics()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got *store.EpicStandup
+	for _, v := range views {
+		if v.Epic.Key == "PAY-1" {
+			got = v.Standup
+		}
+	}
+	if got == nil || got.Text != "Done: X" {
+		t.Fatalf("standup = %+v", got)
+	}
+	rs := fr.requests()
+	if len(rs) != 1 || rs[0].AppendSystem != StandupSystemPrompt || rs[0].Mode != claude.ModeStructured {
+		t.Fatalf("reqs = %+v", rs)
+	}
+	p := rs[0].Prompt
+	for _, k := range []string{"PAY-4", "PAY-5", "PAY-6", "PAY-7", "PAY-8"} {
+		if !strings.Contains(p, k) {
+			t.Errorf("prompt missing %s: %s", k, p)
+		}
+	}
+	if !strings.Contains(p, "stuck") || !strings.Contains(p, "blocked by PAY-4") {
+		t.Fatalf("prompt = %s", p)
+	}
+}
+
+func TestGenerateStandupBusy(t *testing.T) {
+	release := make(chan struct{})
+	e := withRunner(t, &fakeRunner{fn: func(ctx context.Context, _ claude.Request, _ func(claude.Event)) (claude.Result, error) {
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+		return claude.Result{}, nil
+	}})
+	t.Cleanup(func() { close(release) })
+	if err := e.svc.GenerateStandup("PAY-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.GenerateStandup("PAY-1"); !errors.Is(err, ErrBusy) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestGenerateStandupUnknown(t *testing.T) {
+	e := withRunner(t, &fakeRunner{})
+	for _, k := range []string{"NOPE-1", OrphansKey} {
+		if err := e.svc.GenerateStandup(k); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("%s: err = %v", k, err)
+		}
+	}
+}
+
+func TestGenerateStandupEmpty(t *testing.T) {
+	e := withRunner(t, standupRunner(""))
+	ch, _ := e.hub.Subscribe()
+	if err := e.svc.GenerateStandup("PAY-1"); err != nil {
+		t.Fatal(err)
+	}
+	ev := waitEvent(t, ch, "epic.standup")
+	if m, _ := ev.Data.(map[string]any); m["error"] == nil || m["epic_key"] != "PAY-1" {
+		t.Fatalf("event = %+v", ev.Data)
+	}
+	if s, err := e.st.Standup("PAY-1"); err != nil || s != nil {
+		t.Fatalf("saved = %+v %v", s, err)
+	}
+}

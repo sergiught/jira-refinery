@@ -30,6 +30,17 @@ func WorkDays(from, now time.Time) int {
 	return n
 }
 
+// PrevWorkdayStart is local midnight at the start of the Mon-Fri day before
+// now's date, skipping weekends.
+func PrevWorkdayStart(now time.Time) time.Time {
+	y, m, d := now.Date()
+	day := time.Date(y, m, d, 0, 0, 0, 0, now.Location()).AddDate(0, 0, -1)
+	for day.Weekday() == time.Saturday || day.Weekday() == time.Sunday {
+		day = day.AddDate(0, 0, -1)
+	}
+	return day
+}
+
 type Timing struct {
 	StatusSince          time.Time
 	CycleStart, CycleEnd *time.Time

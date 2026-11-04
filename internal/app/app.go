@@ -53,11 +53,12 @@ type Service struct {
 	rootCancel context.CancelFunc
 	wg         sync.WaitGroup
 
-	asyncMu   sync.Mutex
-	chatBusy  map[string]bool
-	active    map[string]context.CancelFunc // epics being assessed
-	allCancel context.CancelFunc            // non-nil while an assess-all runs
-	progress  map[string]EpicProgress
+	asyncMu     sync.Mutex
+	chatBusy    map[string]bool
+	standupBusy map[string]bool
+	active      map[string]context.CancelFunc // epics being assessed
+	allCancel   context.CancelFunc            // non-nil while an assess-all runs
+	progress    map[string]EpicProgress
 }
 
 // Folders configures code-folder handling: Launch is the run-only launch
@@ -72,7 +73,7 @@ func New(j JiraAPI, s *store.Store, h *events.Hub, f Folders) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Service{jira: j, store: s, hub: h, folder: f.Launch, workspace: f.Workspace, home: f.Home, protected: f.Protected, inFlight: map[string]bool{},
 		rootCtx: ctx, rootCancel: cancel,
-		chatBusy: map[string]bool{}, active: map[string]context.CancelFunc{}, progress: map[string]EpicProgress{},
+		chatBusy: map[string]bool{}, standupBusy: map[string]bool{}, active: map[string]context.CancelFunc{}, progress: map[string]EpicProgress{},
 		c: cache{children: map[string][]jira.Issue{}, tickets: map[string]ticketEntry{}}}
 }
 
@@ -225,6 +226,7 @@ type EpicView struct {
 	Epic    jira.Issue
 	Health  board.Health
 	Summary *store.EpicSummary
+	Standup *store.EpicStandup
 	// Assessment is the epic's own description verdict, if any.
 	Assessment *store.Assessment
 	Stale      bool
@@ -244,7 +246,11 @@ func (s *Service) Epics() ([]EpicView, error) {
 		if err != nil {
 			return nil, err
 		}
-		ev := EpicView{Epic: e, Health: board.EpicHealth(rows), Summary: sum}
+		sd, err := s.store.Standup(e.Key)
+		if err != nil {
+			return nil, err
+		}
+		ev := EpicView{Epic: e, Health: board.EpicHealth(rows), Summary: sum, Standup: sd}
 		own, err := s.store.Assessments(e.Key)
 		if err != nil {
 			return nil, err

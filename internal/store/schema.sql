@@ -52,4 +52,5 @@ CREATE TABLE IF NOT EXISTS chat_folders (
   added_at TEXT NOT NULL,
   PRIMARY KEY (selection, path)
 );
+CREATE TABLE IF NOT EXISTS epic_standups(epic_key TEXT PRIMARY KEY, text TEXT NOT NULL, created_at TEXT NOT NULL);
 PRAGMA user_version = 1;

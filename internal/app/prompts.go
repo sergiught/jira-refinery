@@ -11,3 +11,7 @@ const SummarySystemPrompt = "You summarise the readiness of a JIRA epic for a te
 const assessSchema = `{"type":"object","properties":{"items":{"type":"array","items":{"type":"object","properties":{"key":{"type":"string"},"verdict":{"enum":["ready","not_ready"]},"missing":{"type":"array","items":{"enum":["context","acceptance_criteria","clear_ask"]}},"reason":{"type":"string"}},"required":["key","verdict","missing","reason"]}}},"required":["items"]}`
 
 const summarySchema = `{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"]}`
+
+const StandupSystemPrompt = "You write a short standup update for a tech lead about one JIRA epic, from its ticket list. Plain text, no markdown, paragraphs separated by blank lines: what moved since the previous working day, what is in progress, and what needs attention (stuck or blocked tickets, with their keys). Be concise and specific; do not invent facts."
+
+const standupSchema = `{"type":"object","properties":{"standup":{"type":"string"}},"required":["standup"]}`

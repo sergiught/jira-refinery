@@ -137,6 +137,9 @@ func (s *server) routes(mux *http.ServeMux) {
 		v, err := s.svc.EpicStats(r.PathValue("key"))
 		return 200, v, err
 	}))
+	mux.HandleFunc("POST /api/epics/{key}/standup", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		return 202, nil, s.svc.GenerateStandup(r.PathValue("key"))
+	}))
 	mux.HandleFunc("GET /api/tickets/{key}", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
 		v, err := s.svc.Ticket(r.Context(), r.PathValue("key"))
 		return 200, v, err

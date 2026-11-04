@@ -32,6 +32,11 @@ type EpicSummary struct {
 	CreatedAt        time.Time
 }
 
+type EpicStandup struct {
+	EpicKey, Text string
+	CreatedAt     time.Time
+}
+
 type Draft struct {
 	ID                                                           int64
 	EpicKey, IssueTypeID, Summary, DescriptionMD, Priority, Size string
@@ -158,6 +163,31 @@ func (s *Store) EpicSummary(epicKey string) (*EpicSummary, error) {
 	var c string
 	err := s.db.QueryRow(`SELECT epic_key,summary,created_at FROM epic_summaries WHERE epic_key=?`, epicKey).
 		Scan(&e.EpicKey, &e.Summary, &c)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if e.CreatedAt, err = parseTS(c); err != nil {
+		return nil, err
+	}
+	return &e, nil
+}
+
+func (s *Store) SaveStandup(e EpicStandup) error {
+	_, err := s.db.Exec(`INSERT INTO epic_standups(epic_key,text,created_at) VALUES(?,?,?)
+ON CONFLICT(epic_key) DO UPDATE SET text=excluded.text, created_at=excluded.created_at`,
+		e.EpicKey, e.Text, ts(e.CreatedAt))
+	return err
+}
+
+// Standup returns nil, nil if none exists.
+func (s *Store) Standup(epicKey string) (*EpicStandup, error) {
+	var e EpicStandup
+	var c string
+	err := s.db.QueryRow(`SELECT epic_key,text,created_at FROM epic_standups WHERE epic_key=?`, epicKey).
+		Scan(&e.EpicKey, &e.Text, &c)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

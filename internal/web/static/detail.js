@@ -134,6 +134,8 @@ function renderOverview() {
       body.append(el("p", { class: "none", text: "Not assessed yet" }));
     }
   }
+  const sd = ev.Standup;
+  body.append(sectionHead("Standup", sd ? "\u00b7 generated " + relTime(sd.CreatedAt) : "", "sparkle"), standupCard(e.Key, sd));
   body.append(sectionHead("Health"), healthCard(h));
   if (!orphan) {
     const stats = el("div", { class: "estats" });
@@ -227,7 +229,60 @@ function healthCard(h) {
   return el("div", { class: "card hov" }, [bar, legend, stats]);
 }
 
+// Epic keys with a standup run in flight; cleared by the epic.standup event or a failed POST.
+const standupPending = new Set();
+
+function standupCard(epicKey, sd) {
+  const pending = standupPending.has(epicKey);
+  const gen = el("button", { class: "btn btn--sm", attrs: { type: "button", id: "standup-gen" } }, [icon(pending ? "spin" : "sparkle"), text(pending ? "Writing\u2026" : sd ? "Regenerate" : "Generate")]);
+  gen.disabled = pending;
+  gen.addEventListener("click", async () => {
+    standupPending.add(epicKey);
+    toast("", "standup");
+    if (state.epicKey === epicKey && !state.ticketKey) renderDetail().catch(() => {});
+    try {
+      await api.post("/api/epics/" + encodeURIComponent(epicKey) + "/standup");
+    } catch (e) {
+      standupPending.delete(epicKey);
+      if (e.code !== "jira_auth") toast(e.message, "standup", true);
+      if (state.epicKey === epicKey && !state.ticketKey) renderDetail().catch(() => {});
+    }
+  });
+  const actions = el("div", { class: "actions" }, [gen]);
+  const card = el("div", { class: "card standup" });
+  if (sd && sd.Text) {
+    const copy = el("button", { class: "btn btn--sm", attrs: { type: "button", id: "standup-copy" } }, [icon("check"), text("Copy")]);
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(sd.Text);
+        toast("Copied", "standup", false, 2000);
+      } catch (_) {
+        toast("Could not copy", "standup", true);
+      }
+    });
+    actions.append(copy);
+    const prose = el("div", { class: "prose standup__text" });
+    for (const para of sd.Text.split(/\n\s*\n/)) if (para.trim()) prose.append(el("p", { text: para.trim() }));
+    card.append(prose);
+  } else {
+    card.append(el("p", { class: "none", text: "No standup yet" }));
+  }
+  card.append(actions);
+  return card;
+}
+
 export function onDetailEvent(type, d) {
+  if (type === "epic.standup" && d) {
+    standupPending.delete(d.epic_key);
+    if (d.error) toast(d.epic_key + ": standup failed. " + d.error, "standup", true);
+    loadEpics()
+      .then(() => {
+        if (d.epic_key !== state.epicKey || state.ticketKey) return;
+        if (state.draftId || document.querySelector("dialog[open]")) return; // same guard as reload(): never rebuild an open editor or dialog
+        return renderDetail();
+      })
+      .catch(() => {});
+  }
   if (type === "draft.deleted" && d && state.draftId && (d.id === state.draftId || d.ID === state.draftId)) set({ draftId: null });
   if (type === "edit.proposed" && d) staleSeen.delete(d.key);
   if (type === "edit.proposed" && d && state.ticketKey && d.key === state.ticketKey) renderDetail().catch(() => {});

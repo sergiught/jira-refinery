@@ -680,3 +680,6 @@ button.srow:hover{background:var(--bg-hover)}
 button.srow:focus-visible{outline:2px solid var(--accent-ring);outline-offset:1px}
 .srow__s{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .srow__m{flex:none;color:var(--text-3)}
+.standup { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+.standup .none { margin: 0; }
+.standup__text p { white-space: pre-line; }

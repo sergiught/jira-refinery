@@ -552,3 +552,20 @@ func TestEpicStatsAPI(t *testing.T) {
 		t.Fatalf("unknown: %d %s", resp.StatusCode, body)
 	}
 }
+
+func TestStandupAPI(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	br := &blockRunner{release: make(chan struct{})}
+	e.svc.SetRunner(br)
+	t.Cleanup(func() { close(br.release) })
+	if resp, b := e.do(t, "POST", "/api/epics/NOPE-1/standup", ""); resp.StatusCode != 404 {
+		t.Fatalf("unknown: %d %s", resp.StatusCode, b)
+	}
+	if resp, b := e.do(t, "POST", "/api/epics/PAY-1/standup", ""); resp.StatusCode != 202 {
+		t.Fatalf("first: %d %s", resp.StatusCode, b)
+	}
+	if resp, b := e.do(t, "POST", "/api/epics/PAY-1/standup", ""); resp.StatusCode != 409 {
+		t.Fatalf("busy: %d %s", resp.StatusCode, b)
+	}
+}

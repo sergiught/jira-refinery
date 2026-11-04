@@ -79,3 +79,21 @@ func TestApplyTimingStuck(t *testing.T) {
 	check("new", now.AddDate(0, 0, -30), false)
 	check("done", now.AddDate(0, 0, -30), false)
 }
+
+func TestPrevWorkdayStart(t *testing.T) {
+	z := time.FixedZone("X", 2*3600)
+	cases := []struct {
+		name      string
+		now, want time.Time
+	}{
+		{"tue", time.Date(2026, 11, 3, 15, 0, 0, 0, z), time.Date(2026, 11, 2, 0, 0, 0, 0, z)},
+		{"mon", time.Date(2026, 11, 2, 9, 0, 0, 0, z), time.Date(2026, 10, 30, 0, 0, 0, 0, z)},
+		{"sun", time.Date(2026, 11, 8, 9, 0, 0, 0, z), time.Date(2026, 11, 6, 0, 0, 0, 0, z)},
+		{"sat", time.Date(2026, 11, 7, 9, 0, 0, 0, z), time.Date(2026, 11, 6, 0, 0, 0, 0, z)},
+	}
+	for _, c := range cases {
+		if got := PrevWorkdayStart(c.now); !got.Equal(c.want) {
+			t.Errorf("%s: got %v want %v", c.name, got, c.want)
+		}
+	}
+}

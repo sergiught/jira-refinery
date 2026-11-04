@@ -436,3 +436,87 @@ func (s *Service) summarize(ctx context.Context, r ClaudeRunner, epic string) er
 	s.publish("epic.summary", map[string]any{"epic_key": epic})
 	return nil
 }
+
+// GenerateStandup asks Claude for a standup update on an epic and saves it.
+// It returns once the run is spawned; the result arrives as epic.standup.
+func (s *Service) GenerateStandup(epicKey string) error {
+	s.mu.Lock()
+	epic, ok := s.c.hasEpic(epicKey)
+	s.mu.Unlock()
+	if !ok {
+		return fmt.Errorf("epic %s: %w", epicKey, store.ErrNotFound)
+	}
+	r, err := s.getRunner()
+	if err != nil {
+		return err
+	}
+	s.asyncMu.Lock()
+	if s.standupBusy[epicKey] {
+		s.asyncMu.Unlock()
+		return ErrBusy
+	}
+	s.standupBusy[epicKey] = true
+	s.asyncMu.Unlock()
+	release := func() {
+		s.asyncMu.Lock()
+		delete(s.standupBusy, epicKey)
+		s.asyncMu.Unlock()
+	}
+	if !s.spawn(func() {
+		defer release()
+		ev := map[string]any{"epic_key": epicKey}
+		if err := s.standup(s.rootCtx, r, epic); err != nil {
+			ev["error"] = s.chatErrMessage(err)
+		}
+		s.publish("epic.standup", ev)
+	}) {
+		release()
+		return errClosed
+	}
+	return nil
+}
+
+func (s *Service) standup(ctx context.Context, r ClaudeRunner, epic jira.Issue) error {
+	rows, err := s.EpicRows(epic.Key)
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	prev := board.PrevWorkdayStart(now)
+	var b strings.Builder
+	fmt.Fprintf(&b, "Epic %s — %s\nToday is %s. Changed since = moved into its current status on or after %s.\n\nTickets (key | summary | status | assignee | days in status | flags):\n",
+		epic.Key, epic.Summary, now.Format("Mon 2006-01-02"), prev.Format("Mon 2006-01-02"))
+	for _, row := range nonDraft(rows) {
+		is := row.Issue
+		assignee := is.Assignee
+		if assignee == "" {
+			assignee = "Unassigned"
+		}
+		fmt.Fprintf(&b, "%s | %s | %s | %s | %dd in status", is.Key, is.Summary, is.Status, assignee, row.DaysInStatus)
+		if row.Stuck {
+			b.WriteString(" | stuck")
+		}
+		if len(is.BlockedBy) > 0 {
+			b.WriteString(" | blocked by " + strings.Join(is.BlockedBy, ","))
+		}
+		if row.StatusSince != nil && !row.StatusSince.Before(prev) {
+			b.WriteString(" | changed since " + prev.Format("Mon 2006-01-02"))
+		}
+		b.WriteString("\n")
+	}
+	res, err := r.Run(ctx, claude.Request{Mode: claude.ModeStructured, Prompt: b.String(),
+		AppendSystem: StandupSystemPrompt, JSONSchema: json.RawMessage(standupSchema)}, func(claude.Event) {})
+	if err != nil {
+		return err
+	}
+	var out struct {
+		Standup string `json:"standup"`
+	}
+	if err := json.Unmarshal(res.Structured, &out); err != nil {
+		return fmt.Errorf("parse standup result: %w", err)
+	}
+	if strings.TrimSpace(out.Standup) == "" {
+		return errors.New("empty standup")
+	}
+	return s.store.SaveStandup(store.EpicStandup{EpicKey: epic.Key, Text: out.Standup, CreatedAt: time.Now().UTC()})
+}
