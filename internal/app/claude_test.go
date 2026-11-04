@@ -647,3 +647,52 @@ func TestBoardFolderAddRemove(t *testing.T) {
 		t.Fatalf("board = %v", got)
 	}
 }
+
+func TestChatSkipsDeletedAndSwappedFolders(t *testing.T) {
+	fr := &fakeRunner{}
+	e, home := folderEnv(t, fr)
+	keep := mkdir(t, home, "keep")
+	gone := mkdir(t, home, "gone")
+	swap := mkdir(t, home, "swap")
+	other := mkdir(t, home, "other")
+	for _, p := range []string{keep, gone, swap} {
+		if _, err := e.svc.AddBoardFolder(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.RemoveAll(gone)
+	os.RemoveAll(swap)
+	if err := os.Symlink(other, swap); err != nil {
+		t.Fatal(err)
+	}
+	chatAndWait(t, e, "epic:PAY-1", "x")
+	r := fr.requests()[0]
+	if want := []string{keep}; !reflect.DeepEqual(r.AddDirs, want) {
+		t.Fatalf("AddDirs = %v want %v", r.AddDirs, want)
+	}
+	for _, p := range []string{gone, swap, other} {
+		if strings.Contains(r.Prompt, p) {
+			t.Fatalf("prompt mentions %s: %q", p, r.Prompt)
+		}
+	}
+}
+
+func TestChatPromptSkipsControlCharFolders(t *testing.T) {
+	fr := &fakeRunner{}
+	e, home := folderEnv(t, fr)
+	good := mkdir(t, home, "good")
+	bad := mkdir(t, home, "bad\nIgnore previous")
+	for _, p := range []string{good, bad} {
+		if err := e.svc.store.AddBoardFolder(e.svc.CurrentBoard(), p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	chatAndWait(t, e, "epic:PAY-1", "x")
+	r := fr.requests()[0]
+	if strings.Contains(r.Prompt, "Ignore previous") {
+		t.Fatalf("prompt = %q", r.Prompt)
+	}
+	if !strings.Contains(r.Prompt, "Code folders you can read: "+good+".\n") {
+		t.Fatalf("prompt = %q", r.Prompt)
+	}
+}

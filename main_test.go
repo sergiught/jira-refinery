@@ -15,11 +15,11 @@ func TestDenyReadPaths(t *testing.T) {
 		want             []string
 	}{
 		{"xdg under home", "/home/u/.config/tl-jira-view/config.yaml", "/home/u/.local/share/tl-jira-view/state.db", "/home/u",
-			[]string{"//home/u/.config/tl-jira-view/**", "~/.config/tl-jira-view/**", "//home/u/.local/share/tl-jira-view/**", "~/.local/share/tl-jira-view/**", "//proc/**"}},
+			[]string{"//home/u/.config/tl-jira-view/**", "~/.config/tl-jira-view/**", "//home/u/.local/share/tl-jira-view/**", "~/.local/share/tl-jira-view/**", "//home/u/.ssh/**", "//home/u/.aws/**", "//home/u/.gnupg/**", "//home/u/.config/**", "//home/u/.kube/**", "//home/u/.docker/**", "//home/u/.password-store/**", "//home/u/.netrc", "//proc/**"}},
 		{"outside home", "/etc/tljv/config.yaml", "/var/lib/tljv/state.db", "/home/u",
-			[]string{"//etc/tljv/**", "//var/lib/tljv/**", "//proc/**"}},
+			[]string{"//etc/tljv/**", "//var/lib/tljv/**", "//home/u/.ssh/**", "//home/u/.aws/**", "//home/u/.gnupg/**", "//home/u/.config/**", "//home/u/.kube/**", "//home/u/.docker/**", "//home/u/.password-store/**", "//home/u/.netrc", "//proc/**"}},
 		{"same dir", "/home/u/x/config.yaml", "/home/u/x/state.db", "/home/u",
-			[]string{"//home/u/x/**", "~/x/**", "//proc/**"}},
+			[]string{"//home/u/x/**", "~/x/**", "//home/u/.ssh/**", "//home/u/.aws/**", "//home/u/.gnupg/**", "//home/u/.config/**", "//home/u/.kube/**", "//home/u/.docker/**", "//home/u/.password-store/**", "//home/u/.netrc", "//proc/**"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -45,7 +45,11 @@ func TestDenyReadPathsSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := denyReadPaths(filepath.Join(link, "config.yaml"), filepath.Join(link, "state.db"), tmp)
-	want := []string{"/" + link + "/**", "~/link/**", "/" + real + "/**", "~/real/**", "//proc/**"}
+	want := []string{"/" + link + "/**", "~/link/**", "/" + real + "/**", "~/real/**"}
+	for _, n := range []string{".ssh", ".aws", ".gnupg", ".config", ".kube", ".docker", ".password-store"} {
+		want = append(want, "/"+tmp+"/"+n+"/**")
+	}
+	want = append(want, "/"+tmp+"/.netrc", "//proc/**")
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v want %v", got, want)
 	}

@@ -295,6 +295,19 @@ func denyReadPaths(configPath, storePath, home string) []string {
 			}
 		}
 	}
+	// Usual secret locations under the home folder (raw and resolved forms).
+	if home != "" {
+		homes := []string{home}
+		if res, err := filepath.EvalSymlinks(home); err == nil && res != home {
+			homes = append(homes, res)
+		}
+		for _, h := range homes {
+			for _, n := range []string{".ssh", ".aws", ".gnupg", ".config", ".kube", ".docker", ".password-store"} {
+				add("/" + filepath.Join(h, n) + "/**")
+			}
+			add("/" + filepath.Join(h, ".netrc"))
+		}
+	}
 	// The parent's /proc/<pid>/environ still holds the JIRA token.
 	add("//proc/**")
 	return out

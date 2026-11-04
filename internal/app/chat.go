@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode"
 
 	"tl-jira-view/internal/claude"
 	"tl-jira-view/internal/folders"
@@ -148,7 +149,7 @@ func (s *Service) effectiveDirs(selection string) []string {
 			continue
 		}
 		v, err := folders.Validate(p, s.home, s.protected)
-		if err != nil || seen[v] {
+		if err != nil || v != p || seen[v] {
 			continue
 		}
 		seen[v] = true
@@ -220,8 +221,14 @@ func (s *Service) Chat(selection, message string) (ChatAdded, error) {
 	}
 	dirs := s.effectiveDirs(selection)
 	line := "No code folders are available in this conversation; answer from JIRA only."
-	if len(dirs) > 0 {
-		line = "Code folders you can read: " + strings.Join(dirs, ", ") + "."
+	var shown []string
+	for _, d := range dirs {
+		if strings.IndexFunc(d, unicode.IsControl) < 0 {
+			shown = append(shown, d)
+		}
+	}
+	if len(shown) > 0 {
+		line = "Code folders you can read: " + strings.Join(shown, ", ") + "."
 	}
 
 	req := claude.Request{
@@ -289,8 +296,8 @@ func (s *Service) ResetChat(selection string) error {
 	if busy {
 		return ErrBusy
 	}
-	if err := s.store.ClearChatFolders(selection); err != nil {
+	if err := s.store.DeleteSession(s.workspace, selection); err != nil {
 		return err
 	}
-	return s.store.DeleteSession(s.workspace, selection)
+	return s.store.ClearChatFolders(selection)
 }
