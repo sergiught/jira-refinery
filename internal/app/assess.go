@@ -492,7 +492,10 @@ func (s *Service) standup(ctx context.Context, r ClaudeRunner, epic jira.Issue) 
 		if strings.TrimSpace(assignee) == "" {
 			assignee = "Unassigned"
 		}
-		fmt.Fprintf(&b, "%s | %s | %s | %s | %dd in status", is.Key, flatten(is.Summary), is.Status, assignee, row.DaysInStatus)
+		fmt.Fprintf(&b, "%s | %s | %s | %s", is.Key, flatten(is.Summary), is.Status, assignee)
+		if row.StatusSince != nil {
+			fmt.Fprintf(&b, " | %dd in status", row.DaysInStatus)
+		}
 		if row.Stuck {
 			b.WriteString(" | stuck")
 		}

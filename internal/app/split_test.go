@@ -58,6 +58,17 @@ func TestSplitTicketNoParent(t *testing.T) {
 	}
 }
 
+func TestSplitTicketParentNotOnBoard(t *testing.T) {
+	e := withRunner(t, splitRunner(splitJSON(piece("A", "S"), piece("B", "M"))))
+	e.svc.mu.Lock()
+	e.svc.c.epics = nil
+	e.svc.mu.Unlock()
+	_, err := e.svc.SplitTicket(context.Background(), "PAY-12")
+	if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "ticket's parent epic not on board") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 func TestSplitTicketBadOutput(t *testing.T) {
 	for name, out := range map[string]json.RawMessage{
 		"one piece":     splitJSON(piece("A", "S")),

@@ -179,7 +179,7 @@ func (s *Service) loadTimings(ctx context.Context, children map[string][]jira.Is
 	now := time.Now()
 	for _, kids := range children {
 		for _, k := range kids {
-			if k.StatusCategory == "new" || k.StatusCategory == "done" && now.Sub(k.Updated) > doneWindow {
+			if k.StatusCategory == "new" || (k.StatusCategory == "done" && now.Sub(k.Updated) > doneWindow) {
 				continue
 			}
 			eligible = append(eligible, k)
@@ -308,6 +308,7 @@ func (s *Service) EpicRows(epicKey string) ([]board.Row, error) {
 	kids := append([]jira.Issue(nil), s.c.children[epicKey]...)
 	timings := s.c.timings
 	s.mu.Unlock()
+	now := time.Now()
 	assess, err := s.store.Assessments(epicKey)
 	if err != nil {
 		return nil, err
@@ -320,7 +321,7 @@ func (s *Service) EpicRows(epicKey string) ([]board.Row, error) {
 			r.Stale = k.Updated.After(a.IssueUpdated)
 		}
 		if t, ok := timings[k.Key]; ok {
-			r.ApplyTiming(t, time.Now())
+			r.ApplyTiming(t, now)
 		}
 		rows = append(rows, r)
 	}

@@ -2,7 +2,7 @@ import { api, events } from "./api.js";
 import { state, set, subscribe, hooks } from "./state.js";
 import { loadEpics, renderEpics } from "./epics.js";
 import { loadTickets, renderTickets, moveSelection } from "./tickets.js";
-import { renderDetail, onDetailEvent } from "./detail.js";
+import { renderDetail, onDetailEvent, resetStandup } from "./detail.js";
 import { initAssess, onAssessEvent, loadAssessStatus } from "./assess.js";
 import { initFolders, setHome, loadFolders } from "./folders.js";
 import { initChat, onChatEvent, resetRunning } from "./chat.js";
@@ -134,9 +134,11 @@ async function reload() {
 
 // refreshNow reloads from JIRA quietly: no toast, no error banner; the board.loaded event re-renders.
 let refreshing = false;
+let lastRefresh = Date.now();
 export async function refreshNow() {
   if (refreshing) return;
   refreshing = true;
+  lastRefresh = Date.now();
   try {
     await api.post("/api/refresh");
   } catch (e) {
@@ -149,6 +151,9 @@ window.refreshNow = refreshNow;
 setInterval(() => {
   if (document.visibilityState === "visible") refreshNow();
 }, 5 * 60 * 1000);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && Date.now() - lastRefresh > 5 * 60 * 1000) refreshNow();
+});
 
 async function main() {
   $("board-picker").addEventListener("change", (e) => guarded(() => api.post("/api/board", { id: Number(e.target.value) })));
@@ -163,7 +168,7 @@ async function main() {
   initChat();
   events(
     (type, data) => {
-      if (type === "board.loaded") guarded(reload);
+      if (type === "board.loaded") reload().catch((e) => console.warn("reload failed:", e.message));
       if (type.startsWith("draft.")) guarded(loadTickets);
       onDetailEvent(type, data);
       onAssessEvent(type, data);
@@ -172,6 +177,7 @@ async function main() {
     },
     () => {
       resetRunning();
+      resetStandup();
       loadAssessStatus().catch(() => {});
     },
   );

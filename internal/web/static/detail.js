@@ -185,10 +185,10 @@ function statsNodes(s) {
     out.push(statList("Blocked", s.Blocked.map((t) => el("div", { class: "srow srow--static" }, [el("span", { class: "key", text: t.Key }), el("span", { class: "srow__s", text: t.Summary }), el("span", { class: "srow__m", text: "by " + t.BlockedBy.join(", ") })]))));
   }
   if (s.ByAssignee && s.ByAssignee.length) {
-    out.push(statList("In progress per person", s.ByAssignee.map((a) => el("div", { class: "srow srow--static" }, [el("span", { class: "srow__s", text: a.Name }), el("span", { class: "srow__m", text: String(a.InProgress) })]))));
+    out.push(statList("In progress by person", s.ByAssignee.map((a) => el("div", { class: "srow srow--static" }, [el("span", { class: "srow__s", text: a.Name }), el("span", { class: "srow__m", text: String(a.InProgress) })]))));
   }
   const lines = [];
-  lines.push(s.CycleAvgDays == null ? "No finished tickets history yet." : "Avg cycle time: " + s.CycleAvgDays.toFixed(1) + " working days (" + s.CycleN + " done)");
+  lines.push(s.CycleAvgDays == null ? "No finished tickets with history yet." : "Avg cycle time: " + s.CycleAvgDays.toFixed(1) + " working days (" + s.CycleN + " done)");
   if (s.OldestOpen) lines.push("Oldest open: " + s.OldestOpen.Key + " \u2014 " + s.OldestOpen.Days + " working days");
   out.push(el("div", { class: "estats__lines" }, lines.map((l) => el("p", { class: "estats__line", text: l }))));
   return out;
@@ -234,6 +234,11 @@ function healthCard(h) {
 
 // Epic keys with a standup run in flight; cleared by the epic.standup event or a failed POST.
 const standupPending = new Set();
+
+// resetStandup forgets in-flight standups after an SSE reconnect, since the epic.standup event may have been dropped.
+export function resetStandup() {
+  standupPending.clear();
+}
 
 function standupCard(epicKey, sd) {
   const pending = standupPending.has(epicKey);
@@ -536,7 +541,7 @@ function assessButton(label, ic, key, epicKey) {
 
 // splitButton opens the split dialog; only tickets under an epic can be split.
 function splitButton(key, epicKey) {
-  if (key === epicKey) return null; // an epic's own card
+  if (key === epicKey || !state.epics.some((e) => e.Epic.Key === epicKey)) return null; // an epic's own card, or a parent not on the board
   const b = el("button", { class: "btn btn--sm", attrs: { type: "button" } }, [icon("sparkle"), text("Split\u2026")]);
   b.addEventListener("click", () => openSplit(key, epicKey));
   return b;
@@ -564,7 +569,7 @@ function verdictCard(a, stale, key, epicKey) {
   const ago = relTime(a.AssessedAt);
   if (ago) when.append(text("assessed " + ago));
   if (stale) when.append(el("span", { class: "chip chip--stale" }, [icon("clock"), text("changed since assessed")]));
-  if (epicKey) when.append(assessButton("Re-assess", "refresh", key, epicKey), ...(key === epicKey ? [] : [splitButton(key, epicKey)]));
+  if (epicKey) when.append(assessButton("Re-assess", "refresh", key, epicKey), splitButton(key, epicKey) || "");
   const c = el("div", { class: "vcard " + (ok ? "vcard--ok" : "vcard--bad") }, [
     el("div", { class: "vcard__head" }, [
       el("span", { class: "vcard__v" }, [icon(ok ? "check-circle" : "x-circle"), text(ok ? "Ready" : "Not ready")]),

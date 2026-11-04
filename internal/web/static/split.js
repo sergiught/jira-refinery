@@ -1,4 +1,4 @@
-import { api } from "./api.js";
+import { api, showAuthBanner } from "./api.js";
 import { el, clear, icon, toast } from "./dom.js";
 import { loadTickets } from "./tickets.js";
 import { renderDetail } from "./detail.js";
@@ -27,9 +27,9 @@ function ensure() {
     }
     if (ctl) ctl.abort();
     ctl = null;
-    if (!created) return;
+    const reload = created;
     created = false;
-    loadTickets().catch(() => {});
+    if (reload) loadTickets().catch(() => {});
     if (!state.draftId) renderDetail().catch(() => {});
   });
   return dlg;
@@ -169,7 +169,10 @@ export async function openSplit(key, parent) {
       data = await resp.json();
     } catch (_) { /* non-JSON body */ }
     if (mine.signal.aborted) return;
-    if (!resp.ok) throw new Error((data && data.error) || resp.statusText);
+    if (!resp.ok) {
+      if (data && data.code === "jira_auth") showAuthBanner();
+      throw new Error((data && data.error) || resp.statusText);
+    }
     const [meta, tv] = await Promise.all([api.get("/api/meta"), api.get("/api/tickets/" + encodeURIComponent(key))]);
     if (mine.signal.aborted) return;
     const types = (meta && meta.issue_types) || [];
