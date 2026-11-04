@@ -29,12 +29,13 @@ type searchResponse struct {
 }
 
 type rawIssue struct {
+	ID     string          `json:"id"`
 	Key    string          `json:"key"`
 	Fields json.RawMessage `json:"fields"`
 }
 
 func (c *Client) searchFields() []string {
-	f := []string{"summary", "issuetype", "status", "assignee", "priority", "parent", "project", "updated", "description"}
+	f := []string{"summary", "issuetype", "status", "assignee", "priority", "parent", "project", "updated", "created", "issuelinks", "description"}
 	if c.size.ID != "" {
 		f = append(f, c.size.ID)
 	}
@@ -86,7 +87,7 @@ func (c *Client) Children(ctx context.Context, epicKeys []string) ([]Issue, erro
 }
 
 func (c *Client) parseIssue(ri rawIssue) (Issue, error) {
-	is := Issue{Key: ri.Key}
+	is := Issue{ID: ri.ID, Key: ri.Key}
 	var s struct {
 		Summary   string `json:"summary"`
 		IssueType *struct {
@@ -110,7 +111,23 @@ func (c *Client) parseIssue(ri rawIssue) (Issue, error) {
 		Project *struct {
 			Key string `json:"key"`
 		} `json:"project"`
-		Updated     string          `json:"updated"`
+		Updated    string `json:"updated"`
+		Created    string `json:"created"`
+		IssueLinks []struct {
+			Type struct {
+				Name string `json:"name"`
+			} `json:"type"`
+			InwardIssue *struct {
+				Key    string `json:"key"`
+				Fields struct {
+					Status struct {
+						StatusCategory struct {
+							Key string `json:"key"`
+						} `json:"statusCategory"`
+					} `json:"status"`
+				} `json:"fields"`
+			} `json:"inwardIssue"`
+		} `json:"issuelinks"`
 		Description json.RawMessage `json:"description"`
 	}
 	if err := json.Unmarshal(ri.Fields, &s); err != nil {
@@ -142,6 +159,18 @@ func (c *Client) parseIssue(ri rawIssue) (Issue, error) {
 			return Issue{}, fmt.Errorf("jira: parse issue %s updated: %w", ri.Key, err)
 		}
 		is.Updated = t
+	}
+	if s.Created != "" {
+		t, err := time.Parse(jiraTimeLayout, s.Created)
+		if err != nil {
+			return Issue{}, fmt.Errorf("jira: parse issue %s created: %w", ri.Key, err)
+		}
+		is.Created = t
+	}
+	for _, l := range s.IssueLinks {
+		if l.Type.Name == "Blocks" && l.InwardIssue != nil && l.InwardIssue.Fields.Status.StatusCategory.Key != "done" {
+			is.BlockedBy = append(is.BlockedBy, l.InwardIssue.Key)
+		}
 	}
 	if len(s.Description) > 0 && string(s.Description) != "null" {
 		is.DescriptionADF = s.Description

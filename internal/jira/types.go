@@ -15,9 +15,11 @@ type Board struct {
 }
 
 type Issue struct {
-	Key, Summary, IssueType, Status, StatusCategory, Assignee, Priority, Size, ParentKey, ProjectKey string
-	Updated                                                                                          time.Time
-	DescriptionADF                                                                                   json.RawMessage // nil when empty
+	ID, Key, Summary, IssueType, Status, StatusCategory, Assignee, Priority, Size, ParentKey, ProjectKey string
+	Created                                                                                              time.Time
+	BlockedBy                                                                                            []string // keys of open issues blocking this one
+	Updated                                                                                              time.Time
+	DescriptionADF                                                                                       json.RawMessage // nil when empty
 }
 
 // SizeField describes the custom field holding the t-shirt size.

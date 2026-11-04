@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"tl-jira-view/internal/jira/jiratest"
 )
@@ -221,4 +222,33 @@ func TestCommentFromADFAndClassPolicy(t *testing.T) {
 	if got := sanitizer.Sanitize(`<div class="evil panel--info">a</div><span class="mention">m</span><span class="x">s</span><code class="language-go">c</code><code class="bad cls">d</code>`); got != `<div>a</div><span class="mention">m</span><span>s</span><code class="language-go">c</code><code>d</code>` {
 		t.Fatalf("sanitised = %q", got)
 	}
+}
+
+func TestSearchParsesIDCreatedBlockedBy(t *testing.T) {
+	c, fake := seeded(t)
+	created := time.Date(2026, 9, 3, 10, 30, 0, 0, time.UTC)
+	fake.Mutate(func() {
+		fake.Issues["PAY-8"].ID = "10042"
+		fake.Issues["PAY-8"].Created = created
+		fake.Issues["PAY-8"].Links = []jiratest.FakeLink{
+			{Type: "Blocks", Direction: "inward", Key: "PAY-4"},
+			{Type: "Blocks", Direction: "inward", Key: "PAY-6"},
+			{Type: "Blocks", Direction: "outward", Key: "PAY-7"},
+		}
+		fake.Issues["PAY-6"].Status, fake.Issues["PAY-6"].StatusCategory = "Done", "done"
+	})
+	kids, err := c.Children(context.Background(), []string{"PAY-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range kids {
+		if k.Key != "PAY-8" {
+			continue
+		}
+		if k.ID != "10042" || !k.Created.Equal(created) || len(k.BlockedBy) != 1 || k.BlockedBy[0] != "PAY-4" {
+			t.Fatalf("PAY-8 = %+v", k)
+		}
+		return
+	}
+	t.Fatal("PAY-8 not found")
 }

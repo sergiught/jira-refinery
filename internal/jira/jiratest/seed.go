@@ -85,6 +85,9 @@ func (f *Fake) Seed() {
 		if i.StatusCategory == "" {
 			i.StatusCategory, i.Status = "new", "To Do"
 		}
+		if i.Created.IsZero() {
+			i.Created = now.Add(-45 * 24 * time.Hour)
+		}
 		f.Issues[i.Key] = &i
 	}
 	epic := func(key, summary string) {
@@ -152,6 +155,35 @@ func (f *Fake) Seed() {
 	f.Issues["PAY-15"].RenderedHTML = jp("#deebff", `<h2><a name="Context"></a>Context</h2><p>Totals on {{GET /api/payouts/<div class="error"><span class="error">Unknown macro: {id}</span></div>/summary}} ignore processing fees, so <b>net</b> never matches the bank statement.</p>`) +
 		jp("#e3fcef", `<h2>Acceptance criteria</h2><ul><li>Totals are net of fees for {{<div class="error"><span class="error">Unknown macro: {currency}</span></div>}} payouts</li><li>Reconciliation passes for the last 30 days</li></ul>`) +
 		jp("#eae6ff", `<h2>Notes</h2><p>Draft the migration for {{PATCH /api/payouts/<div class="error"><span class="error">Unknown macro: {id}</span></div>}} separately.</p>`)
+
+	// Status histories relative to now: stuck, fresh, done and re-entered tickets.
+	ago := func(days float64) time.Time { return now.Add(-time.Duration(days * 24 * float64(time.Hour))) }
+	inProgress := func(key string, days float64) {
+		is := f.Issues[key]
+		is.Status, is.StatusCategory = "In Progress", "indeterminate"
+		is.History = append(is.History, FakeStatusChange{At: ago(days), From: "To Do", To: "In Progress"})
+	}
+	done := func(key string, startDays, endDays float64) {
+		is := f.Issues[key]
+		is.Status, is.StatusCategory = "Done", "done"
+		is.Updated = ago(endDays)
+		is.History = append(is.History,
+			FakeStatusChange{At: ago(startDays), From: "To Do", To: "In Progress"},
+			FakeStatusChange{At: ago(endDays), From: "In Progress", To: "Done"})
+	}
+	inProgress("PAY-5", 23)  // stuck
+	inProgress("PAY-8", 14)  // stuck
+	inProgress("PAY-11", 9)  // stuck
+	inProgress("PAY-14", 1)  // fresh
+	inProgress("PAY-7", 0.5) // fresh
+	done("PAY-6", 20, 15)
+	done("PAY-9", 12, 4)
+	done("PAY-12", 30, 22)
+	// PAY-15 left In Progress and came back to it.
+	inProgress("PAY-15", 12)
+	f.Issues["PAY-15"].History = append(f.Issues["PAY-15"].History,
+		FakeStatusChange{At: ago(10), From: "In Progress", To: "To Do"},
+		FakeStatusChange{At: ago(3), From: "To Do", To: "In Progress"})
 
 	t := now.Add(-time.Hour)
 	f.Issues["PAY-14"].RenderedHTML = "<p>Customers ask why payouts are late. <script>alert(1)</script></p><table><tr><th>Region</th><th>Delay</th></tr><tr><td>EU</td><td>1 day</td></tr></table>"

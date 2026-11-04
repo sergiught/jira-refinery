@@ -26,16 +26,25 @@ type FakeBoard struct {
 }
 
 type FakeIssue struct {
+	ID                              string // defaults to a number derived from Key
 	Key, Summary, IssueType, Status string
 	StatusCategory                  string // category key: "new", "indeterminate" or "done"
 	Assignee, Priority, Size        string
 	ParentKey, ProjectKey           string
 	Updated                         time.Time
+	Created                         time.Time
+	History                         []FakeStatusChange
 	Description                     json.RawMessage // ADF; nil renders as null
 	Rank                            int             // ORDER BY rank
 	Comments                        []FakeComment
 	Links                           []FakeLink
 	RenderedHTML                    string // returned verbatim as renderedFields.description; crude ADF render when empty
+}
+
+// FakeStatusChange is one status transition in an issue's changelog.
+type FakeStatusChange struct {
+	At       time.Time
+	From, To string
 }
 
 // FakeComment is a comment; HTML is the rendered body, returned unsanitized.
@@ -88,12 +97,19 @@ type Fake struct {
 	// CreateGate, when non-nil, blocks POST /rest/api/3/issue until it is closed or receives.
 	CreateGate   chan struct{}
 	MetaPageSize int // page size for createmeta endpoints (default 2)
+	// BulkPageSize caps the status changes per bulkfetch page (0 = unlimited).
+	BulkPageSize int
+	// BulkEpochMillis makes bulkfetch return "created" as epoch milliseconds.
+	BulkEpochMillis bool
+	// ChangelogPageSize caps values per per-issue changelog page (0 = request's maxResults).
+	ChangelogPageSize int
 
 	requests   []RecordedRequest
 	failAll    int
 	failNext   int
 	failNextSt int
 	failNextRA int
+	failBulk   int
 	mux        *http.ServeMux
 }
 
@@ -163,6 +179,27 @@ func (f *Fake) FailNext(n, status, retryAfterSecs int) {
 	f.failNext, f.failNextSt, f.failNextRA = n, status, retryAfterSecs
 }
 
+// FailBulkChangelog makes POST /rest/api/3/changelog/bulkfetch reply with
+// status while it is non-zero. 0 clears it.
+func (f *Fake) FailBulkChangelog(status int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.failBulk = status
+}
+
+// issueID returns the issue's numeric id, derived from its key when unset.
+func issueID(i *FakeIssue) string {
+	if i.ID != "" {
+		return i.ID
+	}
+	if _, num, ok := strings.Cut(i.Key, "-"); ok {
+		if n, err := strconv.Atoi(num); err == nil {
+			return strconv.Itoa(10000 + n)
+		}
+	}
+	return i.Key
+}
+
 // ServeHTTP records the request, applies failure modes and auth, then routes it.
 func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
@@ -213,6 +250,8 @@ func (f *Fake) routes() {
 	f.mux.HandleFunc("POST /rest/api/3/search/jql", f.handleSearch)
 	f.mux.HandleFunc("GET /rest/api/3/issue/createmeta/{project}/issuetypes", f.handleIssueTypes)
 	f.mux.HandleFunc("GET /rest/api/3/issue/createmeta/{project}/issuetypes/{id}", f.handleIssueTypeFields)
+	f.mux.HandleFunc("POST /rest/api/3/changelog/bulkfetch", f.handleBulkChangelog)
+	f.mux.HandleFunc("GET /rest/api/3/issue/{key}/changelog", f.handleChangelog)
 	f.mux.HandleFunc("POST /_dev/touch/{key}", f.handleTouch)
 }
 
@@ -366,7 +405,7 @@ func (f *Fake) handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	issues := []map[string]any{}
 	for _, i := range matched[lo:hi] {
-		issues = append(issues, map[string]any{"key": i.Key, "id": i.Key, "fields": f.fieldsJSON(i, want)})
+		issues = append(issues, map[string]any{"key": i.Key, "id": issueID(i), "fields": f.fieldsJSON(i, want)})
 	}
 	resp := map[string]any{"issues": issues, "isLast": hi >= len(matched)}
 	if hi < len(matched) {
@@ -424,6 +463,8 @@ func (f *Fake) fieldsJSON(i *FakeIssue, want map[string]bool) map[string]any {
 		"parent":       parent,
 		"project":      map[string]any{"key": i.ProjectKey},
 		"updated":      i.Updated.Format(TimeLayout),
+		"created":      i.Created.Format(TimeLayout),
+		"issuelinks":   f.linksJSON(i),
 		"description":  desc,
 		f.SizeField.ID: size,
 	}
@@ -437,6 +478,103 @@ func (f *Fake) fieldsJSON(i *FakeIssue, want map[string]bool) map[string]any {
 		}
 	}
 	return out
+}
+
+// linksJSON renders an issue's links with the linked issue's summary and
+// status. The caller must hold f.mu.
+func (f *Fake) linksJSON(i *FakeIssue) []map[string]any {
+	links := []map[string]any{}
+	for _, l := range i.Links {
+		fields := map[string]any{"summary": ""}
+		if o, ok := f.Issues[l.Key]; ok {
+			fields = map[string]any{"summary": o.Summary, "status": map[string]any{"name": o.Status,
+				"statusCategory": map[string]any{"key": o.StatusCategory, "name": categoryNames[o.StatusCategory]}}}
+		}
+		links = append(links, map[string]any{"type": map[string]any{"name": l.Type, "inward": "is " + l.Type + " by", "outward": l.Type},
+			l.Direction + "Issue": map[string]any{"key": l.Key, "fields": fields}})
+	}
+	return links
+}
+
+func (f *Fake) handleBulkChangelog(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failBulk != 0 {
+		writeJSON(w, f.failBulk, map[string]any{"errorMessages": []string{"bulk changelog unavailable"}})
+		return
+	}
+	var req struct {
+		IDs           []string `json:"issueIdsOrKeys"`
+		FieldIDs      []string `json:"fieldIds"`
+		NextPageToken string   `json:"nextPageToken"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, 400, map[string]any{"errorMessages": []string{"bad body"}})
+		return
+	}
+	type pair struct {
+		issue *FakeIssue
+		ch    FakeStatusChange
+	}
+	var pairs []pair
+	for _, id := range req.IDs {
+		for _, i := range f.Issues {
+			if i.Key == id || issueID(i) == id {
+				for _, ch := range i.History {
+					pairs = append(pairs, pair{i, ch})
+				}
+			}
+		}
+	}
+	sort.SliceStable(pairs, func(a, b int) bool { return pairs[a].issue.Key < pairs[b].issue.Key })
+	lo, _ := strconv.Atoi(req.NextPageToken)
+	hi := len(pairs)
+	if f.BulkPageSize > 0 {
+		hi = min(lo+f.BulkPageSize, len(pairs))
+	}
+	lo = min(lo, hi)
+	logs, idx := []map[string]any{}, map[string]int{}
+	for _, p := range pairs[lo:hi] {
+		var created any = p.ch.At.Format(TimeLayout)
+		if f.BulkEpochMillis {
+			created = p.ch.At.UnixMilli()
+		}
+		h := map[string]any{"created": created, "items": []map[string]any{{"field": "status", "fieldId": "status", "fromString": p.ch.From, "toString": p.ch.To}}}
+		id := issueID(p.issue)
+		n, ok := idx[id]
+		if !ok {
+			n = len(logs)
+			idx[id] = n
+			logs = append(logs, map[string]any{"issueId": id, "changeHistories": []map[string]any{}})
+		}
+		logs[n]["changeHistories"] = append(logs[n]["changeHistories"].([]map[string]any), h)
+	}
+	resp := map[string]any{"issueChangeLogs": logs}
+	if hi < len(pairs) {
+		resp["nextPageToken"] = strconv.Itoa(hi)
+	}
+	writeJSON(w, 200, resp)
+}
+
+func (f *Fake) handleChangelog(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	i, ok := f.Issues[r.PathValue("key")]
+	if !ok {
+		notFound(w)
+		return
+	}
+	startAt, max := intParam(r, "startAt", 0), intParam(r, "maxResults", 100)
+	if f.ChangelogPageSize > 0 {
+		max = min(max, f.ChangelogPageSize)
+	}
+	lo, hi := window(startAt, max, len(i.History))
+	vals := []map[string]any{}
+	for _, ch := range i.History[lo:hi] {
+		vals = append(vals, map[string]any{"created": ch.At.Format(TimeLayout),
+			"items": []map[string]any{{"field": "status", "fromString": ch.From, "toString": ch.To}}})
+	}
+	writeJSON(w, 200, map[string]any{"values": vals, "startAt": startAt, "maxResults": max, "total": len(i.History), "isLast": hi >= len(i.History)})
 }
 
 func (f *Fake) handleIssueTypes(w http.ResponseWriter, r *http.Request) {
@@ -552,16 +690,7 @@ func (f *Fake) handleIssue(w http.ResponseWriter, r *http.Request) {
 		rendered = append(rendered, map[string]any{"body": c.HTML})
 	}
 	fields["comment"] = map[string]any{"comments": comments}
-	links := []map[string]any{}
-	for _, l := range i.Links {
-		other := map[string]any{"key": l.Key, "fields": map[string]any{"summary": ""}}
-		if o, ok := f.Issues[l.Key]; ok {
-			other["fields"] = map[string]any{"summary": o.Summary}
-		}
-		links = append(links, map[string]any{"type": map[string]any{"name": l.Type, "inward": "is " + l.Type + " by", "outward": l.Type},
-			l.Direction + "Issue": other})
-	}
-	fields["issuelinks"] = links
+	fields["issuelinks"] = f.linksJSON(i)
 	subs := []map[string]any{}
 	for _, c := range f.Issues {
 		if c.ParentKey == i.Key && f.isSubtask(c.IssueType) {
@@ -574,7 +703,7 @@ func (f *Fake) handleIssue(w http.ResponseWriter, r *http.Request) {
 	if html == "" {
 		html = adfToHTML(i.Description)
 	}
-	writeJSON(w, 200, map[string]any{"key": i.Key, "id": i.Key, "fields": fields,
+	writeJSON(w, 200, map[string]any{"key": i.Key, "id": issueID(i), "fields": fields,
 		"renderedFields": map[string]any{"description": html, "comment": map[string]any{"comments": rendered}}})
 }
 
