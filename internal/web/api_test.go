@@ -539,3 +539,16 @@ func TestDraftCreateAPI(t *testing.T) {
 		t.Fatalf("unknown epic: %d %s", resp.StatusCode, body)
 	}
 }
+
+func TestEpicStatsAPI(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	resp, body := e.do(t, "GET", "/api/epics/PAY-1/stats", "")
+	var st struct{ Counts map[string]int }
+	if resp.StatusCode != 200 || json.Unmarshal([]byte(body), &st) != nil || st.Counts == nil {
+		t.Fatalf("stats: %d %s", resp.StatusCode, body)
+	}
+	if resp, body = e.do(t, "GET", "/api/epics/NOPE-1/stats", ""); resp.StatusCode != 404 {
+		t.Fatalf("unknown: %d %s", resp.StatusCode, body)
+	}
+}

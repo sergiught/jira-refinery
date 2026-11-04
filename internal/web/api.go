@@ -133,6 +133,10 @@ func (s *server) routes(mux *http.ServeMux) {
 		v, err := s.svc.Tickets(r.PathValue("key"), q.Get("group"), q.Get("weak") == "1")
 		return 200, v, err
 	}))
+	mux.HandleFunc("GET /api/epics/{key}/stats", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		v, err := s.svc.EpicStats(r.PathValue("key"))
+		return 200, v, err
+	}))
 	mux.HandleFunc("GET /api/tickets/{key}", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
 		v, err := s.svc.Ticket(r.Context(), r.PathValue("key"))
 		return 200, v, err

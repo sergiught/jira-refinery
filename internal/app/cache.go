@@ -3,6 +3,7 @@ package app
 import (
 	"time"
 
+	"tl-jira-view/internal/board"
 	"tl-jira-view/internal/jira"
 )
 
@@ -20,6 +21,7 @@ type cache struct {
 	epics    []jira.Issue
 	children map[string][]jira.Issue
 	meta     jira.CreateMeta
+	timings  map[string]board.Timing // by issue key; empty when history is unavailable
 	tickets  map[string]ticketEntry
 }
 

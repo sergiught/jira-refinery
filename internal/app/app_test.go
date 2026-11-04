@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"tl-jira-view/internal/board"
 	"tl-jira-view/internal/events"
 	"tl-jira-view/internal/jira"
 	"tl-jira-view/internal/jira/jiratest"
@@ -470,5 +471,98 @@ func TestPushEditMentionIsLossy(t *testing.T) {
 	err := e.svc.PushEdit(ctx, "PAY-12", PushOpts{})
 	if !errors.As(err, &lp) || len(lp.Unsupported) != 1 || lp.Unsupported[0] != "mention" {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestLoadFillsTimings(t *testing.T) {
+	e := setup(t)
+	e.fake.ResetRequests()
+	e.open(t)
+	rows, err := e.svc.EpicRows("PAY-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got *board.Row
+	for i := range rows {
+		if rows[i].Issue.Key == "PAY-5" {
+			got = &rows[i]
+		}
+	}
+	if got == nil || got.StatusSince == nil {
+		t.Fatalf("PAY-5 row = %+v", got)
+	}
+	if want := board.WorkDays(*got.StatusSince, time.Now()); got.DaysInStatus != want || !got.Stuck {
+		t.Fatalf("days = %d (want %d), stuck = %v", got.DaysInStatus, want, got.Stuck)
+	}
+	var bulk []byte
+	for _, r := range e.fake.Requests() {
+		if strings.HasSuffix(r.Path, "/changelog/bulkfetch") {
+			bulk = r.Body
+		}
+	}
+	if bulk == nil {
+		t.Fatal("no bulkfetch request")
+	}
+	// PAY-4 is a "new" child: its id (10004) must not be requested; PAY-5's must.
+	if strings.Contains(string(bulk), "10004") || !strings.Contains(string(bulk), "10005") {
+		t.Fatalf("bulk body = %s", bulk)
+	}
+}
+
+func TestLoadSurvivesChangelogError(t *testing.T) {
+	e := setup(t)
+	e.fake.FailBulkChangelog(500)
+	e.open(t)
+	if err := e.svc.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := e.svc.EpicRows("PAY-1")
+	for _, r := range rows {
+		if r.StatusSince != nil || r.Stuck {
+			t.Fatalf("row %s has timing: %+v", r.Issue.Key, r)
+		}
+	}
+}
+
+func TestLoadChangelogUnauthorized(t *testing.T) {
+	e := setup(t)
+	ch, cancel := e.hub.Subscribe()
+	defer cancel()
+	e.fake.FailBulkChangelog(401)
+	err := e.svc.OpenBoard(context.Background(), 1)
+	if !errors.Is(err, jira.ErrUnauthorized) {
+		t.Fatalf("err = %v", err)
+	}
+	waitEvent(t, ch, "jira.auth_error")
+}
+
+func TestEpicStatsService(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	st, err := e.svc.EpicStats("PAY-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := e.svc.EpicRows("PAY-1")
+	if n := st.Counts.New + st.Counts.InProgress + st.Counts.Done; n != len(rows) || st.Counts.InProgress == 0 {
+		t.Fatalf("counts = %+v for %d rows", st.Counts, len(rows))
+	}
+	if _, err := e.svc.EpicStats("NOPE-1"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("unknown epic err = %v", err)
+	}
+	if z, err := e.svc.EpicStats(OrphansKey); err != nil || z.Counts != (board.Breakdown{}) {
+		t.Fatalf("orphans = %+v, %v", z, err)
+	}
+}
+
+func TestTicketsGroupStatus(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	g, err := e.svc.Tickets("PAY-1", "status", false)
+	if err != nil || len(g) < 2 {
+		t.Fatalf("groups = %v, %v", g, err)
+	}
+	if g[0].Name != "To Do" {
+		t.Fatalf("first group = %q", g[0].Name)
 	}
 }

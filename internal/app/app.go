@@ -4,6 +4,8 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log"
 	"strconv"
 	"sync"
 	"time"
@@ -27,6 +29,7 @@ type JiraAPI interface {
 	CreateMeta(ctx context.Context, projectKey string) (jira.CreateMeta, error)
 	CreateIssue(ctx context.Context, f jira.IssueFields) (string, error)
 	UpdateIssue(ctx context.Context, key string, f jira.IssueFields) error
+	StatusHistory(ctx context.Context, issues []jira.Issue) (map[string][]jira.StatusChange, error)
 }
 
 type Service struct {
@@ -152,10 +155,49 @@ func (s *Service) load(ctx context.Context, boardID int) error {
 			children[k.ParentKey] = append(children[k.ParentKey], k)
 		}
 	}
+	timings, err := s.loadTimings(ctx, children)
+	if err != nil {
+		return s.wrap(err)
+	}
 	s.mu.Lock()
-	s.c = cache{boardID: boardID, projects: projects, epics: epics, children: children, meta: meta, tickets: map[string]ticketEntry{}}
+	s.c = cache{boardID: boardID, projects: projects, epics: epics, children: children, meta: meta, timings: timings, tickets: map[string]ticketEntry{}}
 	s.mu.Unlock()
 	return nil
+}
+
+// doneWindow is how long a finished child still gets its history fetched.
+const doneWindow = 90 * 24 * time.Hour
+
+// loadTimings derives timings for started children (done ones only when
+// recently updated). Only an auth failure is returned; anything else is logged
+// and leaves the timings empty.
+func (s *Service) loadTimings(ctx context.Context, children map[string][]jira.Issue) (map[string]board.Timing, error) {
+	timings := map[string]board.Timing{}
+	var eligible []jira.Issue
+	now := time.Now()
+	for _, kids := range children {
+		for _, k := range kids {
+			if k.StatusCategory == "new" || k.StatusCategory == "done" && now.Sub(k.Updated) > doneWindow {
+				continue
+			}
+			eligible = append(eligible, k)
+		}
+	}
+	if len(eligible) == 0 {
+		return timings, nil
+	}
+	hist, err := s.jira.StatusHistory(ctx, eligible)
+	if err != nil {
+		if errors.Is(err, jira.ErrUnauthorized) {
+			return nil, err
+		}
+		log.Printf("tl-jira-view: status history unavailable: %v", err)
+		return timings, nil
+	}
+	for _, k := range eligible {
+		timings[k.Key] = board.DeriveTiming(k, hist[k.Key])
+	}
+	return timings, nil
 }
 
 // Meta returns the Story issue type metadata, else the first type, else zero.
@@ -257,6 +299,7 @@ func (s *Service) EpicRows(epicKey string) ([]board.Row, error) {
 	}
 	s.mu.Lock()
 	kids := append([]jira.Issue(nil), s.c.children[epicKey]...)
+	timings := s.c.timings
 	s.mu.Unlock()
 	assess, err := s.store.Assessments(epicKey)
 	if err != nil {
@@ -268,6 +311,9 @@ func (s *Service) EpicRows(epicKey string) ([]board.Row, error) {
 		if a, ok := assess[k.Key]; ok {
 			r.Assessment = &a
 			r.Stale = k.Updated.After(a.IssueUpdated)
+		}
+		if t, ok := timings[k.Key]; ok {
+			r.ApplyTiming(t, time.Now())
 		}
 		rows = append(rows, r)
 	}
@@ -281,6 +327,24 @@ func (s *Service) EpicRows(epicKey string) ([]board.Row, error) {
 		}
 	}
 	return rows, nil
+}
+
+// EpicStats summarises an epic's children. The orphans pseudo-epic has none.
+func (s *Service) EpicStats(epicKey string) (board.Stats, error) {
+	if epicKey == OrphansKey {
+		return board.Stats{}, nil
+	}
+	s.mu.Lock()
+	_, ok := s.c.hasEpic(epicKey)
+	s.mu.Unlock()
+	if !ok {
+		return board.Stats{}, fmt.Errorf("epic %s: %w", epicKey, store.ErrNotFound)
+	}
+	rows, err := s.EpicRows(epicKey)
+	if err != nil {
+		return board.Stats{}, err
+	}
+	return board.EpicStats(rows, time.Now()), nil
 }
 
 func (s *Service) Tickets(epicKey, groupBy string, weakOnly bool) ([]board.Group, error) {
