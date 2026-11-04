@@ -17,6 +17,9 @@ type ClaudeRunner interface {
 
 var ErrBusy = errors.New("claude is already working on this")
 
+// ErrNoBoard means a board-scoped operation ran with no board open.
+var ErrNoBoard = errors.New("no board open")
+
 var errNoRunner = errors.New("claude is not configured")
 
 func (s *Service) SetRunner(r ClaudeRunner) {
@@ -103,11 +106,19 @@ func (s *Service) CodeFolders(selection string) FolderSet {
 	return fs
 }
 
+// Home is the user's home folder, the root for folder browsing.
+func (s *Service) Home() string { return s.home }
+
+// ValidateFolder applies the code-folder rules to raw without saving it.
+func (s *Service) ValidateFolder(raw string) (string, error) {
+	return folders.Validate(raw, s.home, s.protected)
+}
+
 // AddBoardFolder validates raw and saves it for the current board.
 func (s *Service) AddBoardFolder(raw string) (string, error) {
 	id := s.CurrentBoard()
 	if id == 0 {
-		return "", errors.New("no board open")
+		return "", ErrNoBoard
 	}
 	p, err := folders.Validate(raw, s.home, s.protected)
 	if err != nil {
@@ -120,7 +131,7 @@ func (s *Service) AddBoardFolder(raw string) (string, error) {
 func (s *Service) RemoveBoardFolder(path string) error {
 	id := s.CurrentBoard()
 	if id == 0 {
-		return errors.New("no board open")
+		return ErrNoBoard
 	}
 	return s.store.RemoveBoardFolder(id, path)
 }

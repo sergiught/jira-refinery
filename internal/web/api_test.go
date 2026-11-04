@@ -40,6 +40,11 @@ type env struct {
 
 func setup(t *testing.T) *env {
 	t.Helper()
+	return setupHome(t, "")
+}
+
+func setupHome(t *testing.T, home string) *env {
+	t.Helper()
 	fake, js := jiratest.NewServer(t)
 	fake.Seed()
 	c := jira.New(js.URL, "me@example.com", "tok", js.Client())
@@ -54,7 +59,7 @@ func setup(t *testing.T) *env {
 	}
 	t.Cleanup(func() { st.Close() })
 	hub := events.NewHub()
-	svc := app.New(c, st, hub, app.Folders{Launch: "/tmp/folder"})
+	svc := app.New(c, st, hub, app.Folders{Launch: "/tmp/folder", Home: home})
 	t.Cleanup(svc.Close)
 	srv := httptest.NewServer(NewServer(svc, hub, uiKey, mcpserver.Handler(svc, mcpToken)))
 	t.Cleanup(srv.Close)
@@ -213,7 +218,7 @@ func TestEpicsAndTickets(t *testing.T) {
 		t.Fatalf("meta: %d %s", resp.StatusCode, body)
 	}
 	resp, body = e.do(t, "GET", "/api/info", "")
-	if resp.StatusCode != 200 || !strings.Contains(body, `"folder":"/tmp/folder"`) {
+	if resp.StatusCode != 200 || !strings.Contains(body, `"home":"`) || strings.Contains(body, `"folder"`) {
 		t.Fatalf("info: %d %s", resp.StatusCode, body)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"tl-jira-view/internal/app"
+	"tl-jira-view/internal/folders"
 	"tl-jira-view/internal/jira"
 	"tl-jira-view/internal/store"
 )
@@ -41,6 +42,10 @@ func writeErr(w http.ResponseWriter, err error) {
 		body["code"] = "stale"
 	case errors.Is(err, app.ErrValidation):
 		status = http.StatusBadRequest
+	case errors.Is(err, folders.ErrMissing), errors.Is(err, folders.ErrNotAllowed):
+		status = http.StatusBadRequest
+	case errors.Is(err, app.ErrNoBoard):
+		status = http.StatusConflict
 	case errors.Is(err, store.ErrNotFound):
 		status = http.StatusNotFound
 	case errors.Is(err, app.ErrBusy), errors.Is(err, app.ErrPushInProgress), errors.Is(err, app.ErrOrphanedDraft):
@@ -105,7 +110,7 @@ func (s *server) routes(mux *http.ServeMux) {
 		if err != nil {
 			return 0, nil, err
 		}
-		return 200, map[string]any{"folder": s.svc.Folder(), "board": s.svc.CurrentBoard(), "boards": boards}, nil
+		return 200, map[string]any{"home": s.svc.Home(), "board": s.svc.CurrentBoard(), "boards": boards}, nil
 	}))
 	mux.HandleFunc("POST /api/board", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
 		var in struct {
@@ -197,6 +202,33 @@ func (s *server) routes(mux *http.ServeMux) {
 		}
 		return 200, nil, s.svc.PushEdit(context.WithoutCancel(r.Context()), r.PathValue("key"), app.PushOpts{AcceptStale: in.AcceptStale, AcceptLoss: in.AcceptLoss})
 	}))
+
+	mux.HandleFunc("GET /api/folders", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		return 200, s.svc.CodeFolders(r.URL.Query().Get("selection")), nil
+	}))
+	mux.HandleFunc("POST /api/folders", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		var in struct {
+			Path string `json:"path"`
+		}
+		if err := decode(w, r, &in); err != nil {
+			return 0, nil, err
+		}
+		p, err := s.svc.AddBoardFolder(in.Path)
+		if err != nil {
+			return 0, nil, err
+		}
+		return 200, map[string]string{"path": p}, nil
+	}))
+	mux.HandleFunc("DELETE /api/folders", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		var in struct {
+			Path string `json:"path"`
+		}
+		if err := decode(w, r, &in); err != nil {
+			return 0, nil, err
+		}
+		return 200, nil, s.svc.RemoveBoardFolder(in.Path)
+	}))
+	mux.HandleFunc("GET /api/fs/dirs", h(s.fsDirs))
 
 	mux.HandleFunc("POST /api/chat", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
 		var in struct{ Selection, Message string }
