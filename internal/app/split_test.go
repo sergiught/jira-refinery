@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"tl-jira-view/internal/claude"
+	"tl-jira-view/internal/store"
 )
 
 func splitJSON(pieces ...map[string]string) json.RawMessage {
@@ -62,6 +63,7 @@ func TestSplitTicketBadOutput(t *testing.T) {
 		"one piece":     splitJSON(piece("A", "S")),
 		"six pieces":    splitJSON(piece("A", ""), piece("B", ""), piece("C", ""), piece("D", ""), piece("E", ""), piece("F", "")),
 		"empty summary": splitJSON(piece("A", "S"), piece("  ", "S")),
+		"empty desc":    json.RawMessage(`{"pieces":[{"summary":"a","description_md":"  ","size":""},{"summary":"b","description_md":"x","size":""}],"trimmed_description_md":"t","reason":"r"}`),
 		"empty trim":    json.RawMessage(`{"pieces":[{"summary":"a","description_md":"x","size":""},{"summary":"b","description_md":"x","size":""}],"trimmed_description_md":" ","reason":"r"}`),
 	} {
 		e := withRunner(t, splitRunner(out))
@@ -123,5 +125,25 @@ func TestSplitTicketCancelled(t *testing.T) {
 	}
 	if ed, _ := e.st.Edit("PAY-12"); ed != nil {
 		t.Fatalf("edit %v", ed)
+	}
+}
+
+func TestProposeDescriptionMerges(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	ctx := context.Background()
+	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{Summary: str("Renamed")}); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := e.st.Edit("PAY-12")
+	if err := e.svc.ProposeDescription(ctx, "PAY-12", "Shorter."); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := e.st.Edit("PAY-12")
+	if after.Proposed.Summary == nil || *after.Proposed.Summary != "Renamed" || after.Proposed.DescriptionMD == nil || *after.Proposed.DescriptionMD != "Shorter." {
+		t.Fatalf("%+v", after.Proposed)
+	}
+	if !after.BaseUpdated.Equal(before.BaseUpdated) || *after.Base.Summary != *before.Base.Summary {
+		t.Fatalf("base changed: %+v vs %+v", after, before)
 	}
 }

@@ -216,7 +216,7 @@ func (s *server) routes(mux *http.ServeMux) {
 		if strings.TrimSpace(in.DescriptionMD) == "" {
 			return 0, nil, badRequest{"description_md must not be empty"}
 		}
-		return 200, nil, s.svc.ProposeEdit(r.Context(), r.PathValue("key"), store.EditFields{DescriptionMD: &in.DescriptionMD})
+		return 200, nil, s.svc.ProposeDescription(r.Context(), r.PathValue("key"), in.DescriptionMD)
 	}))
 	mux.HandleFunc("DELETE /api/edits/{key}", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
 		return 200, nil, s.svc.DiscardEdit(r.PathValue("key"))

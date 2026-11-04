@@ -607,3 +607,19 @@ func TestProposeEditAPI(t *testing.T) {
 		t.Fatalf("empty: %d %s", resp.StatusCode, body)
 	}
 }
+
+func TestProposeEditAPIKeepsPending(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	sum := "Renamed"
+	if err := e.svc.ProposeEdit(context.Background(), "PAY-12", store.EditFields{Summary: &sum}); err != nil {
+		t.Fatal(err)
+	}
+	if resp, body := e.do(t, "POST", "/api/edits/PAY-12", `{"description_md":"Shorter."}`); resp.StatusCode != 200 {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+	ed, _ := e.st.Edit("PAY-12")
+	if ed.Proposed.Summary == nil || *ed.Proposed.Summary != "Renamed" || ed.Proposed.DescriptionMD == nil || *ed.Proposed.DescriptionMD != "Shorter." {
+		t.Fatalf("%+v", ed.Proposed)
+	}
+}

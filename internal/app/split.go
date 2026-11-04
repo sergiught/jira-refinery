@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"tl-jira-view/internal/claude"
+	"tl-jira-view/internal/store"
 )
 
 type SplitPiece struct {
@@ -74,7 +75,7 @@ func (s *Service) SplitTicket(ctx context.Context, key string) (SplitProposal, e
 		return SplitProposal{}, errUnusableSplit
 	}
 	for i, p := range out.Pieces {
-		if strings.TrimSpace(p.Summary) == "" {
+		if strings.TrimSpace(p.Summary) == "" || strings.TrimSpace(p.DescriptionMD) == "" {
 			return SplitProposal{}, errUnusableSplit
 		}
 		if !containsSize(sizes, p.Size) {
@@ -91,4 +92,23 @@ func containsSize(sizes []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// ProposeDescription proposes a new description for key. An existing pending
+// edit keeps its other fields and its Base/BaseUpdated, so the push-time stale
+// check still compares against the original base.
+func (s *Service) ProposeDescription(ctx context.Context, key, md string) error {
+	e, err := s.store.Edit(key)
+	if err != nil {
+		return err
+	}
+	if e == nil {
+		return s.ProposeEdit(ctx, key, store.EditFields{DescriptionMD: &md})
+	}
+	e.Proposed.DescriptionMD = &md
+	if err := s.store.SaveEdit(*e); err != nil {
+		return err
+	}
+	s.publish("edit.proposed", map[string]any{"key": key})
+	return nil
 }
