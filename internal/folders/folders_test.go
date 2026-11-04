@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -93,6 +94,12 @@ func TestValidate(t *testing.T) {
 			t.Errorf("Validate(%q) err = %v, want ErrNotAllowed", raw, err)
 		}
 	}
+	if _, err := Validate(home, home, prot); !errors.Is(err, ErrNotAllowed) || !strings.Contains(err.Error(), "your whole home folder") {
+		t.Errorf("home err = %v", err)
+	}
+	if _, err := Validate("/", home, prot); err == nil || !strings.Contains(err.Error(), ReasonOutsideHome) {
+		t.Errorf("root err = %v", err)
+	}
 	_, err = Validate(".", home, prot)
 	if err == nil {
 		t.Error("relative must fail")
@@ -104,7 +111,8 @@ func TestFindPaths(t *testing.T) {
 		msg  string
 		want []string
 	}{
-		{"look at /a/b and ~/c, then ~ or file:///x/y.", []string{"/a/b", "~/c", "~", "file:///x/y"}},
+		{"look at /a/b and ~/c, then ~ or / or file:///x/y.", []string{"/a/b", "~/c", "file:///x/y"}},
+		{"~5 min and ~. also ~/", []string{"~/"}},
 		{`see "/q/r" (/s/t) <~/u> and /a/b again`, []string{"/q/r", "/s/t", "~/u", "/a/b"}},
 		{"not a path a/b or http://x/y or x~/z", nil},
 		{"end /p/q?! and `/bt`", []string{"/p/q", "/bt"}},

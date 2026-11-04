@@ -4,7 +4,7 @@ import { el, icon, clear } from "./dom.js";
 // Code folders: shared state (/api/folders), the header button, and the dialog.
 let home = "";
 let selection = "";
-let data = { launch: "", board: [], chat: [] };
+let data = { launch: { path: "", ok: false }, board: [], chat: [] };
 let loadSeq = 0;
 const listeners = new Set();
 
@@ -32,14 +32,14 @@ export function tilde(p) {
 export function effective() {
   const out = [];
   const seen = new Set();
-  const add = (path, kind) => {
-    if (!path || seen.has(path)) return;
-    seen.add(path);
-    out.push({ path, kind });
+  const add = (f, kind) => {
+    if (!f.path || seen.has(f.path)) return;
+    seen.add(f.path);
+    out.push({ path: f.path, ok: f.ok, kind });
   };
   add(data.launch, "launch");
-  data.board.forEach((p) => add(p, "board"));
-  data.chat.forEach((p) => add(p, "chat"));
+  data.board.forEach((f) => add(f, "board"));
+  data.chat.forEach((f) => add(f, "chat"));
   return out;
 }
 
@@ -50,7 +50,7 @@ export async function loadFolders(sel) {
   try {
     const d = await api.get("/api/folders?selection=" + encodeURIComponent(selection));
     if (seq !== loadSeq) return;
-    data = { launch: d.launch || "", board: d.board || [], chat: d.chat || [] };
+    data = { launch: d.launch || { path: "", ok: false }, board: d.board || [], chat: d.chat || [] };
   } catch (_) {
     return; // keep the last known set
   }
@@ -61,15 +61,18 @@ export async function loadFolders(sel) {
 
 function renderHeader() {
   const n = document.getElementById("folders-count");
-  if (n) n.textContent = String((data.launch ? 1 : 0) + data.board.length);
+  if (n) n.textContent = String((data.launch.ok ? 1 : 0) + data.board.filter((f) => f.ok).length);
 }
 
 let dlg = null;
 let view = "list";
 let browse = null; // {path, allowed, reason, dirs, busy, error}
 
+let opener = null;
+
 export function openFolders() {
   if (!dlg) return;
+  if (!dlg.open) opener = document.activeElement;
   view = "list";
   renderList();
   if (!dlg.open) dlg.showModal();
@@ -90,8 +93,10 @@ function head(title, sub) {
   ]);
 }
 
-function row(path, tag, onRemove) {
-  const r = el("li", { class: "dlg__row" }, [icon("folder", "tone-none"), el("span", { class: "dlg__path", text: tilde(path), attrs: { title: path } })]);
+function row(f, tag, onRemove) {
+  const path = f.path;
+  const r = el("li", { class: "dlg__row" + (f.ok ? "" : " is-missing") }, [icon("folder", "tone-none"), el("span", { class: "dlg__path", text: tilde(path), attrs: { title: path } })]);
+  if (!f.ok) r.append(el("span", { class: "chip chip--flag chip--missing", text: "missing" }));
   if (tag) r.append(el("span", { class: "chip chip--flag", text: tag }));
   if (onRemove) {
     const x = el("button", { class: "btn btn--ghost btn--icon btn--sm", attrs: { type: "button", "aria-label": "Remove " + tilde(path) } }, [icon("x")]);
@@ -122,10 +127,10 @@ function setListError(msg) {
 function renderList() {
   view = "list";
   const rows = [];
-  if (data.launch) rows.push(row(data.launch, "this run"));
-  data.board.forEach((p) => rows.push(row(p, "", () => removeFolder(p))));
-  const chatOnly = data.chat.filter((p) => p !== data.launch && !data.board.includes(p));
-  chatOnly.forEach((p) => rows.push(row(p, "this conversation")));
+  if (data.launch.path) rows.push(row(data.launch, "this run"));
+  data.board.forEach((f) => rows.push(row(f, "", () => removeFolder(f.path))));
+  const chatOnly = data.chat.filter((f) => f.path !== data.launch.path && !data.board.some((b) => b.path === f.path));
+  chatOnly.forEach((f) => rows.push(row(f, "this conversation")));
   const body = rows.length
     ? el("ul", { class: "dlg__list" }, rows)
     : el("p", { class: "dlg__none", text: "No code folders yet. Claude sees JIRA only." });
@@ -239,5 +244,13 @@ export function initFolders() {
   document.getElementById("folders-btn").addEventListener("click", openFolders);
   dlg.addEventListener("click", (e) => {
     if (e.target === dlg) dlg.close();
+  });
+  dlg.addEventListener("close", () => {
+    const o = opener;
+    opener = null;
+    const btn = document.getElementById("folders-btn");
+    // The chat-header link is rebuilt on every render, so it never survives; fall back to the header button.
+    const t = o && o !== document.body && o.isConnected && !o.closest(".chat__dirs") ? o : btn;
+    if (t) t.focus();
   });
 }

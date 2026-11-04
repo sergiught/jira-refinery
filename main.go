@@ -305,7 +305,9 @@ func denyReadPaths(configPath, storePath, home string) []string {
 			for _, n := range []string{".ssh", ".aws", ".gnupg", ".config", ".kube", ".docker", ".password-store"} {
 				add("/" + filepath.Join(h, n) + "/**")
 			}
-			add("/" + filepath.Join(h, ".netrc"))
+			for _, n := range []string{".netrc", ".claude/**", ".claude.json", ".git-credentials", ".npmrc", ".pypirc", ".local/share/keyrings/**", ".bash_history", ".zsh_history", ".histfile"} {
+				add("/" + filepath.Join(h, n))
+			}
 		}
 	}
 	// The parent's /proc/<pid>/environ still holds the JIRA token.

@@ -15,11 +15,11 @@ func TestDenyReadPaths(t *testing.T) {
 		want             []string
 	}{
 		{"xdg under home", "/home/u/.config/tl-jira-view/config.yaml", "/home/u/.local/share/tl-jira-view/state.db", "/home/u",
-			[]string{"//home/u/.config/tl-jira-view/**", "~/.config/tl-jira-view/**", "//home/u/.local/share/tl-jira-view/**", "~/.local/share/tl-jira-view/**", "//home/u/.ssh/**", "//home/u/.aws/**", "//home/u/.gnupg/**", "//home/u/.config/**", "//home/u/.kube/**", "//home/u/.docker/**", "//home/u/.password-store/**", "//home/u/.netrc", "//proc/**"}},
+			[]string{"//home/u/.config/tl-jira-view/**", "~/.config/tl-jira-view/**", "//home/u/.local/share/tl-jira-view/**", "~/.local/share/tl-jira-view/**", "//home/u/.ssh/**", "//home/u/.aws/**", "//home/u/.gnupg/**", "//home/u/.config/**", "//home/u/.kube/**", "//home/u/.docker/**", "//home/u/.password-store/**", "//home/u/.netrc", "//home/u/.claude/**", "//home/u/.claude.json", "//home/u/.git-credentials", "//home/u/.npmrc", "//home/u/.pypirc", "//home/u/.local/share/keyrings/**", "//home/u/.bash_history", "//home/u/.zsh_history", "//home/u/.histfile", "//proc/**"}},
 		{"outside home", "/etc/tljv/config.yaml", "/var/lib/tljv/state.db", "/home/u",
-			[]string{"//etc/tljv/**", "//var/lib/tljv/**", "//home/u/.ssh/**", "//home/u/.aws/**", "//home/u/.gnupg/**", "//home/u/.config/**", "//home/u/.kube/**", "//home/u/.docker/**", "//home/u/.password-store/**", "//home/u/.netrc", "//proc/**"}},
+			[]string{"//etc/tljv/**", "//var/lib/tljv/**", "//home/u/.ssh/**", "//home/u/.aws/**", "//home/u/.gnupg/**", "//home/u/.config/**", "//home/u/.kube/**", "//home/u/.docker/**", "//home/u/.password-store/**", "//home/u/.netrc", "//home/u/.claude/**", "//home/u/.claude.json", "//home/u/.git-credentials", "//home/u/.npmrc", "//home/u/.pypirc", "//home/u/.local/share/keyrings/**", "//home/u/.bash_history", "//home/u/.zsh_history", "//home/u/.histfile", "//proc/**"}},
 		{"same dir", "/home/u/x/config.yaml", "/home/u/x/state.db", "/home/u",
-			[]string{"//home/u/x/**", "~/x/**", "//home/u/.ssh/**", "//home/u/.aws/**", "//home/u/.gnupg/**", "//home/u/.config/**", "//home/u/.kube/**", "//home/u/.docker/**", "//home/u/.password-store/**", "//home/u/.netrc", "//proc/**"}},
+			[]string{"//home/u/x/**", "~/x/**", "//home/u/.ssh/**", "//home/u/.aws/**", "//home/u/.gnupg/**", "//home/u/.config/**", "//home/u/.kube/**", "//home/u/.docker/**", "//home/u/.password-store/**", "//home/u/.netrc", "//home/u/.claude/**", "//home/u/.claude.json", "//home/u/.git-credentials", "//home/u/.npmrc", "//home/u/.pypirc", "//home/u/.local/share/keyrings/**", "//home/u/.bash_history", "//home/u/.zsh_history", "//home/u/.histfile", "//proc/**"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -49,7 +49,11 @@ func TestDenyReadPathsSymlink(t *testing.T) {
 	for _, n := range []string{".ssh", ".aws", ".gnupg", ".config", ".kube", ".docker", ".password-store"} {
 		want = append(want, "/"+tmp+"/"+n+"/**")
 	}
-	want = append(want, "/"+tmp+"/.netrc", "//proc/**")
+	want = append(want, "/"+tmp+"/.netrc")
+	for _, n := range []string{".claude/**", ".claude.json", ".git-credentials", ".npmrc", ".pypirc", ".local/share/keyrings/**", ".bash_history", ".zsh_history", ".histfile"} {
+		want = append(want, "/"+tmp+"/"+n)
+	}
+	want = append(want, "//proc/**")
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v want %v", got, want)
 	}

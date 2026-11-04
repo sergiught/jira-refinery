@@ -562,7 +562,7 @@ func TestChatAddDirsAndPromptLine(t *testing.T) {
 		t.Fatalf("prompt = %q", rs[0].Prompt)
 	}
 	fs := e.svc.CodeFolders("epic:PAY-1")
-	if !reflect.DeepEqual(fs.Chat, []string{chatDir}) || !reflect.DeepEqual(fs.Board, []string{board}) {
+	if !reflect.DeepEqual(fs.Chat, []FolderEntry{{chatDir, true}}) || !reflect.DeepEqual(fs.Board, []FolderEntry{{board, true}}) {
 		t.Fatalf("folders = %+v", fs)
 	}
 	if fs := e.svc.CodeFolders(""); len(fs.Chat) != 0 {
@@ -595,15 +595,18 @@ func TestChatRejectedAndIgnoredTokens(t *testing.T) {
 	e, home := folderEnv(t, fr)
 	hidden := mkdir(t, home, ".secret")
 	outside := t.TempDir()
-	added := chatAndWait(t, e, "epic:PAY-1", "see "+hidden+" and "+outside+" and /not/a/real/dir.")
-	if len(added.Added) != 0 || len(added.Rejected) != 2 {
+	added := chatAndWait(t, e, "epic:PAY-1", "see "+hidden+" and "+outside+" and /not/a/real/dir and ~5 min and /etc and ~/.secret and file://"+outside+".")
+	if len(added.Added) != 0 || len(added.Rejected) != 3 {
 		t.Fatalf("added = %+v", added)
 	}
 	if added.Rejected[0].Path != hidden || added.Rejected[0].Reason != "hidden folder" {
 		t.Fatalf("rejected[0] = %+v", added.Rejected[0])
 	}
-	if added.Rejected[1].Path != outside || added.Rejected[1].Reason == "" {
+	if added.Rejected[1].Path != "~/.secret" || added.Rejected[1].Reason != "hidden folder" {
 		t.Fatalf("rejected[1] = %+v", added.Rejected[1])
+	}
+	if added.Rejected[2].Path != "file://"+outside || added.Rejected[2].Reason != folders.ReasonOutsideHome {
+		t.Fatalf("rejected[2] = %+v", added.Rejected[2])
 	}
 	if len(fr.requests()[0].AddDirs) != 0 {
 		t.Fatalf("AddDirs = %v", fr.requests()[0].AddDirs)
@@ -614,7 +617,7 @@ func TestResetChatClearsChatFolders(t *testing.T) {
 	e, home := folderEnv(t, &fakeRunner{})
 	d := mkdir(t, home, "proj")
 	chatAndWait(t, e, "epic:PAY-1", d)
-	if got := e.svc.CodeFolders("epic:PAY-1").Chat; len(got) != 1 {
+	if got := e.svc.CodeFolders("epic:PAY-1").Chat; len(got) != 1 || !got[0].OK {
 		t.Fatalf("chat folders = %v", got)
 	}
 	if err := e.svc.ResetChat("epic:PAY-1"); err != nil {
@@ -637,7 +640,7 @@ func TestBoardFolderAddRemove(t *testing.T) {
 	if p, err := e.svc.AddBoardFolder(d); err != nil || p != d {
 		t.Fatalf("p=%q err=%v", p, err)
 	}
-	if got := e.svc.CodeFolders("").Board; !reflect.DeepEqual(got, []string{d}) {
+	if got := e.svc.CodeFolders("").Board; !reflect.DeepEqual(got, []FolderEntry{{d, true}}) {
 		t.Fatalf("board = %v", got)
 	}
 	if err := e.svc.RemoveBoardFolder(d); err != nil {
@@ -694,5 +697,25 @@ func TestChatPromptSkipsControlCharFolders(t *testing.T) {
 	}
 	if !strings.Contains(r.Prompt, "Code folders you can read: "+good+".\n") {
 		t.Fatalf("prompt = %q", r.Prompt)
+	}
+}
+
+func TestCodeFoldersMarksUnusable(t *testing.T) {
+	e, home := folderEnv(t, &fakeRunner{})
+	gone := mkdir(t, home, "gone")
+	live := mkdir(t, home, "live")
+	for _, d := range []string{gone, live} {
+		if _, err := e.svc.AddBoardFolder(d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.svc.folder = "/no/such/launch"
+	os.RemoveAll(gone)
+	fs := e.svc.CodeFolders("")
+	if fs.Launch.OK || fs.Launch.Path != "/no/such/launch" {
+		t.Fatalf("launch = %+v", fs.Launch)
+	}
+	if !reflect.DeepEqual(fs.Board, []FolderEntry{{gone, false}, {live, true}}) {
+		t.Fatalf("board = %+v", fs.Board)
 	}
 }

@@ -18,6 +18,9 @@ var (
 	ErrNotAllowed = errors.New("folder not allowed")
 )
 
+// ReasonOutsideHome is the ErrNotAllowed reason for folders outside home.
+const ReasonOutsideHome = "not inside your home folder"
+
 func notAllowed(reason string) error { return fmt.Errorf("%w: %s", ErrNotAllowed, reason) }
 
 // within reports whether p is equal to or inside dir (both clean).
@@ -75,8 +78,11 @@ func Validate(raw, home string, protected []string) (string, error) {
 			h = rh
 		}
 	}
-	if home == "" || r == h || !within(h, r) {
-		return "", notAllowed("not inside your home folder")
+	if home != "" && r == h {
+		return "", notAllowed("your whole home folder")
+	}
+	if home == "" || !within(h, r) {
+		return "", notAllowed(ReasonOutsideHome)
 	}
 	rel, _ := filepath.Rel(h, r)
 	for _, el := range strings.Split(rel, string(filepath.Separator)) {
@@ -106,7 +112,7 @@ func FindPaths(msg string) []string {
 			if tok == "" {
 				continue
 			}
-			if tok == "~" || strings.HasPrefix(tok, "/") || strings.HasPrefix(tok, "~/") || strings.HasPrefix(tok, "file://") {
+			if (tok != "/" && strings.HasPrefix(tok, "/")) || strings.HasPrefix(tok, "~/") || strings.HasPrefix(tok, "file://") {
 				if !seen[tok] {
 					seen[tok] = true
 					out = append(out, tok)

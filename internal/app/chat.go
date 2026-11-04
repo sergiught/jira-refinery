@@ -83,25 +83,49 @@ type ChatAdded struct {
 	Rejected []Rejected `json:"rejected"`
 }
 
-// FolderSet is the code folders visible to one conversation.
+// FolderEntry is one code folder and whether Claude can use it right now.
+type FolderEntry struct {
+	Path string `json:"path"`
+	OK   bool   `json:"ok"`
+}
+
+// FolderSet is the code folders visible to one conversation. Launch.Path is
+// empty when there is no launch folder.
 type FolderSet struct {
-	Launch string   `json:"launch"`
-	Board  []string `json:"board"`
-	Chat   []string `json:"chat"`
+	Launch FolderEntry   `json:"launch"`
+	Board  []FolderEntry `json:"board"`
+	Chat   []FolderEntry `json:"chat"`
+}
+
+// usable reports whether p validates to exactly p (the rule effectiveDirs uses).
+func (s *Service) usable(p string) bool {
+	v, err := folders.Validate(p, s.home, s.protected)
+	return err == nil && v == p
+}
+
+func (s *Service) entries(paths []string) []FolderEntry {
+	out := make([]FolderEntry, 0, len(paths))
+	for _, p := range paths {
+		out = append(out, FolderEntry{Path: p, OK: s.usable(p)})
+	}
+	return out
 }
 
 // CodeFolders returns the launch folder, the current board's folders and the
-// selection's chat folders. Slices are never nil.
+// selection's chat folders, each marked usable or not. Slices are never nil.
 func (s *Service) CodeFolders(selection string) FolderSet {
-	fs := FolderSet{Launch: s.folder, Board: []string{}, Chat: []string{}}
+	fs := FolderSet{Board: []FolderEntry{}, Chat: []FolderEntry{}}
+	if s.folder != "" {
+		fs.Launch = FolderEntry{Path: s.folder, OK: s.usable(s.folder)}
+	}
 	if id := s.CurrentBoard(); id != 0 {
-		if b, err := s.store.BoardFolders(id); err == nil && b != nil {
-			fs.Board = b
+		if b, err := s.store.BoardFolders(id); err == nil {
+			fs.Board = s.entries(b)
 		}
 	}
 	if selection != "" {
-		if c, err := s.store.ChatFolders(selection); err == nil && c != nil {
-			fs.Chat = c
+		if c, err := s.store.ChatFolders(selection); err == nil {
+			fs.Chat = s.entries(c)
 		}
 	}
 	return fs
@@ -141,25 +165,22 @@ func (s *Service) RemoveBoardFolder(path string) error {
 // re-validated so vanished or newly forbidden folders are skipped.
 func (s *Service) effectiveDirs(selection string) []string {
 	fs := s.CodeFolders(selection)
-	all := append(append([]string{fs.Launch}, fs.Board...), fs.Chat...)
+	all := append(append([]FolderEntry{fs.Launch}, fs.Board...), fs.Chat...)
 	var out []string
 	seen := map[string]bool{}
-	for _, p := range all {
-		if p == "" {
+	for _, e := range all {
+		if e.Path == "" || !e.OK || seen[e.Path] {
 			continue
 		}
-		v, err := folders.Validate(p, s.home, s.protected)
-		if err != nil || v != p || seen[v] {
-			continue
-		}
-		seen[v] = true
-		out = append(out, v)
+		seen[e.Path] = true
+		out = append(out, e.Path)
 	}
 	return out
 }
 
 // addChatFolders saves valid folders named in message. Tokens that do not
-// exist are ignored (probably prose); forbidden ones are reported.
+// exist, or are absolute paths outside home (probably prose), are ignored;
+// other forbidden ones are reported.
 func (s *Service) addChatFolders(selection, message string) (ChatAdded, error) {
 	res := ChatAdded{Added: []string{}, Rejected: []Rejected{}}
 	have := map[string]bool{}
@@ -176,6 +197,9 @@ func (s *Service) addChatFolders(selection, message string) (ChatAdded, error) {
 		case errors.Is(err, folders.ErrMissing):
 		case err != nil:
 			reason := strings.TrimPrefix(err.Error(), folders.ErrNotAllowed.Error()+": ")
+			if reason == folders.ReasonOutsideHome && strings.HasPrefix(tok, "/") {
+				continue // probably prose like "/etc"
+			}
 			res.Rejected = append(res.Rejected, Rejected{Path: tok, Reason: reason})
 		case !have[p]:
 			if err := s.store.AddChatFolder(selection, p); err != nil {

@@ -41,11 +41,12 @@ export function relTime(iso) {
 // so one module cannot wipe another's message.
 let toastOwner = null;
 let toastTimer = null;
-export function toast(msg, owner, bad) {
+export function toast(msg, owner, bad, ms) {
   const b = document.getElementById("toast");
   if (!b) return;
   if (!msg) {
     if (toastOwner !== owner) return;
+    clearTimeout(toastTimer);
     b.hidden = true;
     document.getElementById("toast-msg").textContent = "";
     toastOwner = null;
@@ -57,5 +58,7 @@ export function toast(msg, owner, bad) {
   document.getElementById("toast-ic").className = "ic " + (bad ? "ic-alert-circle" : "ic-check-circle");
   b.hidden = false;
   clearTimeout(toastTimer);
-  if (owner === "draft") toastTimer = setTimeout(() => toast("", "draft"), 4000);
+  // Every toast cancels the previous timer, so an older one can never clear a newer message.
+  if (!ms && owner === "draft") ms = 4000;
+  if (ms) toastTimer = setTimeout(() => toast("", owner), ms);
 }

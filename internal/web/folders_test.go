@@ -50,11 +50,14 @@ func TestFoldersAddListRemove(t *testing.T) {
 	}
 	_, body = e.do(t, "GET", "/api/folders?selection=", "")
 	var fs struct {
-		Launch string
-		Board  []string
-		Chat   []string
+		Launch struct{ Path string }
+		Board  []struct {
+			Path string
+			OK   bool
+		}
+		Chat []struct{ Path string }
 	}
-	if err := json.Unmarshal([]byte(body), &fs); err != nil || fs.Launch != "/tmp/folder" || len(fs.Board) != 1 || fs.Board[0] != api || fs.Chat == nil {
+	if err := json.Unmarshal([]byte(body), &fs); err != nil || fs.Launch.Path != "/tmp/folder" || len(fs.Board) != 1 || fs.Board[0].Path != api || !fs.Board[0].OK || fs.Chat == nil {
 		t.Fatalf("list: %s", body)
 	}
 	if resp, body := e.do(t, "DELETE", "/api/folders", `{"path":`+jstr(api)+`}`); resp.StatusCode != 200 {
@@ -72,7 +75,7 @@ func TestFoldersAddErrors(t *testing.T) {
 	for name, c := range map[string]struct{ path, want string }{
 		"missing": {filepath.Join(home, "nope"), "does not exist"},
 		"hidden":  {filepath.Join(home, ".hidden"), "hidden folder"},
-		"home":    {home, "not inside your home folder"},
+		"home":    {home, "your whole home folder"},
 		"outside": {"/usr", "not inside your home folder"},
 	} {
 		resp, body := e.do(t, "POST", "/api/folders", `{"path":`+jstr(c.path)+`}`)

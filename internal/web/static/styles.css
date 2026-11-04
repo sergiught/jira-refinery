@@ -623,4 +623,7 @@ body { background: var(--bg-app); }
 .dlg__dirs { max-height: 260px; overflow: auto; }
 .dlg__dir { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 4px 10px; border: 1px solid transparent; border-radius: var(--r-sm); background: none; color: var(--text); text-align: left; cursor: pointer; }
 .dlg__dir:hover { background: var(--bg-hover); border-color: var(--border); }
-
+.chip--missing { color: var(--text-3); text-decoration: line-through; opacity: .75; }
+.chip--missing .chat__tag { text-decoration: none; }
+.dlg__row.is-missing .dlg__path { color: var(--text-3); text-decoration: line-through; }
+.dlg__row .chip--missing { text-decoration: none; }

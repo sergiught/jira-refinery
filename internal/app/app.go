@@ -73,8 +73,6 @@ func New(j JiraAPI, s *store.Store, h *events.Hub, f Folders) *Service {
 		c: cache{children: map[string][]jira.Issue{}, tickets: map[string]ticketEntry{}}}
 }
 
-func (s *Service) Folder() string { return s.folder }
-
 func (s *Service) publish(typ string, data any) { s.hub.Publish(events.Event{Type: typ, Data: data}) }
 
 // wrap publishes jira.auth_error for unauthorized errors and returns err unchanged.

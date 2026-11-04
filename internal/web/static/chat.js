@@ -115,7 +115,8 @@ function renderDirs() {
   }
   ui.dirs.append(icon("folder", "ic--sm tone-none"));
   for (const f of list) {
-    const c = el("span", { class: "chip chip--flag chip--mono", attrs: { title: f.path } }, [el("span", { class: "chat__dir", text: tilde(f.path) })]);
+    const c = el("span", { class: "chip chip--flag chip--mono" + (f.ok ? "" : " chip--missing"), attrs: { title: f.path } }, [el("span", { class: "chat__dir", text: tilde(f.path) })]);
+    if (!f.ok) c.append(el("i", { class: "chat__tag", text: "missing" }));
     if (f.kind === "chat") c.append(el("i", { class: "chat__tag", text: "this conversation" }));
     ui.dirs.append(c);
   }
@@ -166,8 +167,9 @@ async function send() {
   renderLog(); // show the thinking line right away
   try {
     const r = await api.post("/api/chat", { selection: sel, message });
-    for (const x of (r && r.rejected) || []) toast("Can\u2019t read " + x.path + ": " + x.reason, "chat", true);
-    if (r && r.rejected && r.rejected.length) setTimeout(() => toast("", "chat"), 6000);
+    if (r && r.rejected && r.rejected.length) {
+      toast("Can\u2019t read " + r.rejected.map((x) => x.path + " (" + x.reason + ")").join(", "), "chat", true, 6000);
+    }
     if (r && r.added && r.added.length) loadFolders();
   } catch (e) {
     if (e.status === 409) {
