@@ -36,6 +36,14 @@ export function flagChips(row) {
   return chips;
 }
 
+export function initials(name) {
+  const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "?";
+  const first = Array.from(parts[0])[0];
+  const last = parts.length > 1 ? Array.from(parts[parts.length - 1])[0] : "";
+  return (first + last).toUpperCase();
+}
+
 const TYPE_ICONS = ["story", "bug", "task", "epic"];
 
 export function typeIcon(issueType, extra) {
@@ -52,16 +60,23 @@ function rowNode(r) {
   // The group header already says one of priority/size, so the pill shows the other.
   const pill = state.groupBy === "priority" ? sizePill(r.Issue.Size) : r.Issue.Priority ? priorityPill(r.Issue.Priority) : null;
   const l1 = el("span", { class: "trow__l1" });
-  if (isDraft) l1.append(el("span", { class: "chip chip--draft" }, [icon("pencil"), document.createTextNode("DRAFT")]));
-  else l1.append(typeIcon(r.Issue.IssueType), el("span", { class: "key trow__k", text: r.Issue.Key }));
-  l1.append(el("span", { class: "trow__sum", text: r.Issue.Summary }));
+  const lead = el("span", { class: "trow__lead" });
+  if (isDraft) lead.append(el("span", { class: "chip chip--draft" }, [icon("pencil"), document.createTextNode("DRAFT")]));
+  else lead.append(typeIcon(r.Issue.IssueType), el("span", { class: "key trow__k", text: r.Issue.Key }));
+  l1.append(lead, el("span", { class: "trow__sum", text: r.Issue.Summary }));
+  const v = r.Assessment && r.Assessment.Verdict;
+  if (v === "ready" || v === "not_ready") {
+    const label = (v === "ready" ? "ready" : "not ready") + (r.Stale ? " (stale)" : "");
+    const vi = icon(v === "ready" ? "check-circle" : "x-circle", "trow__v trow__v--" + (v === "ready" ? "ok" : "bad") + (r.Stale ? " trow__v--stale" : ""), label);
+    vi.title = label;
+    l1.append(vi);
+  }
+  if (r.Issue.Assignee) l1.append(el("span", { class: "avatar trow__who", text: initials(r.Issue.Assignee), attrs: { role: "img", "aria-label": "Assigned to " + r.Issue.Assignee, title: r.Issue.Assignee } }));
   if (pill) l1.append(pill);
   b.append(l1);
+  // Line 2 lists only problems; the verdict sits on line 1.
   const l2 = el("span", { class: "trow__l2" });
   for (const c of flagChips(r)) l2.append(el("span", { class: "chip chip--flag" }, [icon("alert-circle"), document.createTextNode(c)]));
-  const v = r.Assessment && r.Assessment.Verdict;
-  if (v === "ready") l2.append(el("span", { class: "verdict verdict--ok" }, [icon("check-circle", "ic--sm"), document.createTextNode("ready")]));
-  else if (v === "not_ready") l2.append(el("span", { class: "verdict verdict--bad" }, [icon("x-circle", "ic--sm"), document.createTextNode("not ready")]));
   if (r.Stale) l2.append(el("span", { class: "chip chip--stale" }, [icon("clock"), document.createTextNode("stale")]));
   if (l2.children.length) b.append(l2);
   if (isDraft) b.addEventListener("click", () => set({ draftId: r.DraftID, ticketKey: null }));
@@ -115,7 +130,10 @@ export function renderTickets() {
   const body = el("div", { class: "col__body", attrs: { id: "ticket-scroll" } });
   for (const g of state.groups) {
     if (!g.Rows || !g.Rows.length) continue;
-    body.append(el("div", { class: "grp" }, [groupIcon(g.Name), document.createTextNode(g.Name), el("span", { class: "grp__n", text: String(g.Rows.length) })]));
+    const grp = el("div", { class: "grp" }, [groupIcon(g.Name), document.createTextNode(g.Name), el("span", { class: "grp__n", text: String(g.Rows.length) })]);
+    const bad = g.Rows.filter((r) => r.Assessment && r.Assessment.Verdict === "not_ready").length;
+    if (bad) grp.append(el("span", { class: "grp__bad", text: bad + " not ready" }));
+    body.append(grp);
     const list = el("div", { class: "col__list" });
     for (const r of g.Rows) list.append(rowNode(r));
     body.append(list);

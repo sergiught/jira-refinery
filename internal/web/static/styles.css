@@ -543,6 +543,26 @@ body { background: var(--bg-app); }
 .toasts .toast .ic { flex: none; }
 .btn-x { margin-left: 2px; }
 .trow, .epic { font: inherit; color: inherit; }
+/* Ticket rows share one grid (subgrid) of [type+key | title | verdict | assignee | pill], so
+   titles line up across the whole list and the tags line starts exactly under the title. */
+#tickets-pane .col__body{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto auto;align-content:start}
+#tickets-pane .col__body>*{grid-column:1 / -1}
+#tickets-pane .col__list{display:grid;grid-template-columns:subgrid}
+.trow{grid-column:1 / -1;display:grid;grid-template-columns:subgrid;align-items:center;column-gap:8px;row-gap:7px}
+.trow__l1{display:contents}
+.trow__lead{display:flex;align-items:center;gap:8px}
+.trow__k{min-width:0}
+.trow__l1>*{grid-row:1}
+.trow__lead{grid-column:1}
+.trow__sum{grid-column:2}
+.trow__v{grid-column:3;width:14px;height:14px}
+.trow__v--ok{color:var(--ok-fg)}
+.trow__v--bad{color:var(--bad-fg)}
+.trow__v--stale{opacity:.45}
+.trow__who{grid-column:4}
+.trow__l1>.pill{grid-column:5;justify-self:end}
+.trow__l2{grid-row:2;grid-column:2 / -1;padding-left:0}
+.grp__bad{font:600 11px/1 var(--font-ui);color:var(--bad-fg)}
 .empty--inline { padding: 8px; }
 
 /* detail, edit, drafts, chat glue */

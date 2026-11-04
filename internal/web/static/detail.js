@@ -1,7 +1,7 @@
 import { api } from "./api.js";
 import { el, clear, icon, relTime, toast } from "./dom.js";
 import { state, set, hooks } from "./state.js";
-import { loadTickets, typeIcon, empty } from "./tickets.js";
+import { loadTickets, typeIcon, empty, initials } from "./tickets.js";
 import { loadEpics, priorityPill, sizePill } from "./epics.js";
 import { renderDraft } from "./drafts.js";
 import { ACTIVE } from "./assess.js";
@@ -76,14 +76,6 @@ function sectionHead(title, extra, ic) {
   h.append(text(title));
   if (extra) h.append(el("span", { text: extra }));
   return h;
-}
-
-function initials(name) {
-  const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
-  if (!parts.length) return "?";
-  const first = Array.from(parts[0])[0];
-  const last = parts.length > 1 ? Array.from(parts[parts.length - 1])[0] : "";
-  return (first + last).toUpperCase();
 }
 
 function renderOverview() {
