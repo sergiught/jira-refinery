@@ -64,30 +64,3 @@ func TestChildEnv(t *testing.T) {
 		t.Fatalf("empty token: got %v want %v", got, want)
 	}
 }
-
-func TestUnsafeWorkdir(t *testing.T) {
-	home := "/h/u"
-	prot := []string{"/h/u/.config/tl-jira-view", "/h/u/.local/share/tl-jira-view"}
-	tests := []struct {
-		wd   string
-		want bool
-	}{
-		{"/", true},
-		{"/h/u", true},
-		{"/h", true},
-		{"/h/u/.config", true},
-		{"/h/u/.config/tl-jira-view", true},
-		{"/h/u/proj", false},
-		{"/h/u/.config-x", false},
-		{"/h/u/proj/sub", false},
-		{"/tmp/x", false},
-	}
-	for _, tt := range tests {
-		if got := unsafeWorkdir(tt.wd, home, prot); got != tt.want {
-			t.Errorf("unsafeWorkdir(%q) = %v, want %v", tt.wd, got, tt.want)
-		}
-	}
-	if unsafeWorkdir("/tmp/x", "", nil) {
-		t.Error("empty home/protected must not flag")
-	}
-}

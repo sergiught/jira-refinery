@@ -25,6 +25,7 @@ import (
 	"tl-jira-view/internal/claude"
 	"tl-jira-view/internal/config"
 	"tl-jira-view/internal/events"
+	"tl-jira-view/internal/folders"
 	"tl-jira-view/internal/jira"
 	"tl-jira-view/internal/mcpserver"
 	"tl-jira-view/internal/store"
@@ -33,23 +34,6 @@ import (
 
 func main() {
 	os.Exit(run())
-}
-
-// unsafeWorkdir reports whether wd is a folder Claude must not be given: the
-// filesystem root, the home directory, or an ancestor of (or equal to) a
-// protected directory such as the config or data dir.
-func unsafeWorkdir(wd, home string, protected []string) bool {
-	wd = filepath.Clean(wd)
-	if wd == string(filepath.Separator) || (home != "" && wd == filepath.Clean(home)) {
-		return true
-	}
-	for _, p := range protected {
-		rel, err := filepath.Rel(wd, filepath.Clean(p))
-		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return true
-		}
-	}
-	return false
 }
 
 // checkWorkdir refuses to run from a dangerous working directory.
@@ -80,7 +64,7 @@ func checkWorkdir(cfgPath string) error {
 			protected = append(protected, r)
 		}
 	}
-	if unsafeWorkdir(wd, home, protected) {
+	if folders.Unsafe(wd, home, protected) {
 		return fmt.Errorf("refusing to run from %s: start it from a project folder (Claude can read everything under the working directory).", wd)
 	}
 	return nil

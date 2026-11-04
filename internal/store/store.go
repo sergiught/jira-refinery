@@ -322,6 +322,55 @@ func (s *Store) DeleteSession(folder, selection string) error {
 	return err
 }
 
+func (s *Store) folders(query string, arg any) ([]string, error) {
+	rows, err := s.db.Query(query, arg)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// BoardFolders returns the code folders saved for a board, oldest first.
+func (s *Store) BoardFolders(boardID int) ([]string, error) {
+	return s.folders(`SELECT path FROM board_folders WHERE board_id=? ORDER BY added_at, path`, boardID)
+}
+
+// AddBoardFolder is idempotent.
+func (s *Store) AddBoardFolder(boardID int, path string) error {
+	_, err := s.db.Exec(`INSERT OR IGNORE INTO board_folders(board_id,path,added_at) VALUES(?,?,?)`, boardID, path, ts(time.Now()))
+	return err
+}
+
+func (s *Store) RemoveBoardFolder(boardID int, path string) error {
+	_, err := s.db.Exec(`DELETE FROM board_folders WHERE board_id=? AND path=?`, boardID, path)
+	return err
+}
+
+// ChatFolders returns the code folders named in one conversation, oldest first.
+func (s *Store) ChatFolders(selection string) ([]string, error) {
+	return s.folders(`SELECT path FROM chat_folders WHERE selection=? ORDER BY added_at, path`, selection)
+}
+
+// AddChatFolder is idempotent.
+func (s *Store) AddChatFolder(selection, path string) error {
+	_, err := s.db.Exec(`INSERT OR IGNORE INTO chat_folders(selection,path,added_at) VALUES(?,?,?)`, selection, path, ts(time.Now()))
+	return err
+}
+
+func (s *Store) ClearChatFolders(selection string) error {
+	_, err := s.db.Exec(`DELETE FROM chat_folders WHERE selection=?`, selection)
+	return err
+}
+
 // Get returns "" if the key is absent.
 func (s *Store) Get(key string) (string, error) {
 	var v string

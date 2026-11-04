@@ -418,3 +418,25 @@ func TestRunEnvOverride(t *testing.T) {
 		}
 	}
 }
+
+func TestArgsAddDirs(t *testing.T) {
+	args := testRunner().Args(Request{Mode: ModeChat, AddDirs: []string{"/a", "/b"}})
+	var got []string
+	for i, a := range args {
+		if a == "--add-dir" {
+			got = append(got, args[i+1])
+		}
+	}
+	if !slices.Equal(got, []string{"/a", "/b"}) {
+		t.Errorf("add-dir values = %q in %q", got, args)
+	}
+	if v, _ := argAfter(args, "--tools"); v != "Read,Grep,Glob" {
+		t.Errorf("tools = %q", v)
+	}
+	if slices.Contains(testRunner().Args(Request{Mode: ModeChat}), "--add-dir") {
+		t.Error("no --add-dir without AddDirs")
+	}
+	if slices.Contains(testRunner().Args(Request{Mode: ModeStructured, AddDirs: []string{"/a"}}), "--add-dir") {
+		t.Error("structured mode must not get --add-dir")
+	}
+}

@@ -216,3 +216,56 @@ func TestDefaultPath(t *testing.T) {
 		t.Fatalf("%q %v", p, err)
 	}
 }
+
+func TestBoardFolders(t *testing.T) {
+	s := open(t)
+	got, err := s.BoardFolders(1)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("empty: %v %v", got, err)
+	}
+	for _, p := range []string{"/b", "/a", "/b"} {
+		if err := s.AddBoardFolder(1, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.AddBoardFolder(2, "/other"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.BoardFolders(1)
+	if !reflect.DeepEqual(got, []string{"/b", "/a"}) {
+		t.Fatalf("got %v", got)
+	}
+	if err := s.RemoveBoardFolder(1, "/b"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.BoardFolders(1)
+	if !reflect.DeepEqual(got, []string{"/a"}) {
+		t.Fatalf("after remove: %v", got)
+	}
+	if g, _ := s.BoardFolders(2); len(g) != 1 {
+		t.Fatalf("board 2: %v", g)
+	}
+}
+
+func TestChatFolders(t *testing.T) {
+	s := open(t)
+	for _, p := range []string{"/b", "/a", "/b"} {
+		if err := s.AddChatFolder("EPIC-1", p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.AddChatFolder("", "/none")
+	got, err := s.ChatFolders("EPIC-1")
+	if err != nil || !reflect.DeepEqual(got, []string{"/b", "/a"}) {
+		t.Fatalf("got %v %v", got, err)
+	}
+	if err := s.ClearChatFolders("EPIC-1"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = s.ChatFolders("EPIC-1"); len(got) != 0 {
+		t.Fatalf("after clear: %v", got)
+	}
+	if got, _ = s.ChatFolders(""); len(got) != 1 {
+		t.Fatalf("other selection: %v", got)
+	}
+}

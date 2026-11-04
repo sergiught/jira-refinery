@@ -40,4 +40,16 @@ CREATE TABLE IF NOT EXISTS kv (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS board_folders (
+  board_id INTEGER NOT NULL,
+  path TEXT NOT NULL,
+  added_at TEXT NOT NULL,
+  PRIMARY KEY (board_id, path)
+);
+CREATE TABLE IF NOT EXISTS chat_folders (
+  selection TEXT NOT NULL,
+  path TEXT NOT NULL,
+  added_at TEXT NOT NULL,
+  PRIMARY KEY (selection, path)
+);
 PRAGMA user_version = 1;

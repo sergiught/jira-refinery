@@ -38,6 +38,7 @@ type Request struct {
 	AppendSystem  string          // --append-system-prompt
 	ResumeSession string          // ModeChat only
 	JSONSchema    json.RawMessage // ModeStructured only
+	AddDirs       []string        // ModeChat only: extra readable code folders (--add-dir)
 }
 
 type Event struct {
@@ -94,6 +95,9 @@ func (r *Runner) Args(req Request) []string {
 			"--strict-mcp-config",
 			"--allowedTools", "mcp__tljv__*",
 		)
+		for _, d := range req.AddDirs {
+			args = append(args, "--add-dir", d)
+		}
 		if req.ResumeSession != "" {
 			args = append(args, "--resume", req.ResumeSession)
 		}
