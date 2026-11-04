@@ -32,7 +32,6 @@ function failure(msg) {
 
 export async function renderDetail() {
   const my = ++seq;
-  state.editing = false;
   if (state.draftId && !state.ticketKey) return renderDraft();
   if (!state.ticketKey) return renderOverview();
   const key = state.ticketKey;
@@ -196,7 +195,8 @@ async function fillStats(box, key) {
     const s = await api.get("/api/epics/" + encodeURIComponent(key) + "/stats");
     if (!box.isConnected || state.epicKey !== key) return;
     box.append(...statsNodes(s));
-  } catch {
+  } catch (e) {
+    console.warn("epic stats failed:", e.message);
     if (box.isConnected) box.append(el("p", { class: "none", text: "Stats unavailable" }));
   }
 }
@@ -562,10 +562,7 @@ function renderTicket(tv) {
   if (d.DescriptionHTML) desc.innerHTML = d.DescriptionHTML; // server-sanitized
   else desc.append(el("span", { class: "none", text: "No description." }));
   body.append(desc);
-  if (tv.Edit) {
-    body.append(editBox(tv));
-    state.editing = true;
-  }
+  if (tv.Edit) body.append(editBox(tv));
 
   if (d.Comments && d.Comments.length) {
     body.append(sectionHead("Comments", String(d.Comments.length)));

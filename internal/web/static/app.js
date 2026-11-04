@@ -122,7 +122,13 @@ async function reload() {
   loadFolders();
   await loadEpics();
   await loadTickets();
-  if (!state.draftId && !state.editing) await renderDetail(); // never rebuild an open draft editor or edit form
+  if (state.draftId || document.querySelector("dialog[open]")) return; // never rebuild an open draft editor or under a dialog
+  // Keep the reader's place across the re-render, but only if the same ticket/epic is still selected.
+  const pane = document.getElementById("detail-pane");
+  const top = pane.scrollTop;
+  const key = state.ticketKey || state.epicKey;
+  await renderDetail();
+  if ((state.ticketKey || state.epicKey) === key) pane.scrollTop = top;
 }
 
 // refreshNow reloads from JIRA quietly: no toast, no error banner; the board.loaded event re-renders.
