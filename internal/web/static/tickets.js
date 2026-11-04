@@ -97,6 +97,54 @@ export function empty(ic, title, text) {
   ]);
 }
 
+// newTicketMenu is the "New ticket" button: a blank draft, or a chat prompt for Claude to draft one.
+function newTicketMenu(epicKey) {
+  const wrap = el("span", { class: "newt" });
+  const btn = el("button", { class: "btn btn--sm", attrs: { type: "button", "aria-haspopup": "menu", "aria-expanded": "false" } }, [icon("plus"), document.createTextNode("New ticket"), icon("chev-down", "ic--sm")]);
+  const menu = el("div", { class: "newt__menu", attrs: { role: "menu", "aria-label": "New ticket in " + epicKey } });
+  menu.hidden = true;
+  const item = (ic, label, hint, fn) => {
+    const b = el("button", { class: "newt__item", attrs: { type: "button", role: "menuitem" } }, [icon(ic), el("span", {}, [el("b", { text: label }), el("span", { text: hint })])]);
+    b.addEventListener("click", () => {
+      close();
+      fn();
+    });
+    return b;
+  };
+  menu.append(
+    item("pencil", "Blank draft", "Write it yourself, then push to JIRA.", () => set({ ticketKey: null, draftId: "new" })),
+    item("sparkle", "Ask Claude to draft\u2026", "Describe it in the chat; Claude writes the draft.", () => {
+      set({ ticketKey: null, draftId: null });
+      if (hooks.draftWithClaude) hooks.draftWithClaude(epicKey);
+    }),
+  );
+  const onDoc = (e) => {
+    if (!wrap.contains(e.target)) close();
+  };
+  const onKey = (e) => {
+    if (e.key === "Escape") {
+      close();
+      btn.focus();
+    }
+  };
+  function close() {
+    menu.hidden = true;
+    btn.setAttribute("aria-expanded", "false");
+    document.removeEventListener("click", onDoc, true);
+    document.removeEventListener("keydown", onKey);
+  }
+  btn.addEventListener("click", () => {
+    if (!menu.hidden) return close();
+    menu.hidden = false;
+    btn.setAttribute("aria-expanded", "true");
+    document.addEventListener("click", onDoc, true);
+    document.addEventListener("keydown", onKey);
+    menu.querySelector("button").focus();
+  });
+  wrap.append(btn, menu);
+  return wrap;
+}
+
 export function renderTickets() {
   const p = clear(pane());
   const head = el("div", { class: "col__head" }, [el("span", { class: "col__title", text: "Tickets" })]);
@@ -109,6 +157,7 @@ export function renderTickets() {
     el("span", { class: "key key--accent", text: state.epicKey === "_orphans" ? "Orphaned drafts" : state.epicKey }),
     el("span", { class: "col__count", text: String(total) }),
     el("span", { class: "col__sp" }),
+    state.epicKey === "_orphans" ? null : newTicketMenu(state.epicKey),
     el("span", { class: "kbd", text: "\u2191", attrs: { "aria-hidden": "true" } }),
     el("span", { class: "kbd", text: "\u2193", attrs: { "aria-hidden": "true" } }),
   );

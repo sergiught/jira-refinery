@@ -26,10 +26,11 @@ function field(id, label, control, hint) {
 
 export async function renderDraft() {
   const my = ++seq;
-  const id = state.draftId;
+  // "new" is a blank draft that exists only in this form until the first Save or Push.
+  let id = state.draftId === "new" ? null : state.draftId;
   let d, meta;
   try {
-    [d, meta] = await Promise.all([api.get("/api/drafts/" + id), api.get("/api/meta")]);
+    [d, meta] = await Promise.all([id ? api.get("/api/drafts/" + id) : { EpicKey: state.epicKey }, api.get("/api/meta")]);
   } catch (e) {
     if (my !== seq) return;
     const p = clear(pane());
@@ -43,6 +44,8 @@ export async function renderDraft() {
   }
   if (my !== seq || !d) return;
   const types = (meta && meta.issue_types) || [];
+  // A blank draft starts as the server's default type: Story when listed, else the first type.
+  if (!d.IssueTypeID) d.IssueTypeID = (types.find((x) => x.Name === "Story") || types[0] || {}).ID || "";
   // Allowed sizes/priorities come from the draft's own issue type when listed, else the default type.
   const t = types.find((x) => x.ID === d.IssueTypeID) || types[0] || {};
 
@@ -73,10 +76,12 @@ export async function renderDraft() {
   };
 
   const save = async () => {
-    await api.put("/api/drafts/" + id, {
+    const body = {
       EpicKey: d.EpicKey, IssueTypeID: type.value, Summary: summary.value,
       DescriptionMD: desc.value, Priority: prio.value, Size: size.value,
-    });
+    };
+    if (id) return api.put("/api/drafts/" + id, body);
+    id = (await api.post("/api/drafts", body)).id;
   };
   const btn = (cls, ic, label, bid, fn) => {
     const b = el("button", { class: "btn btn--lg " + cls, attrs: { type: "button", id: bid } }, ic ? [icon(ic), text(label)] : [text(label)]);
@@ -98,6 +103,7 @@ export async function renderDraft() {
     btn("", null, "Save", "draft-save", async () => {
       await save();
       toast("Draft saved", "draft");
+      if (state.draftId === "new") set({ draftId: id });
       loadTickets().catch(() => {});
     }),
     btn("btn--primary", "push", "Push to JIRA", "draft-push", async () => {
@@ -111,7 +117,7 @@ export async function renderDraft() {
     el("span", { class: "formbar__sp" }),
     btn("btn--danger", "x", "Discard draft", "draft-discard", async () => {
       if (!window.confirm("Discard this draft?")) return;
-      await api.del("/api/drafts/" + id);
+      if (id) await api.del("/api/drafts/" + id);
       toast("", "draft");
       set({ draftId: null });
       loadTickets().catch(() => {});
@@ -140,4 +146,5 @@ export async function renderDraft() {
       bar,
     ]),
   );
+  if (!id) summary.focus();
 }

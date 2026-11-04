@@ -520,3 +520,22 @@ func TestAssessIssueEndpoint(t *testing.T) {
 		t.Fatalf("busy: %d %s", resp.StatusCode, b)
 	}
 }
+
+func TestDraftCreateAPI(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	resp, body := e.do(t, "POST", "/api/drafts", `{"EpicKey":"PAY-3","Summary":"New one","DescriptionMD":"x"}`)
+	if resp.StatusCode != 201 || !strings.Contains(body, `"id":`) {
+		t.Fatalf("create: %d %s", resp.StatusCode, body)
+	}
+	ds, err := e.st.Drafts()
+	if err != nil || len(ds) != 1 || ds[0].Summary != "New one" || ds[0].EpicKey != "PAY-3" {
+		t.Fatalf("drafts: %+v %v", ds, err)
+	}
+	if resp, body := e.do(t, "POST", "/api/drafts", `{"EpicKey":"PAY-3","Summary":"  "}`); resp.StatusCode != 400 {
+		t.Fatalf("empty summary: %d %s", resp.StatusCode, body)
+	}
+	if resp, body := e.do(t, "POST", "/api/drafts", `{"EpicKey":"NOPE-1","Summary":"s"}`); resp.StatusCode != 400 {
+		t.Fatalf("unknown epic: %d %s", resp.StatusCode, body)
+	}
+}

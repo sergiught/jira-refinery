@@ -150,6 +150,15 @@ func (s *server) routes(mux *http.ServeMux) {
 		d, err := s.svc.Draft(id)
 		return 200, d, err
 	}))
+	mux.HandleFunc("POST /api/drafts", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		var d store.Draft
+		if err := decode(w, r, &d); err != nil {
+			return 0, nil, err
+		}
+		d.ID = 0
+		id, err := s.svc.CreateDraft(d)
+		return 201, map[string]int64{"id": id}, err
+	}))
 	mux.HandleFunc("PUT /api/drafts/{id}", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
 		id, err := pathID(r)
 		if err != nil {

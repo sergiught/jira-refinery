@@ -72,6 +72,7 @@ function renderLog() {
           el("div", { class: "empty__ic" }, [icon("sparkle")]),
           el("h3", { text: "Ask about this " + (cur.sel.startsWith("epic:") ? "epic" : "ticket") }),
           el("p", { text: "Claude can read the code in your code folders and the tickets here. Nothing it proposes reaches JIRA until you push it." }),
+          el("p", { class: "chat__try", text: cur.sel.startsWith("epic:") ? "Try \u201cDraft a ticket for \u2026\u201d or \u201cWhich tickets are missing acceptance criteria?\u201d" : "Try \u201cImprove the acceptance criteria\u201d or \u201cWhere in the code would this change go?\u201d" }),
         ]),
       );
     }
@@ -241,6 +242,14 @@ export function initChat() {
   ui = { ctx, dirs, log, input, reset, send: sendBtn };
   hooks.onSelection = render;
   hooks.onData = renderControls; // titles arrive after the selection
+  // "New ticket > Ask Claude to draft": start the message for the epic's chat and leave the rest to the user.
+  hooks.draftWithClaude = (epicKey) => {
+    const cur = currentSelection();
+    if (!cur || cur.key !== epicKey || running.has(cur.sel)) return;
+    if (!input.value.trim()) input.value = "Draft a new ticket under " + epicKey + ": ";
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  };
   onFolders(renderDirs);
   render();
 }
