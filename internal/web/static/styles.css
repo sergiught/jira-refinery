@@ -590,3 +590,37 @@ body { background: var(--bg-app); }
 .epic__assess{position:absolute;right:8px;bottom:8px;opacity:0;transition:opacity .12s;background:var(--bg-raised)}
 .epic-item:hover .epic__assess,.epic-item:focus-within .epic__assess,.epic-item:has(.epic--sel) .epic__assess,.epic__assess:disabled{opacity:1}
 @media (hover: none){.epic__assess{opacity:1}}
+
+/* code folders: header button, chat chips, dialog */
+.chat__dirs { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 8px 18px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--text-3); }
+.chat__dirs .chip { max-width: 100%; }
+.chat__dir { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat__tag { font-style: normal; font-family: var(--font-ui); font-weight: 600; color: var(--accent-text); padding-left: 6px; margin-left: 2px; border-left: 1px solid var(--border-strong); }
+.chat__link { border: 0; background: none; padding: 0 2px; font: 550 12px/1 var(--font-ui); color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; border-radius: 4px; }
+.chat__link:focus-visible, .dlg__crumb:focus-visible, .dlg__dir:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 1px; }
+.dlg { width: min(520px, calc(100vw - 32px)); max-height: min(560px, calc(100vh - 48px)); padding: 0; border: 1px solid var(--border-strong); border-radius: var(--r-xl); background: var(--bg-pane); color: var(--text); box-shadow: var(--shadow-pop); font: 400 var(--fs-sm)/var(--lh-sm) var(--font-ui); }
+.dlg[open] { display: flex; flex-direction: column; }
+.dlg::backdrop { background: rgba(14, 20, 18, .5); }
+.dlg__head { flex: none; display: flex; align-items: flex-start; gap: 8px; padding: 16px 12px 12px 20px; border-bottom: 1px solid var(--border); }
+.dlg__titles { flex: 1; min-width: 0; }
+.dlg__title { margin: 0; font: 650 15px/20px var(--font-ui); letter-spacing: -.012em; }
+.dlg__sub { margin: 2px 0 0; font-size: 12.5px; color: var(--text-3); }
+.dlg__body { flex: 1; min-height: 0; overflow: auto; padding: 12px 20px; display: flex; flex-direction: column; gap: 10px; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+.dlg__foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--border); background: var(--bg-subtle); border-radius: 0 0 var(--r-xl) var(--r-xl); }
+.dlg__sp { flex: 1; }
+.dlg__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.dlg__row { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 2px 4px 2px 10px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-raised); }
+.dlg__path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 12.5px/1 var(--font-mono); }
+.dlg__row .chip { flex: none; margin-right: 6px; }
+.dlg__row .chip:last-child { margin-right: 10px; }
+.dlg__none { margin: 0; padding: 14px 4px; color: var(--text-3); }
+.dlg__error { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 8px 10px; border-radius: var(--r-sm); border: 1px solid var(--bad-border); background: var(--bad-bg); color: var(--bad-fg); font-size: 12.5px; }
+.dlg__error:empty { display: none; }
+.dlg__crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; }
+.dlg__crumb { border: 0; background: none; padding: 3px 6px; border-radius: 6px; color: var(--accent-text); font: 550 12.5px/1 var(--font-mono); cursor: pointer; }
+.dlg__crumb:hover { background: var(--bg-hover); }
+.dlg__crumb.is-cur { color: var(--text); cursor: default; background: none; }
+.dlg__dirs { max-height: 260px; overflow: auto; }
+.dlg__dir { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 4px 10px; border: 1px solid transparent; border-radius: var(--r-sm); background: none; color: var(--text); text-align: left; cursor: pointer; }
+.dlg__dir:hover { background: var(--bg-hover); border-color: var(--border); }
+

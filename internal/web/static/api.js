@@ -41,7 +41,7 @@ export const api = {
   get: (p) => request("GET", p),
   post: (p, b) => request("POST", p, b === undefined ? {} : b),
   put: (p, b) => request("PUT", p, b),
-  del: (p) => request("DELETE", p),
+  del: (p, b) => request("DELETE", p, b),
 };
 
 // events opens the SSE stream and calls onEvent(type, data) for every named event.

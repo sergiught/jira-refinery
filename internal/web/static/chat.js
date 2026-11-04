@@ -1,11 +1,12 @@
 import { api } from "./api.js";
-import { el, clear, icon } from "./dom.js";
+import { el, clear, icon, toast } from "./dom.js";
+import { effective, loadFolders, onFolders, openFolders, tilde } from "./folders.js";
 import { state, hooks } from "./state.js";
 
 const pane = () => document.getElementById("claude-pane");
 const transcripts = new Map(); // selection -> [{kind: "user"|"text"|"tool"|"error", text}]
 const running = new Set(); // selections with a chat in flight
-let ui = null; // {ctx, log, input, reset, send}
+let ui = null; // {ctx, dirs, log, input, reset, send}
 
 export function currentSelection() {
   if (state.ticketKey) return { sel: "ticket:" + state.ticketKey, key: state.ticketKey };
@@ -70,7 +71,7 @@ function renderLog() {
         el("div", { class: "empty" }, [
           el("div", { class: "empty__ic" }, [icon("sparkle")]),
           el("h3", { text: "Ask about this " + (cur.sel.startsWith("epic:") ? "epic" : "ticket") }),
-          el("p", { text: "Claude can read the code in this folder and the tickets here. Nothing it proposes reaches JIRA until you push it." }),
+          el("p", { text: "Claude can read the code in your code folders and the tickets here. Nothing it proposes reaches JIRA until you push it." }),
         ]),
       );
     }
@@ -100,6 +101,29 @@ function renderControls() {
   if (wasDisabled && !busy && (document.activeElement === document.body || document.activeElement === ui.input)) ui.input.focus();
 }
 
+function renderDirs() {
+  const cur = currentSelection();
+  ui.dirs.hidden = !cur;
+  if (!cur) return;
+  clear(ui.dirs);
+  const list = effective();
+  if (!list.length) {
+    const link = el("button", { class: "chat__link", attrs: { type: "button" }, text: "Add a folder" });
+    link.addEventListener("click", openFolders);
+    ui.dirs.append(icon("folder", "ic--sm tone-none"), el("span", { text: "No code folders: Claude sees JIRA only." }), link);
+    return;
+  }
+  ui.dirs.append(icon("folder", "ic--sm tone-none"));
+  for (const f of list) {
+    const c = el("span", { class: "chip chip--flag chip--mono", attrs: { title: f.path } }, [el("span", { class: "chat__dir", text: tilde(f.path) })]);
+    if (f.kind === "chat") c.append(el("i", { class: "chat__tag", text: "this conversation" }));
+    ui.dirs.append(c);
+  }
+  const edit = el("button", { class: "chat__link", attrs: { type: "button" }, text: "Edit" });
+  edit.addEventListener("click", openFolders);
+  ui.dirs.append(edit);
+}
+
 let shownSel = null;
 
 // resetRunning forgets in-flight chats; called on SSE reconnect since a chat.done may have been lost.
@@ -114,8 +138,10 @@ function render() {
   if (sel !== shownSel) {
     shownSel = sel;
     ui.input.value = "";
+    loadFolders(sel || "");
   }
   renderControls();
+  renderDirs();
   renderLog();
 }
 
@@ -139,7 +165,10 @@ async function send() {
   renderControls();
   renderLog(); // show the thinking line right away
   try {
-    await api.post("/api/chat", { selection: sel, message });
+    const r = await api.post("/api/chat", { selection: sel, message });
+    for (const x of (r && r.rejected) || []) toast("Can\u2019t read " + x.path + ": " + x.reason, "chat", true);
+    if (r && r.rejected && r.rejected.length) setTimeout(() => toast("", "chat"), 6000);
+    if (r && r.added && r.added.length) loadFolders();
   } catch (e) {
     if (e.status === 409) {
       append(sel, "error", "Claude is already working on this");
@@ -162,6 +191,7 @@ async function resetChat() {
   }
   transcripts.delete(cur.sel);
   renderLog();
+  loadFolders();
 }
 
 export function onChatEvent(type, d) {
@@ -185,6 +215,7 @@ export function initChat() {
   const ctx = el("div", { class: "chat__ctx" });
   const reset = el("button", { class: "btn btn--ghost btn--sm", attrs: { type: "button" } }, [icon("plus"), document.createTextNode("New conversation")]);
   reset.addEventListener("click", resetChat);
+  const dirs = el("div", { class: "chat__dirs" });
   const log = el("div", { class: "chat__log" });
   const input = el("textarea", { class: "textarea", attrs: { "aria-label": "Message to Claude" } });
   input.addEventListener("keydown", (e) => {
@@ -198,14 +229,16 @@ export function initChat() {
   const kbd = (t) => el("span", { class: "kbd", text: t });
   clear(pane()).append(
     el("div", { class: "chat__head" }, [ctx, el("span", { class: "chat__sp" }), reset]),
+    dirs,
     log,
     el("div", { class: "chat__in" }, [
       input,
       el("div", { class: "chat__bar" }, [kbd("Enter"), document.createTextNode("send"), kbd("Shift"), document.createTextNode("+"), kbd("Enter"), document.createTextNode("newline"), el("span", { class: "sp" }), sendBtn]),
     ]),
   );
-  ui = { ctx, log, input, reset, send: sendBtn };
+  ui = { ctx, dirs, log, input, reset, send: sendBtn };
   hooks.onSelection = render;
   hooks.onData = renderControls; // titles arrive after the selection
+  onFolders(renderDirs);
   render();
 }

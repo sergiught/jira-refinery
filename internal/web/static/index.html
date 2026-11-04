@@ -11,7 +11,7 @@
 <div class="app">
 <header class="hdr">
   <div class="hdr__brand"><span class="hdr__mark"><i class="ic ic-sparkle" aria-hidden="true"></i></span>tl-jira-view</div>
-  <div class="hdr__folder"><i class="ic ic-folder ic--sm" aria-hidden="true"></i><span id="folder"></span></div>
+  <button id="folders-btn" class="btn" type="button"><i class="ic ic-folder" aria-hidden="true"></i>Code folders<span id="folders-count" class="col__count">0</span></button>
   <div class="hdr__sp"></div>
   <label class="select"><span class="select__l">Board</span><select id="board-picker" aria-label="Board"></select><i class="ic ic-chev-down" aria-hidden="true"></i></label>
   <button id="refresh" class="btn" type="button"><i class="ic ic-refresh" aria-hidden="true"></i>Refresh</button>
@@ -35,6 +35,7 @@
     <div id="claude-pane" class="chat"></div>
   </section>
 </main>
+<dialog id="folders-dialog" class="dlg" aria-labelledby="folders-title"></dialog>
 <div class="toasts">
   <div id="toast" class="toast" role="status" hidden><i id="toast-ic" class="ic ic-check-circle" aria-hidden="true"></i><span id="toast-msg"></span></div>
 </div>

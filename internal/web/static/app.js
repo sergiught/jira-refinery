@@ -4,6 +4,7 @@ import { loadEpics, renderEpics } from "./epics.js";
 import { loadTickets, renderTickets, moveSelection } from "./tickets.js";
 import { renderDetail, onDetailEvent } from "./detail.js";
 import { initAssess, onAssessEvent, loadAssessStatus } from "./assess.js";
+import { initFolders, setHome, loadFolders } from "./folders.js";
 import { initChat, onChatEvent, resetRunning } from "./chat.js";
 
 const $ = (id) => document.getElementById(id);
@@ -24,8 +25,7 @@ async function guarded(fn) {
 
 async function loadInfo() {
   const info = await api.get("/api/info");
-  const parts = String(info.folder || "").split("/").filter(Boolean);
-  $("folder").textContent = (parts[parts.length - 1] || "");
+  setHome(info.home);
   const sel = $("board-picker");
   sel.replaceChildren();
   for (const b of info.boards || []) {
@@ -111,6 +111,7 @@ subscribe((changed) => {
 
 async function reload() {
   await loadInfo();
+  loadFolders();
   await loadEpics();
   await loadTickets();
   if (!state.draftId) await renderDetail(); // never rebuild an open draft editor
@@ -125,6 +126,7 @@ async function main() {
   renderEpics();
   renderTickets();
   initAssess();
+  initFolders();
   initChat();
   events(
     (type, data) => {
