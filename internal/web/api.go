@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"tl-jira-view/internal/app"
 	"tl-jira-view/internal/folders"
@@ -205,6 +206,18 @@ func (s *server) routes(mux *http.ServeMux) {
 		return 200, map[string]string{"key": key}, nil
 	}))
 
+	mux.HandleFunc("POST /api/edits/{key}", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		var in struct {
+			DescriptionMD string `json:"description_md"`
+		}
+		if err := decode(w, r, &in); err != nil {
+			return 0, nil, err
+		}
+		if strings.TrimSpace(in.DescriptionMD) == "" {
+			return 0, nil, badRequest{"description_md must not be empty"}
+		}
+		return 200, nil, s.svc.ProposeEdit(r.Context(), r.PathValue("key"), store.EditFields{DescriptionMD: &in.DescriptionMD})
+	}))
 	mux.HandleFunc("DELETE /api/edits/{key}", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
 		return 200, nil, s.svc.DiscardEdit(r.PathValue("key"))
 	}))
@@ -217,6 +230,11 @@ func (s *server) routes(mux *http.ServeMux) {
 			return 0, nil, err
 		}
 		return 200, nil, s.svc.PushEdit(context.WithoutCancel(r.Context()), r.PathValue("key"), app.PushOpts{AcceptStale: in.AcceptStale, AcceptLoss: in.AcceptLoss})
+	}))
+
+	mux.HandleFunc("POST /api/tickets/{key}/split", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		p, err := s.svc.SplitTicket(r.Context(), r.PathValue("key"))
+		return 200, p, err
 	}))
 
 	mux.HandleFunc("GET /api/folders", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {

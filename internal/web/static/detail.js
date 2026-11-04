@@ -5,6 +5,7 @@ import { loadTickets, typeIcon, empty, initials } from "./tickets.js";
 import { loadEpics, priorityPill, sizePill } from "./epics.js";
 import { renderDraft } from "./drafts.js";
 import { ACTIVE } from "./assess.js";
+import { openSplit } from "./split.js";
 
 const pane = () => document.getElementById("detail-pane");
 let seq = 0;
@@ -533,6 +534,14 @@ function assessButton(label, ic, key, epicKey) {
   return b;
 }
 
+// splitButton opens the split dialog; only tickets under an epic can be split.
+function splitButton(key, epicKey) {
+  if (key === epicKey) return null; // an epic's own card
+  const b = el("button", { class: "btn btn--sm", attrs: { type: "button" } }, [icon("sparkle"), text("Split\u2026")]);
+  b.addEventListener("click", () => openSplit(key, epicKey));
+  return b;
+}
+
 // verdictCard shows an issue's verdict, or a neutral not-assessed card; null when nothing can be done.
 function verdictCard(a, stale, key, epicKey) {
   if (!a) {
@@ -540,7 +549,7 @@ function verdictCard(a, stale, key, epicKey) {
     return el("div", { class: "vcard" }, [
       el("div", { class: "vcard__head" }, [
         el("span", { class: "vcard__v" }, [icon("circle"), text("Not assessed")]),
-        el("span", { class: "vcard__when" }, [assessButton("Assess", "sparkle", key, epicKey)]),
+        el("span", { class: "vcard__when" }, [assessButton("Assess", "sparkle", key, epicKey), splitButton(key, epicKey)]),
       ]),
     ]);
   }
@@ -555,7 +564,7 @@ function verdictCard(a, stale, key, epicKey) {
   const ago = relTime(a.AssessedAt);
   if (ago) when.append(text("assessed " + ago));
   if (stale) when.append(el("span", { class: "chip chip--stale" }, [icon("clock"), text("changed since assessed")]));
-  if (epicKey) when.append(assessButton("Re-assess", "refresh", key, epicKey));
+  if (epicKey) when.append(assessButton("Re-assess", "refresh", key, epicKey), ...(key === epicKey ? [] : [splitButton(key, epicKey)]));
   const c = el("div", { class: "vcard " + (ok ? "vcard--ok" : "vcard--bad") }, [
     el("div", { class: "vcard__head" }, [
       el("span", { class: "vcard__v" }, [icon(ok ? "check-circle" : "x-circle"), text(ok ? "Ready" : "Not ready")]),

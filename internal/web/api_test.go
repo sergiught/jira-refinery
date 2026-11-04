@@ -569,3 +569,41 @@ func TestStandupAPI(t *testing.T) {
 		t.Fatalf("busy: %d %s", resp.StatusCode, b)
 	}
 }
+
+func TestSplitAPI(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	e.svc.SetRunner(splitRunner{})
+	resp, body := e.do(t, "POST", "/api/tickets/PAY-12/split", "")
+	if resp.StatusCode != 200 {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+	var p app.SplitProposal
+	if err := json.Unmarshal([]byte(body), &p); err != nil || len(p.Pieces) != 2 || p.TrimmedDescriptionMD != "t" {
+		t.Fatalf("%v %+v", err, p)
+	}
+	if resp, body := e.do(t, "POST", "/api/tickets/PAY-1/split", ""); resp.StatusCode != 400 {
+		t.Fatalf("no parent: %d %s", resp.StatusCode, body)
+	}
+}
+
+type splitRunner struct{}
+
+func (splitRunner) Run(context.Context, claude.Request, func(claude.Event)) (claude.Result, error) {
+	return claude.Result{Structured: json.RawMessage(`{"pieces":[{"summary":"a","description_md":"x","size":""},{"summary":"b","description_md":"y","size":""}],"trimmed_description_md":"t","reason":"r"}`)}, nil
+}
+
+func TestProposeEditAPI(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	if resp, body := e.do(t, "POST", "/api/edits/PAY-12", `{"description_md":"Shorter."}`); resp.StatusCode != 200 {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+	ed, err := e.st.Edit("PAY-12")
+	if err != nil || ed == nil || ed.Proposed.DescriptionMD == nil || *ed.Proposed.DescriptionMD != "Shorter." || ed.Proposed.Summary != nil {
+		t.Fatalf("%v %+v", err, ed)
+	}
+	if resp, body := e.do(t, "POST", "/api/edits/PAY-13", `{"description_md":"  "}`); resp.StatusCode != 400 {
+		t.Fatalf("empty: %d %s", resp.StatusCode, body)
+	}
+}
