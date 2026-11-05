@@ -4,8 +4,9 @@ package main
 import (
 	"flag"
 	"fmt"
-	"log"
 	"net/http"
+
+	"github.com/charmbracelet/log"
 
 	"github.com/sergiught/jira-refinery/internal/jira/jiratest"
 )
@@ -20,5 +21,5 @@ func main() {
 	addr := fmt.Sprintf("127.0.0.1:%d", *port)
 	fmt.Printf("fakejira listening on http://%s (any basic auth is accepted)\n\nSample config:\n\n", addr)
 	fmt.Printf("jira_url: http://%s\nsize_field: \"T-Shirt Size\"\ndefault_board: 1\n\nThen:\n\nexport JIRA_EMAIL=me@example.com JIRA_API_TOKEN=fake-token\n\n", addr)
-	log.Fatal(http.ListenAndServe(addr, fake))
+	log.Fatal("fakejira stopped", "err", http.ListenAndServe(addr, fake))
 }

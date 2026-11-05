@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"net"
 	"net/http"
 	"os"
@@ -14,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/charmbracelet/log"
 	"github.com/spf13/cobra"
 
 	"github.com/sergiught/jira-refinery/internal/app"
@@ -92,12 +92,12 @@ func serve(ctx context.Context, cmd *cobra.Command, configPath string, port int,
 	protected := protectedDirs(cfgPath, storePath)
 	var folder string
 	if wd, err := os.Getwd(); err != nil {
-		fmt.Fprintf(os.Stderr, "refinery: not using working directory as a code folder: %v\n", err)
+		log.Warn("not using working directory as a code folder", "err", err)
 	} else {
 		var note string
 		folder, note = launchFolder(wd, resolvedHome, protected)
 		if note != "" {
-			fmt.Fprintln(os.Stderr, note)
+			log.Warn(note)
 		}
 	}
 	// Fixed, empty working directory for Claude; inside the data dir, which
@@ -150,7 +150,7 @@ func serve(ctx context.Context, cmd *cobra.Command, configPath string, port int,
 	fmt.Printf("refinery: %s\n", url)
 	if !noOpen {
 		if err := openBrowser(url); err != nil {
-			log.Printf("could not open browser: %v", err)
+			log.Warn("could not open browser", "err", err)
 		}
 	}
 
@@ -160,7 +160,7 @@ func serve(ctx context.Context, cmd *cobra.Command, configPath string, port int,
 			return
 		}
 		if err := svc.OpenBoard(baseCtx, id); err != nil {
-			log.Printf("open board %d: %v", id, err)
+			log.Error("open board failed", "board", id, "err", err)
 		}
 	}()
 
@@ -176,11 +176,11 @@ func serve(ctx context.Context, cmd *cobra.Command, configPath string, port int,
 	shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(shutCtx); err != nil {
-		log.Printf("shutdown: %v", err)
+		log.Error("shutdown failed", "err", err)
 		srv.Close()
 	}
 	if err := st.Close(); err != nil {
-		log.Printf("close store: %v", err)
+		log.Error("close store failed", "err", err)
 	}
 	return serr
 }

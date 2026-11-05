@@ -5,9 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 	"time"
+
+	"github.com/charmbracelet/log"
 
 	"github.com/sergiught/jira-refinery/internal/board"
 	"github.com/sergiught/jira-refinery/internal/claude"
@@ -150,7 +151,7 @@ func (s *Service) runIssue(ctx context.Context, r ClaudeRunner, epic string, iss
 		return
 	}
 	if err != nil {
-		log.Printf("assess %s: %v", issue.Key, err)
+		log.Error("assess failed", "epic", issue.Key, "err", err)
 		msg := errNoVerdict.Error()
 		if !errors.Is(err, errNoVerdict) {
 			msg = s.chatErrMessage(err)
@@ -288,7 +289,7 @@ func (s *Service) runEpic(ctx context.Context, r ClaudeRunner, epic string, only
 	}
 	rows, err := s.EpicRows(epic)
 	if err != nil {
-		log.Printf("assess %s: %v", epic, err)
+		log.Error("assess failed", "epic", epic, "err", err)
 		s.setProgress(epic, EpicProgress{State: stateFailed})
 		return
 	}
@@ -316,7 +317,7 @@ func (s *Service) runEpic(ctx context.Context, r ClaudeRunner, epic string, only
 			s.setProgress(epic, EpicProgress{Done: p.Done, Total: p.Total, State: stateCancelled})
 			return
 		}
-		log.Printf("assess %s: %v", epic, err)
+		log.Error("assess failed", "epic", epic, "err", err)
 		s.setProgress(epic, EpicProgress{Done: p.Done, Total: p.Total, State: stateFailed, Message: s.chatErrMessage(err)})
 	}
 
@@ -391,7 +392,7 @@ func (s *Service) assessBatch(ctx context.Context, r ClaudeRunner, epic string, 
 	defer func() {
 		for k := range keys {
 			if !saved[k] {
-				log.Printf("assess %s: no valid result for %s", epic, k)
+				log.Warn("no valid assess result", "epic", epic, "issue", k)
 			}
 		}
 	}()
@@ -402,7 +403,7 @@ func (s *Service) assessBatch(ctx context.Context, r ClaudeRunner, epic string, 
 			valid = valid && validMissing(m)
 		}
 		if !valid {
-			log.Printf("assess %s: dropping invalid item %+v", epic, it)
+			log.Warn("dropping invalid assess item", "epic", epic, "item", it)
 			continue
 		}
 		if err := s.store.SaveAssessment(store.Assessment{IssueKey: it.Key, EpicKey: epic, Verdict: it.Verdict,

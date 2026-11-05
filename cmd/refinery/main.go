@@ -6,13 +6,14 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
+
+	"github.com/charmbracelet/log"
 
 	"github.com/sergiught/jira-refinery/internal/folders"
 	"github.com/sergiught/jira-refinery/internal/store"
@@ -69,7 +70,7 @@ func pickBoard(st *store.Store, def int) int {
 			return id
 		}
 	} else if !errors.Is(err, store.ErrNotFound) {
-		log.Printf("read last_board: %v", err)
+		log.Warn("read last_board failed", "err", err)
 	}
 	return def
 }

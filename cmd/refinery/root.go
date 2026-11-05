@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 
+	"github.com/charmbracelet/log"
 	"github.com/spf13/cobra"
 
 	"github.com/sergiught/jira-refinery/internal/config"
@@ -69,7 +69,7 @@ func newRootCmd() *cobra.Command {
 
 func execute() int {
 	if err := newRootCmd().ExecuteContext(context.Background()); err != nil {
-		fmt.Fprintf(os.Stderr, "refinery: %v\n", err)
+		log.Error(err)
 		return 1
 	}
 	return 0

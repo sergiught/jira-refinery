@@ -3,7 +3,8 @@ package app
 import (
 	"context"
 	"fmt"
-	"log"
+
+	"github.com/charmbracelet/log"
 
 	"github.com/sergiught/jira-refinery/internal/adf"
 	"github.com/sergiught/jira-refinery/internal/jira"
@@ -49,7 +50,7 @@ func (s *Service) reassessEpic(epicKey string) {
 		return
 	}
 	if err := s.AssessEpic(epicKey, true); err != nil {
-		log.Printf("assess %s after push: %v", epicKey, err)
+		log.Error("assess after push failed", "epic", epicKey, "err", err)
 	}
 }
 

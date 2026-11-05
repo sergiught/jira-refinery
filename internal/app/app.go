@@ -5,10 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/charmbracelet/log"
 
 	"github.com/sergiught/jira-refinery/internal/adf"
 	"github.com/sergiught/jira-refinery/internal/board"
@@ -193,7 +194,7 @@ func (s *Service) loadTimings(ctx context.Context, children map[string][]jira.Is
 		if errors.Is(err, jira.ErrUnauthorized) {
 			return nil, err
 		}
-		log.Printf("refinery: status history unavailable: %v", err)
+		log.Warn("status history unavailable", "err", err)
 		return timings, nil
 	}
 	for _, k := range eligible {
