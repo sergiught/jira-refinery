@@ -5,18 +5,24 @@ import { PRIS, priorityPill, sizePill } from "./epics.js";
 
 const pane = () => document.getElementById("tickets-pane");
 let seq = 0;
+let epicStats = null; // stats of state.epicKey for the summary above the list; null while unknown
 
 export async function loadTickets() {
   if (!state.epicKey) {
     state.groups = [];
+    epicStats = null;
     renderTickets();
     return;
   }
   const my = ++seq;
+  const key = state.epicKey;
   const q = "group=" + encodeURIComponent(state.groupBy) + (state.weakOnly ? "&weak=1" : "");
-  const g = (await api.get("/api/epics/" + encodeURIComponent(state.epicKey) + "/tickets?" + q)) || [];
+  // Stats are best-effort: a failure only hides the numbers, never the list.
+  const statsReq = key === "_orphans" ? Promise.resolve(null) : api.get("/api/epics/" + encodeURIComponent(key) + "/stats").catch((e) => (console.warn("epic stats failed:", e.message), null));
+  const [g, st] = await Promise.all([api.get("/api/epics/" + encodeURIComponent(key) + "/tickets?" + q), statsReq]);
   if (my !== seq) return; // a newer request superseded this one
-  state.groups = g;
+  state.groups = g || [];
+  epicStats = st;
   if (hooks.onData) hooks.onData();
   renderTickets();
 }
@@ -57,8 +63,9 @@ function rowNode(r) {
   const b = el("button", { class: "trow" + (isDraft ? " trow--draft" : "") + (sel ? " trow--sel" : ""), attrs: { type: "button" } });
   if (sel) b.setAttribute("aria-current", "true");
   if (!isDraft) b.dataset.key = r.Issue.Key;
-  // The group header already says one of priority/size, so the pill shows the other.
+  // The group header already says one of priority/size, so the pill shows the other; ungrouped rows show both.
   const pill = state.groupBy === "priority" ? sizePill(r.Issue.Size) : r.Issue.Priority ? priorityPill(r.Issue.Priority) : null;
+  const pill2 = state.groupBy === "none" ? sizePill(r.Issue.Size) : null;
   const l1 = el("span", { class: "trow__l1" });
   const lead = el("span", { class: "trow__lead" });
   if (isDraft) lead.append(el("span", { class: "chip chip--draft" }, [icon("pencil"), document.createTextNode("DRAFT")]));
@@ -72,7 +79,8 @@ function rowNode(r) {
     l1.append(vi);
   }
   if (r.Issue.Assignee) l1.append(el("span", { class: "avatar trow__who", text: initials(r.Issue.Assignee), attrs: { role: "img", "aria-label": "Assigned to " + r.Issue.Assignee, title: r.Issue.Assignee } }));
-  if (pill) l1.append(pill);
+  if (pill && pill2) l1.append(el("span", { class: "trow__pills" }, [pill, pill2]));
+  else if (pill || pill2) l1.append(pill || pill2);
   b.append(l1);
   // Line 2 lists only problems; the verdict sits on line 1.
   const l2 = el("span", { class: "trow__l2" });
@@ -162,9 +170,78 @@ function filteredGroups() {
   return state.groups.map((g) => ({ ...g, Rows: (g.Rows || []).filter(hit) }));
 }
 
+export function statBar(label, c, unit) {
+  const total = c.New + c.InProgress + c.Done;
+  const bar = el("div", { class: "sbar__bar", attrs: { role: "img", "aria-label": c.New + " to do, " + c.InProgress + " in progress, " + c.Done + " done" + unit } });
+  for (const [cls, n] of [["new", c.New], ["prog", c.InProgress], ["done", c.Done]]) {
+    if (!n) continue;
+    const seg = el("span", { class: "sbar__seg sbar__seg--" + cls });
+    seg.style.width = (n * 100) / total + "%";
+    bar.append(seg);
+  }
+  const legend = el("span", { class: "sbar__legend", text: c.New + " to do \u00b7 " + c.InProgress + " in progress \u00b7 " + c.Done + " done" });
+  return el("div", { class: "sbar" }, [el("span", { class: "sbar__l", text: label }), bar, legend]);
+}
+
+// summaryNode is the epic's health and stats, shown above the ticket list; collapsed it is one line.
+function summaryNode() {
+  const ev = state.epics.find((e) => e.Epic.Key === state.epicKey);
+  if (!ev || state.epicKey === "_orphans") return null;
+  const h = ev.Health || {};
+  const total = h.Total || 0;
+  const ready = Math.max(0, (h.Assessed || 0) - (h.NotReady || 0));
+  const bad = h.NotReady || 0;
+  const none = Math.max(0, total - (h.Assessed || 0));
+  const s = epicStats;
+  const stuck = s && s.Stuck ? s.Stuck.length : 0;
+  const blocked = s && s.Blocked ? s.Blocked.length : 0;
+  const brief = [ready + "/" + total + " ready"];
+  if (bad) brief.push(bad + " not ready");
+  if (stuck) brief.push(stuck + " stuck");
+  if (blocked) brief.push(blocked + " blocked");
+  const toggle = el("button", { class: "tsum__head", attrs: { type: "button", "aria-expanded": String(state.summaryOpen) } }, [
+    icon(state.summaryOpen ? "chev-down" : "chev-right", "ic--sm"),
+    el("span", { class: "tsum__t", text: "Epic health" }),
+    el("span", { class: "tsum__brief" + (stuck || bad ? " tsum__brief--bad" : ""), text: brief.join(" \u00b7 ") }),
+  ]);
+  toggle.addEventListener("click", () => {
+    set({ summaryOpen: !state.summaryOpen });
+    renderTickets();
+  });
+  const box = el("div", { class: "tsum" }, [toggle]);
+  if (!state.summaryOpen) return box;
+  const hbar = el("div", { class: "hov__bar", attrs: { role: "img", "aria-label": ready + " ready, " + bad + " not ready, " + none + " not assessed" } });
+  for (const [cls, n] of [["s-ok", ready], ["s-bad", bad], ["s-none", none]]) {
+    if (!n) continue;
+    const seg = el("i", { class: cls });
+    seg.style.flex = String(n);
+    hbar.append(seg);
+  }
+  const assessed = el("div", { class: "sbar" }, [
+    el("span", { class: "sbar__l", text: "Assessed" }),
+    hbar,
+    el("span", { class: "sbar__legend", text: ready + " ready \u00b7 " + bad + " not ready \u00b7 " + none + " not assessed" + (h.Stale ? " \u00b7 changed since assessed" : "") }),
+  ]);
+  const body = el("div", { class: "tsum__body" }, [assessed]);
+  if (s && s.Counts) {
+    body.append(statBar("Tickets", s.Counts, ""), statBar("Points", s.Points, " points"));
+    const facts = [];
+    if (stuck) facts.push(stuck + " stuck > 5d");
+    if (blocked) facts.push(blocked + " blocked");
+    if (s.Unsized) facts.push(s.Unsized + " unsized");
+    if (s.CycleAvgDays != null) facts.push("avg cycle " + s.CycleAvgDays.toFixed(1) + "d");
+    if (s.OldestOpen) facts.push("oldest open " + s.OldestOpen.Days + "d");
+    if (facts.length) body.append(el("p", { class: "tsum__facts", text: facts.join(" \u00b7 ") }));
+  }
+  box.append(body);
+  return box;
+}
+
 // Fills (or refills) the scroll body in place so the search input keeps focus and the list keeps its scroll position.
 function fillBody(body) {
   clear(body);
+  const sum = summaryNode();
+  if (sum) body.append(sum);
   for (const g of filteredGroups()) {
     if (!g.Rows || !g.Rows.length) continue;
     const grp = el("div", { class: "grp" }, [groupIcon(g.Name), document.createTextNode(g.Name), el("span", { class: "grp__n", text: String(g.Rows.length) })]);
@@ -172,12 +249,12 @@ function fillBody(body) {
     if (bad) grp.append(el("span", { class: "grp__bad", text: bad + " not ready" }));
     const stuck = g.Rows.filter((r) => r.Stuck).length;
     if (stuck) grp.append(el("span", { class: "grp__bad", text: stuck + " stuck" }));
-    body.append(grp);
+    if (state.groupBy !== "none") body.append(grp);
     const list = el("div", { class: "col__list" });
     for (const r of g.Rows) list.append(rowNode(r));
     body.append(list);
   }
-  if (!body.children.length) {
+  if (body.children.length === (sum ? 1 : 0)) {
     if (state.search.trim()) body.append(empty("search", "No tickets match", "Nothing matches \u201c" + state.search.trim() + "\u201d."));
     else body.append(empty("file", "No tickets", state.weakOnly ? "Nothing is weak in this epic." : ""));
   }
@@ -209,7 +286,7 @@ export function renderTickets() {
     el("span", { class: "kbd", text: "\u2193", attrs: { "aria-hidden": "true" } }),
   );
   const seg = el("span", { class: "seg2__g", attrs: { role: "group", "aria-label": "Group by" } });
-  for (const [v, label] of [["priority", "Priority"], ["size", "Size"], ["status", "Status"], ["assignee", "Assignee"]]) {
+  for (const [v, label] of [["none", "None"], ["priority", "Priority"], ["size", "Size"], ["status", "Status"], ["assignee", "Assignee"]]) {
     const btn = el("button", { text: label, attrs: { type: "button", "aria-pressed": String(state.groupBy === v) } });
     btn.addEventListener("click", () => set({ groupBy: v }));
     seg.append(btn);
@@ -221,10 +298,8 @@ export function renderTickets() {
   search.value = state.search;
   const tools = el("div", { class: "tools" }, [
     el("div", { class: "seg2" }, [document.createTextNode("Group by"), seg]),
-    el("span", { class: "col__sp" }),
-    el("label", { class: "toggle" }, [weak, document.createTextNode("Weak only")]),
   ]);
-  const searchRow = el("div", { class: "tsearch__row" }, [search]);
+  const searchRow = el("div", { class: "tsearch__row" }, [search, el("label", { class: "toggle" }, [weak, document.createTextNode("Weak only")])]);
   p.append(head, tools, searchRow);
   const body = el("div", { class: "col__body", attrs: { id: "ticket-scroll" } });
   fillBody(body);

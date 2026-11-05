@@ -20,9 +20,10 @@ export const state = {
   epicKey: null,
   ticketKey: null,
   draftId: null,
-  groupBy: ["size", "status", "assignee"].includes(lsGet("groupBy")) ? lsGet("groupBy") : "priority",
+  groupBy: ["size", "status", "assignee", "none"].includes(lsGet("groupBy")) ? lsGet("groupBy") : "priority",
   search: "",
   weakOnly: lsGet("weakOnly") === "1",
+  summaryOpen: lsGet("summaryOpen") !== "0",
   dividerRatio: ratio > 0.1 && ratio < 0.9 ? ratio : 0.6,
   epics: [],
   epicsLoaded: false,
@@ -42,6 +43,7 @@ export function set(patch) {
   if (!changed.length) return;
   Object.assign(state, patch);
   if (changed.includes("groupBy")) lsSet("groupBy", state.groupBy);
+  if (changed.includes("summaryOpen")) lsSet("summaryOpen", state.summaryOpen ? "1" : "0");
   if (changed.includes("weakOnly")) lsSet("weakOnly", state.weakOnly ? "1" : "0");
   if (changed.includes("dividerRatio")) lsSet("dividerRatio", String(state.dividerRatio));
   subs.forEach((f) => f(changed));

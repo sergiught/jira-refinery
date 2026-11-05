@@ -90,6 +90,13 @@ func TestGroupWeakOnlyKeepsDrafts(t *testing.T) {
 	}
 }
 
+func TestGroupNoneIsOneFlatGroup(t *testing.T) {
+	gs := GroupRows([]Row{prow("High"), prow(""), prow("Low")}, "none", []string{"High", "Low"}, false)
+	if len(gs) != 1 || gs[0].Name != "All" || len(gs[0].Rows) != 3 || gs[0].Rows[1].Issue.Priority != "" {
+		t.Fatalf("got %+v", gs)
+	}
+}
+
 func TestEpicHealth(t *testing.T) {
 	nr := Row{Assessment: &store.Assessment{Verdict: "not_ready"}}
 	rd := Row{Assessment: &store.Assessment{Verdict: "ready"}, Stale: true}

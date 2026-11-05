@@ -1,7 +1,7 @@
 import { api } from "./api.js";
 import { el, clear, icon, relTime, toast } from "./dom.js";
 import { state, set, hooks } from "./state.js";
-import { loadTickets, typeIcon, empty, initials } from "./tickets.js";
+import { loadTickets, typeIcon, empty, initials, statBar } from "./tickets.js";
 import { loadEpics, priorityPill, sizePill } from "./epics.js";
 import { renderDraft } from "./drafts.js";
 import { ACTIVE } from "./assess.js";
@@ -146,19 +146,6 @@ function renderOverview() {
     fillStats(stats, e.Key);
   }
   show(head, body);
-}
-
-function statBar(label, c, unit) {
-  const total = c.New + c.InProgress + c.Done;
-  const bar = el("div", { class: "sbar__bar", attrs: { role: "img", "aria-label": c.New + " to do, " + c.InProgress + " in progress, " + c.Done + " done" + unit } });
-  for (const [cls, n] of [["new", c.New], ["prog", c.InProgress], ["done", c.Done]]) {
-    if (!n) continue;
-    const seg = el("span", { class: "sbar__seg sbar__seg--" + cls });
-    seg.style.width = (n * 100) / total + "%";
-    bar.append(seg);
-  }
-  const legend = el("span", { class: "sbar__legend", text: c.New + " to do \u00b7 " + c.InProgress + " in progress \u00b7 " + c.Done + " done" });
-  return el("div", { class: "sbar" }, [el("span", { class: "sbar__l", text: label }), bar, legend]);
 }
 
 function statList(title, items) {
