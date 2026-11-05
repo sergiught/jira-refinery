@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"tl-jira-view/internal/jira/jiratest"
+	"github.com/sergiught/jira-refinery/internal/jira/jiratest"
 )
 
 const (

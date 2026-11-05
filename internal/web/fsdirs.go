@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"tl-jira-view/internal/folders"
+	"github.com/sergiught/jira-refinery/internal/folders"
 )
 
 type fsDir struct {

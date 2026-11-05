@@ -5,7 +5,7 @@ import (
 	"net/http"
 )
 
-const cookieName = "tljv"
+const cookieName = "refinery"
 
 func (s *server) keyOK(v string) bool {
 	return s.token != "" && subtle.ConstantTimeCompare([]byte(v), []byte(s.token)) == 1

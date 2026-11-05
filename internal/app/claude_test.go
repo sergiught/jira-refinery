@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"tl-jira-view/internal/claude"
-	"tl-jira-view/internal/folders"
-	"tl-jira-view/internal/jira/jiratest"
-	"tl-jira-view/internal/store"
+	"github.com/sergiught/jira-refinery/internal/claude"
+	"github.com/sergiught/jira-refinery/internal/folders"
+	"github.com/sergiught/jira-refinery/internal/jira/jiratest"
+	"github.com/sergiught/jira-refinery/internal/store"
 )
 
 type fakeRunner struct {

@@ -3,7 +3,7 @@ package board
 import (
 	"time"
 
-	"tl-jira-view/internal/jira"
+	"github.com/sergiught/jira-refinery/internal/jira"
 )
 
 // StuckLimit is the number of working days in an in-progress status after

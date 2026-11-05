@@ -3,8 +3,8 @@ package app
 import (
 	"time"
 
-	"tl-jira-view/internal/board"
-	"tl-jira-view/internal/jira"
+	"github.com/sergiught/jira-refinery/internal/board"
+	"github.com/sergiught/jira-refinery/internal/jira"
 )
 
 const ticketTTL = 60 * time.Second

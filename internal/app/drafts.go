@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"tl-jira-view/internal/store"
+	"github.com/sergiught/jira-refinery/internal/store"
 )
 
 var (

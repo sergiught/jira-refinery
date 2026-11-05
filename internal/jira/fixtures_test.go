@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"tl-jira-view/internal/adf"
+	"github.com/sergiught/jira-refinery/internal/adf"
 )
 
 func fixtureClient(t *testing.T, routes map[string]string) *Client {

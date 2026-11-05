@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"tl-jira-view/internal/jira/jiratest"
+	"github.com/sergiught/jira-refinery/internal/jira/jiratest"
 )
 
 func historyFixture(t *testing.T) (*Client, *jiratest.Fake, []Issue, time.Time) {

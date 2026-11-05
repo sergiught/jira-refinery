@@ -1,4 +1,4 @@
-// Command tl-jira-view is a local web UI over JIRA Cloud.
+// Command refinery is a local web UI over JIRA Cloud.
 package main
 
 import (
@@ -21,15 +21,15 @@ import (
 	"syscall"
 	"time"
 
-	"tl-jira-view/internal/app"
-	"tl-jira-view/internal/claude"
-	"tl-jira-view/internal/config"
-	"tl-jira-view/internal/events"
-	"tl-jira-view/internal/folders"
-	"tl-jira-view/internal/jira"
-	"tl-jira-view/internal/mcpserver"
-	"tl-jira-view/internal/store"
-	"tl-jira-view/internal/web"
+	"github.com/sergiught/jira-refinery/internal/app"
+	"github.com/sergiught/jira-refinery/internal/claude"
+	"github.com/sergiught/jira-refinery/internal/config"
+	"github.com/sergiught/jira-refinery/internal/events"
+	"github.com/sergiught/jira-refinery/internal/folders"
+	"github.com/sergiught/jira-refinery/internal/jira"
+	"github.com/sergiught/jira-refinery/internal/mcpserver"
+	"github.com/sergiught/jira-refinery/internal/store"
+	"github.com/sergiught/jira-refinery/internal/web"
 )
 
 func main() {
@@ -71,13 +71,13 @@ func launchFolder(wd, home string, protected []string) (string, string) {
 	p, err := folders.Validate(wd, home, protected)
 	if err != nil {
 		reason := strings.TrimPrefix(err.Error(), folders.ErrNotAllowed.Error()+": ")
-		return "", fmt.Sprintf("tl-jira-view: not using %s as a code folder: %s", wd, reason)
+		return "", fmt.Sprintf("refinery: not using %s as a code folder: %s", wd, reason)
 	}
 	return p, ""
 }
 
 func fail(format string, a ...any) int {
-	fmt.Fprintf(os.Stderr, "tl-jira-view: "+format+"\n", a...)
+	fmt.Fprintf(os.Stderr, "refinery: "+format+"\n", a...)
 	return 1
 }
 
@@ -155,7 +155,7 @@ func run() int {
 	protected := protectedDirs(cfgPath, storePath)
 	var folder string
 	if wd, err := os.Getwd(); err != nil {
-		fmt.Fprintf(os.Stderr, "tl-jira-view: not using working directory as a code folder: %v\n", err)
+		fmt.Fprintf(os.Stderr, "refinery: not using working directory as a code folder: %v\n", err)
 	} else {
 		var note string
 		folder, note = launchFolder(wd, resolvedHome, protected)
@@ -198,7 +198,7 @@ func run() int {
 	go func() { serveErr <- srv.Serve(ln) }()
 
 	url := fmt.Sprintf("http://127.0.0.1:%d/?key=%s", actualPort, uiToken)
-	fmt.Printf("tl-jira-view: %s\n", url)
+	fmt.Printf("refinery: %s\n", url)
 	if !*noOpen {
 		if err := openBrowser(url); err != nil {
 			log.Printf("could not open browser: %v", err)

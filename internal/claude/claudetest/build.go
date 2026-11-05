@@ -28,7 +28,7 @@ func Build(t testing.TB) string {
 			return
 		}
 		binPath = filepath.Join(dir, "claude")
-		cmd := exec.Command("go", "build", "-o", binPath, "tl-jira-view/internal/claude/fakeclaude")
+		cmd := exec.Command("go", "build", "-o", binPath, "github.com/sergiught/jira-refinery/internal/claude/fakeclaude")
 		out, buildErr = cmd.CombinedOutput()
 	})
 	if buildErr != nil {

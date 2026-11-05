@@ -212,7 +212,7 @@ func TestFileModes(t *testing.T) {
 func TestDefaultPath(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", "/x/data")
 	p, err := DefaultPath()
-	if err != nil || p != "/x/data/tl-jira-view/state.db" {
+	if err != nil || p != "/x/data/refinery/state.db" {
 		t.Fatalf("%q %v", p, err)
 	}
 }

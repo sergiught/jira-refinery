@@ -1,4 +1,4 @@
-// Package config loads and validates ~/.config/tl-jira-view/config.yaml.
+// Package config loads and validates ~/.config/refinery/config.yaml.
 package config
 
 import (
@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/sergiught/jira-refinery/internal/appdir"
 )
 
 // ErrNotFound is returned by Load when the config file does not exist.
@@ -24,7 +26,7 @@ type Config struct {
 	ClaudeModel  string `yaml:"claude_model"`
 }
 
-// DefaultPath returns $XDG_CONFIG_HOME (or ~/.config) + /tl-jira-view/config.yaml.
+// DefaultPath returns $XDG_CONFIG_HOME (or ~/.config) + /refinery/config.yaml.
 func DefaultPath() (string, error) {
 	base := os.Getenv("XDG_CONFIG_HOME")
 	if base == "" {
@@ -34,7 +36,11 @@ func DefaultPath() (string, error) {
 		}
 		base = filepath.Join(home, ".config")
 	}
-	return filepath.Join(base, "tl-jira-view", "config.yaml"), nil
+	dir, err := appdir.Dir(base)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "config.yaml"), nil
 }
 
 // Load reads path, applies the JIRA_API_TOKEN and JIRA_EMAIL overrides and defaults, and validates.
@@ -85,7 +91,7 @@ func (c *Config) Validate() error {
 	return nil
 }
 
-const template = `# tl-jira-view configuration
+const template = `# refinery configuration
 
 # Base URL of your JIRA Cloud site (no trailing slash needed).
 jira_url: https://your-company.atlassian.net

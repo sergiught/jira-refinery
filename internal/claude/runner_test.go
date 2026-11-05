@@ -18,14 +18,14 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"tl-jira-view/internal/claude/claudetest"
+	"github.com/sergiught/jira-refinery/internal/claude/claudetest"
 )
 
 func testRunner() *Runner {
 	return &Runner{
 		Bin: "claude", Dir: "/work", Model: "haiku",
 		MCPURL: "http://127.0.0.1:9/mcp", MCPToken: "tok",
-		DenyReadPaths: []string{"~/.config/tl-jira-view/**", "//home/u/.config/tl-jira-view/**"},
+		DenyReadPaths: []string{"~/.config/refinery/**", "//home/u/.config/refinery/**"},
 	}
 }
 
@@ -39,12 +39,12 @@ func argAfter(args []string, flag string) (string, bool) {
 
 func TestArgsChat(t *testing.T) {
 	args := testRunner().Args(Request{Mode: ModeChat, Prompt: "hi", ResumeSession: "sess-1", AppendSystem: "sys"})
-	for _, want := range []string{"--resume", "sess-1", "mcp__tljv__*", "dontAsk", "--strict-mcp-config", "--append-system-prompt"} {
+	for _, want := range []string{"--resume", "sess-1", "mcp__refinery__*", "dontAsk", "--strict-mcp-config", "--append-system-prompt"} {
 		if !slices.Contains(args, want) {
 			t.Errorf("args missing %q: %q", want, args)
 		}
 	}
-	if v, _ := argAfter(args, "--allowedTools"); v != "mcp__tljv__*" {
+	if v, _ := argAfter(args, "--allowedTools"); v != "mcp__refinery__*" {
 		t.Errorf("allowedTools = %q", v)
 	}
 	if v, _ := argAfter(args, "--tools"); v != "Read,Grep,Glob" {
@@ -61,7 +61,7 @@ func TestArgsChat(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
 		t.Fatalf("mcp-config: %v", err)
 	}
-	s := cfg.MCPServers["tljv"]
+	s := cfg.MCPServers["refinery"]
 	if s.Type != "http" || s.URL != "http://127.0.0.1:9/mcp" || s.Headers["Authorization"] != "Bearer tok" {
 		t.Errorf("bad mcp config: %+v", s)
 	}
@@ -72,7 +72,7 @@ func TestArgsChat(t *testing.T) {
 	if err := json.Unmarshal([]byte(rawSet), &set); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"Read(~/.config/tl-jira-view/**)", "Read(//home/u/.config/tl-jira-view/**)"}
+	want := []string{"Read(~/.config/refinery/**)", "Read(//home/u/.config/refinery/**)"}
 	if !slices.Equal(set.Permissions.Deny, want) {
 		t.Errorf("deny = %q", set.Permissions.Deny)
 	}
@@ -213,7 +213,7 @@ func script(t *testing.T, lines ...string) {
 }
 
 func fakeRunner(t *testing.T) *Runner {
-	return &Runner{Bin: claudetest.Build(t), Dir: t.TempDir(), DenyReadPaths: []string{"~/.config/tl-jira-view/**"}}
+	return &Runner{Bin: claudetest.Build(t), Dir: t.TempDir(), DenyReadPaths: []string{"~/.config/refinery/**"}}
 }
 
 const (
@@ -221,7 +221,7 @@ const (
 	lineHook   = `{"type":"system","subtype":"hook_started","hook_id":"h"}`
 	lineThink  = `{"type":"assistant","session_id":"sess-A","message":{"content":[{"type":"thinking","thinking":"hm"}]}}`
 	lineText   = `{"type":"assistant","session_id":"sess-A","message":{"content":[{"type":"text","text":"Hi! What can I help you with?"}]}}`
-	lineTool   = `{"type":"assistant","session_id":"sess-A","message":{"content":[{"type":"tool_use","id":"t1","name":"mcp__tljv__ping","input":{"msg":"a"}}]}}`
+	lineTool   = `{"type":"assistant","session_id":"sess-A","message":{"content":[{"type":"tool_use","id":"t1","name":"mcp__refinery__ping","input":{"msg":"a"}}]}}`
 	lineUser   = `{"type":"user","session_id":"sess-A","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"x"}]}}`
 	lineRate   = `{"type":"rate_limit_event","session_id":"sess-A","rate_limit_info":{}}`
 	lineResult = `{"type":"result","subtype":"success","is_error":false,"session_id":"sess-A","result":"Hi! What can I help you with?","num_turns":1,"permission_denials":[]}`
@@ -236,7 +236,7 @@ func TestRunStreamsTextAndSession(t *testing.T) {
 	}
 	want := []Event{
 		{Kind: "session", SessionID: "sess-A"},
-		{Kind: "tool", Text: "mcp__tljv__ping"},
+		{Kind: "tool", Text: "mcp__refinery__ping"},
 		{Kind: "text", Text: "Hi! What can I help you with?"},
 	}
 	if !slices.Equal(evs, want) {
@@ -389,7 +389,7 @@ func TestRunMCPCall(t *testing.T) {
 	if _, err := r.Run(context.Background(), Request{Mode: ModeChat, Prompt: "x"}, func(e Event) { evs = append(evs, e) }); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(evs, Event{Kind: "tool", Text: "mcp__tljv__ping"}) {
+	if !slices.Contains(evs, Event{Kind: "tool", Text: "mcp__refinery__ping"}) {
 		t.Errorf("events = %+v", evs)
 	}
 }
@@ -397,10 +397,10 @@ func TestRunMCPCall(t *testing.T) {
 func TestRunEnvOverride(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "argv.jsonl")
 	t.Setenv("FAKECLAUDE_ARGV", log)
-	t.Setenv("TLJV_TEST_CANARY", "s3cret-canary")
+	t.Setenv("REFINERY_TEST_CANARY", "s3cret-canary")
 	script(t, lineResult)
 	r := fakeRunner(t)
-	r.Env = slices.DeleteFunc(os.Environ(), func(e string) bool { return strings.HasPrefix(e, "TLJV_TEST_CANARY=") })
+	r.Env = slices.DeleteFunc(os.Environ(), func(e string) bool { return strings.HasPrefix(e, "REFINERY_TEST_CANARY=") })
 	if _, err := r.Run(context.Background(), Request{Mode: ModeChat, Prompt: "x"}, nil); err != nil {
 		t.Fatal(err)
 	}

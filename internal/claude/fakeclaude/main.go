@@ -139,9 +139,9 @@ func mcpCall(argv []string, tool string, args map[string]any) error {
 	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
 		return err
 	}
-	srv, ok := cfg.MCPServers["tljv"]
+	srv, ok := cfg.MCPServers["refinery"]
 	if !ok {
-		return fmt.Errorf("no tljv server in --mcp-config")
+		return fmt.Errorf("no refinery server in --mcp-config")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -155,7 +155,7 @@ func mcpCall(argv []string, tool string, args map[string]any) error {
 	}
 	defer sess.Close()
 
-	name := "mcp__tljv__" + tool
+	name := "mcp__refinery__" + tool
 	id := "toolu_fake_" + tool
 	emit(map[string]any{"type": "assistant", "message": map[string]any{"content": []any{
 		map[string]any{"type": "tool_use", "id": id, "name": name, "input": args},

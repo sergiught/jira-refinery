@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"tl-jira-view/internal/jira"
-	"tl-jira-view/internal/store"
+	"github.com/sergiught/jira-refinery/internal/jira"
+	"github.com/sergiught/jira-refinery/internal/store"
 )
 
 func TestLocalFlags(t *testing.T) {

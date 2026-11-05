@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"strings"
 
-	"tl-jira-view/internal/claude"
-	"tl-jira-view/internal/store"
+	"github.com/sergiught/jira-refinery/internal/claude"
+	"github.com/sergiught/jira-refinery/internal/store"
 )
 
 type SplitPiece struct {

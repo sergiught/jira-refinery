@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"log"
 
-	"tl-jira-view/internal/adf"
-	"tl-jira-view/internal/jira"
-	"tl-jira-view/internal/store"
+	"github.com/sergiught/jira-refinery/internal/adf"
+	"github.com/sergiught/jira-refinery/internal/jira"
+	"github.com/sergiught/jira-refinery/internal/store"
 )
 
 // PushDraft and PushEdit are the only code paths that write to JIRA.

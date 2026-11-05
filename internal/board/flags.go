@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"tl-jira-view/internal/jira"
-	"tl-jira-view/internal/store"
+	"github.com/sergiught/jira-refinery/internal/jira"
+	"github.com/sergiught/jira-refinery/internal/store"
 )
 
 // LocalFlags returns the local quality flags for an issue, in fixed order.

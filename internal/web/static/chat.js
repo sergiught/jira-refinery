@@ -200,7 +200,7 @@ async function resetChat() {
 export function onChatEvent(type, d) {
   if (!d || !d.selection) return;
   if (type === "chat.event") {
-    if (d.kind === "tool") append(d.selection, "tool", String(d.text || "").replace(/^mcp__tljv__/, ""));
+    if (d.kind === "tool") append(d.selection, "tool", String(d.text || "").replace(/^mcp__refinery__/, ""));
     else append(d.selection, "text", String(d.text || ""));
   } else if (type === "chat.error") {
     running.delete(d.selection);

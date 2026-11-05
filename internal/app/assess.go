@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"tl-jira-view/internal/board"
-	"tl-jira-view/internal/claude"
-	"tl-jira-view/internal/jira"
-	"tl-jira-view/internal/store"
+	"github.com/sergiught/jira-refinery/internal/board"
+	"github.com/sergiught/jira-refinery/internal/claude"
+	"github.com/sergiught/jira-refinery/internal/jira"
+	"github.com/sergiught/jira-refinery/internal/store"
 )
 
 const assessBatchSize = 20

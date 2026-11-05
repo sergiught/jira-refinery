@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"tl-jira-view/internal/board"
-	"tl-jira-view/internal/events"
-	"tl-jira-view/internal/jira"
-	"tl-jira-view/internal/jira/jiratest"
-	"tl-jira-view/internal/store"
+	"github.com/sergiught/jira-refinery/internal/board"
+	"github.com/sergiught/jira-refinery/internal/events"
+	"github.com/sergiught/jira-refinery/internal/jira"
+	"github.com/sergiught/jira-refinery/internal/jira/jiratest"
+	"github.com/sergiught/jira-refinery/internal/store"
 )
 
 type env struct {

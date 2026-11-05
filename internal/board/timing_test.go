@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"tl-jira-view/internal/jira"
+	"github.com/sergiught/jira-refinery/internal/jira"
 )
 
 func TestWorkDays(t *testing.T) {

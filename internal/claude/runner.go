@@ -21,7 +21,7 @@ import (
 type Runner struct {
 	Bin, Dir, Model  string
 	MCPURL, MCPToken string
-	DenyReadPaths    []string // e.g. ~/.config/tl-jira-view/**, ~/.local/share/tl-jira-view/**
+	DenyReadPaths    []string // e.g. ~/.config/refinery/**, ~/.local/share/refinery/**
 	Env              []string // child environment; nil inherits ours
 }
 
@@ -84,7 +84,7 @@ func (r *Runner) Args(req Request) []string {
 			args = append(args, "--json-schema", string(req.JSONSchema))
 		}
 	default:
-		mcpCfg, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"tljv": map[string]any{
+		mcpCfg, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"refinery": map[string]any{
 			"type":    "http",
 			"url":     r.MCPURL,
 			"headers": map[string]string{"Authorization": "Bearer " + r.MCPToken},
@@ -93,7 +93,7 @@ func (r *Runner) Args(req Request) []string {
 			"--tools", "Read,Grep,Glob",
 			"--mcp-config", string(mcpCfg),
 			"--strict-mcp-config",
-			"--allowedTools", "mcp__tljv__*",
+			"--allowedTools", "mcp__refinery__*",
 		)
 		for _, d := range req.AddDirs {
 			args = append(args, "--add-dir", d)

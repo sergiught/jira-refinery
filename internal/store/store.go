@@ -13,6 +13,8 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"github.com/sergiught/jira-refinery/internal/appdir"
 )
 
 //go:embed schema.sql
@@ -55,7 +57,7 @@ type ProposedEdit struct {
 
 type Store struct{ db *sql.DB }
 
-// DefaultPath returns $XDG_DATA_HOME (or ~/.local/share)/tl-jira-view/state.db.
+// DefaultPath returns $XDG_DATA_HOME (or ~/.local/share)/refinery/state.db.
 func DefaultPath() (string, error) {
 	base := os.Getenv("XDG_DATA_HOME")
 	if base == "" {
@@ -65,7 +67,11 @@ func DefaultPath() (string, error) {
 		}
 		base = filepath.Join(home, ".local", "share")
 	}
-	return filepath.Join(base, "tl-jira-view", "state.db"), nil
+	dir, err := appdir.Dir(base)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "state.db"), nil
 }
 
 // Open creates the directory (0700) and database file (0600), enables WAL and migrates.

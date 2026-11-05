@@ -93,7 +93,7 @@ func Validate(raw, home string, protected []string) (string, error) {
 	for _, pr := range protected {
 		pr = filepath.Clean(pr)
 		if within(pr, r) || within(r, pr) {
-			return "", notAllowed("contains tl-jira-view's own data")
+			return "", notAllowed("contains refinery's own data")
 		}
 	}
 	return r, nil

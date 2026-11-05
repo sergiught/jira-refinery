@@ -9,10 +9,10 @@ import (
 	"strconv"
 	"strings"
 
-	"tl-jira-view/internal/app"
-	"tl-jira-view/internal/folders"
-	"tl-jira-view/internal/jira"
-	"tl-jira-view/internal/store"
+	"github.com/sergiught/jira-refinery/internal/app"
+	"github.com/sergiught/jira-refinery/internal/folders"
+	"github.com/sergiught/jira-refinery/internal/jira"
+	"github.com/sergiught/jira-refinery/internal/store"
 )
 
 const maxBody = 1 << 20

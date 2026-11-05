@@ -11,7 +11,7 @@ import (
 
 func TestUnsafe(t *testing.T) {
 	home := "/h/u"
-	prot := []string{"/h/u/.config/tl-jira-view", "/h/u/.local/share/tl-jira-view"}
+	prot := []string{"/h/u/.config/refinery", "/h/u/.local/share/refinery"}
 	tests := []struct {
 		wd   string
 		want bool
@@ -20,7 +20,7 @@ func TestUnsafe(t *testing.T) {
 		{"/h/u", true},
 		{"/h", true},
 		{"/h/u/.config", true},
-		{"/h/u/.config/tl-jira-view", true},
+		{"/h/u/.config/refinery", true},
 		{"/h/u/proj", false},
 		{"/h/u/.config-x", false},
 		{"/h/u/proj/sub", false},
@@ -51,7 +51,7 @@ func TestValidate(t *testing.T) {
 	sub := mk(t, filepath.Join(proj, "sub"))
 	mk(t, filepath.Join(home, ".ssh"))
 	mk(t, filepath.Join(proj, ".git"))
-	data := mk(t, filepath.Join(home, "data", "tljv"))
+	data := mk(t, filepath.Join(home, "data", "refinery"))
 	outside := mk(t, filepath.Join(root, "outside"))
 	file := filepath.Join(proj, "f.txt")
 	os.WriteFile(file, nil, 0o600)

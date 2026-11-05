@@ -13,7 +13,7 @@ import (
 
 	"github.com/microcosm-cc/bluemonday"
 
-	"tl-jira-view/internal/adf"
+	"github.com/sergiught/jira-refinery/internal/adf"
 )
 
 type Comment struct {

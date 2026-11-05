@@ -146,7 +146,7 @@ func TestDefaultPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p != "/x/cfg/tl-jira-view/config.yaml" {
+	if p != "/x/cfg/refinery/config.yaml" {
 		t.Fatalf("path = %q", p)
 	}
 }

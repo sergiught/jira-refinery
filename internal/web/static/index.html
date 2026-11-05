@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>tl-jira-view</title>
+<title>Refinery</title>
 <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
 <div id="app">
 <div class="app">
 <header class="hdr">
-  <div class="hdr__brand"><span class="hdr__mark"><i class="ic ic-sparkle" aria-hidden="true"></i></span>tl-jira-view</div>
+  <div class="hdr__brand"><span class="hdr__mark"><i class="ic ic-sparkle" aria-hidden="true"></i></span>Refinery</div>
   <button id="folders-btn" class="btn" type="button"><i class="ic ic-folder" aria-hidden="true"></i>Code folders<span id="folders-count" class="col__count">0</span></button>
   <div class="hdr__sp"></div>
   <label class="select"><span class="select__l">Board</span><select id="board-picker" aria-label="Board"></select><i class="ic ic-chev-down" aria-hidden="true"></i></label>
@@ -18,7 +18,7 @@
 </header>
 <div id="auth-banner" class="banner banner--danger" role="alert" hidden>
   <i class="ic ic-alert" aria-hidden="true"></i>
-  <span><b>JIRA rejected the API token.</b> Check ~/.config/tl-jira-view/config.yaml, then restart tl-jira-view. Nothing can be read or pushed until then.</span>
+  <span><b>JIRA rejected the API token.</b> Check ~/.config/refinery/config.yaml, then restart refinery. Nothing can be read or pushed until then.</span>
 </div>
 <div id="error-banner" class="banner banner--error" role="status" hidden>
   <i class="ic ic-alert-circle" aria-hidden="true"></i>

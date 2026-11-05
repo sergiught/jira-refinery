@@ -1,4 +1,4 @@
-module tl-jira-view
+module github.com/sergiught/jira-refinery
 
 go 1.27.3
 

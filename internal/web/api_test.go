@@ -15,14 +15,14 @@ import (
 	"testing"
 	"time"
 
-	"tl-jira-view/internal/app"
-	"tl-jira-view/internal/claude"
-	"tl-jira-view/internal/claude/claudetest"
-	"tl-jira-view/internal/events"
-	"tl-jira-view/internal/jira"
-	"tl-jira-view/internal/jira/jiratest"
-	"tl-jira-view/internal/mcpserver"
-	"tl-jira-view/internal/store"
+	"github.com/sergiught/jira-refinery/internal/app"
+	"github.com/sergiught/jira-refinery/internal/claude"
+	"github.com/sergiught/jira-refinery/internal/claude/claudetest"
+	"github.com/sergiught/jira-refinery/internal/events"
+	"github.com/sergiught/jira-refinery/internal/jira"
+	"github.com/sergiught/jira-refinery/internal/jira/jiratest"
+	"github.com/sergiught/jira-refinery/internal/mcpserver"
+	"github.com/sergiught/jira-refinery/internal/store"
 )
 
 const (
@@ -88,7 +88,7 @@ func (e *env) do(t *testing.T, method, path, body string, opts ...opt) (*http.Re
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.AddCookie(&http.Cookie{Name: "tljv", Value: uiKey})
+	req.AddCookie(&http.Cookie{Name: "refinery", Value: uiKey})
 	for _, o := range opts {
 		o(req)
 	}
@@ -122,7 +122,7 @@ func TestAuthCookieFlow(t *testing.T) {
 	}
 	var ck *http.Cookie
 	for _, c := range resp.Cookies() {
-		if c.Name == "tljv" {
+		if c.Name == "refinery" {
 			ck = c
 		}
 	}
@@ -144,7 +144,7 @@ func TestWrongKeyRejected(t *testing.T) {
 	if resp.StatusCode != 401 || len(resp.Cookies()) != 0 {
 		t.Fatalf("status %d cookies %v", resp.StatusCode, resp.Cookies())
 	}
-	resp, _ = e.do(t, "GET", "/api/epics", "", header("Cookie", "tljv=wrong"))
+	resp, _ = e.do(t, "GET", "/api/epics", "", header("Cookie", "refinery=wrong"))
 	if resp.StatusCode != 401 {
 		t.Fatalf("wrong cookie: %d", resp.StatusCode)
 	}
@@ -348,7 +348,7 @@ func TestChatBusy409(t *testing.T) {
 func TestSSEDeliversEvent(t *testing.T) {
 	e := setup(t)
 	req, _ := http.NewRequest("GET", e.srv.URL+"/api/events", nil)
-	req.AddCookie(&http.Cookie{Name: "tljv", Value: uiKey})
+	req.AddCookie(&http.Cookie{Name: "refinery", Value: uiKey})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	resp, err := http.DefaultClient.Do(req.WithContext(ctx))
@@ -376,7 +376,7 @@ func TestSSEPing(t *testing.T) {
 	t.Cleanup(func() { pingInterval = old })
 	e := setup(t)
 	req, _ := http.NewRequest("GET", e.srv.URL+"/api/events", nil)
-	req.AddCookie(&http.Cookie{Name: "tljv", Value: uiKey})
+	req.AddCookie(&http.Cookie{Name: "refinery", Value: uiKey})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	resp, err := http.DefaultClient.Do(req.WithContext(ctx))

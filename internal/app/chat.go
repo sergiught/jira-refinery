@@ -7,8 +7,8 @@ import (
 	"strings"
 	"unicode"
 
-	"tl-jira-view/internal/claude"
-	"tl-jira-view/internal/folders"
+	"github.com/sergiught/jira-refinery/internal/claude"
+	"github.com/sergiught/jira-refinery/internal/folders"
 )
 
 // ClaudeRunner is the subset of claude.Runner the service needs.
@@ -257,7 +257,7 @@ func (s *Service) Chat(selection, message string) (ChatAdded, error) {
 
 	req := claude.Request{
 		Mode:          claude.ModeChat,
-		Prompt:        fmt.Sprintf("Current selection: %s %s %q. Use the tljv tools to read it.\n%s\n\n%s", kind, key, summary, line, message),
+		Prompt:        fmt.Sprintf("Current selection: %s %s %q. Use the refinery tools to read it.\n%s\n\n%s", kind, key, summary, line, message),
 		AppendSystem:  ChatSystemPrompt,
 		ResumeSession: resume,
 		AddDirs:       dirs,

@@ -10,11 +10,11 @@ import (
 	"sync"
 	"time"
 
-	"tl-jira-view/internal/adf"
-	"tl-jira-view/internal/board"
-	"tl-jira-view/internal/events"
-	"tl-jira-view/internal/jira"
-	"tl-jira-view/internal/store"
+	"github.com/sergiught/jira-refinery/internal/adf"
+	"github.com/sergiught/jira-refinery/internal/board"
+	"github.com/sergiught/jira-refinery/internal/events"
+	"github.com/sergiught/jira-refinery/internal/jira"
+	"github.com/sergiught/jira-refinery/internal/store"
 )
 
 // OrphansKey is the pseudo-epic that holds drafts whose epic left the cache.
@@ -193,7 +193,7 @@ func (s *Service) loadTimings(ctx context.Context, children map[string][]jira.Is
 		if errors.Is(err, jira.ErrUnauthorized) {
 			return nil, err
 		}
-		log.Printf("tl-jira-view: status history unavailable: %v", err)
+		log.Printf("refinery: status history unavailable: %v", err)
 		return timings, nil
 	}
 	for _, k := range eligible {

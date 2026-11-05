@@ -7,8 +7,8 @@ import (
 	"net"
 	"net/http"
 
-	"tl-jira-view/internal/app"
-	"tl-jira-view/internal/events"
+	"github.com/sergiught/jira-refinery/internal/app"
+	"github.com/sergiught/jira-refinery/internal/events"
 )
 
 //go:embed static
