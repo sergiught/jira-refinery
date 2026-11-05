@@ -64,6 +64,7 @@ func newRootCmd() *cobra.Command {
 	cmd.PersistentFlags().StringVar(&configPath, "config", "", "path to config file")
 	cmd.Flags().IntVar(&port, "port", 0, "port to listen on (0 = random)")
 	cmd.Flags().BoolVar(&noOpen, "no-open", false, "do not open the browser")
+	cmd.AddCommand(newAuthCmd())
 	return cmd
 }
 
