@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zalando/go-keyring"
 )
@@ -134,5 +135,26 @@ func TestDelete(t *testing.T) {
 	}
 	if ok, err := Delete(site); ok || err != nil {
 		t.Fatalf("second delete = %v, %v", ok, err)
+	}
+}
+
+func TestResolveKeyringTimeout(t *testing.T) {
+	keyring.MockInit()
+	setEnv(t, "", "")
+	block := make(chan struct{})
+	origGet, origTimeout := kGet, keyringTimeout
+	kGet = func(string, string) (string, error) { <-block; return "", nil }
+	keyringTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { close(block); kGet, keyringTimeout = origGet, origTimeout })
+
+	done := make(chan error, 1)
+	go func() { _, _, err := Resolve(site); done <- err }()
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrUnavailable) || !strings.Contains(err.Error(), "JIRA_API_TOKEN") {
+			t.Fatalf("err = %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Resolve did not return within 1s")
 	}
 }

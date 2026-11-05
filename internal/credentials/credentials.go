@@ -7,11 +7,41 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/zalando/go-keyring"
 )
 
 const service = "refinery"
+
+// Swappable in tests; keyringTimeout bounds each call so a locked keyring
+// cannot block forever.
+var (
+	kGet           = keyring.Get
+	kSet           = keyring.Set
+	kDelete        = keyring.Delete
+	keyringTimeout = 30 * time.Second
+)
+
+// withTimeout runs f in a goroutine and gives up after keyringTimeout.
+func withTimeout[T any](f func() (T, error)) (T, error) {
+	type result struct {
+		v   T
+		err error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		v, err := f()
+		ch <- result{v, err}
+	}()
+	select {
+	case r := <-ch:
+		return r.v, r.err
+	case <-time.After(keyringTimeout):
+		var zero T
+		return zero, fmt.Errorf("%w: system keyring did not answer within %s (is it locked?)", ErrUnavailable, keyringTimeout)
+	}
+}
 
 type Creds struct{ Email, Token string }
 
@@ -58,7 +88,8 @@ func Resolve(site string) (Creds, Sources, error) {
 	}
 
 	var keyringErr error
-	raw, err := keyring.Get(service, site)
+	get := kGet
+	raw, err := withTimeout(func() (string, error) { return get(service, site) })
 	switch {
 	case err == nil:
 		var b blob
@@ -73,6 +104,8 @@ func Resolve(site string) (Creds, Sources, error) {
 		}
 		return c, s, nil
 	case errors.Is(err, keyring.ErrNotFound):
+	case errors.Is(err, ErrUnavailable):
+		return c, s, fmt.Errorf("%w; no JIRA credentials for %s: set JIRA_EMAIL and JIRA_API_TOKEN", err, site)
 	default:
 		keyringErr = err
 	}
@@ -96,7 +129,11 @@ func Save(site string, c Creds) error {
 	if err != nil {
 		return err
 	}
-	if err := keyring.Set(service, site, string(data)); err != nil {
+	set := kSet
+	if _, err := withTimeout(func() (struct{}, error) { return struct{}{}, set(service, site, string(data)) }); err != nil {
+		if errors.Is(err, ErrUnavailable) {
+			return err
+		}
 		return fmt.Errorf("%w (%v); set JIRA_EMAIL and JIRA_API_TOKEN instead", ErrUnavailable, err)
 	}
 	return nil
@@ -104,9 +141,13 @@ func Save(site string, c Creds) error {
 
 // Delete removes the keyring entry and reports whether one existed.
 func Delete(site string) (bool, error) {
-	err := keyring.Delete(service, site)
+	del := kDelete
+	_, err := withTimeout(func() (struct{}, error) { return struct{}{}, del(service, site) })
 	if errors.Is(err, keyring.ErrNotFound) {
 		return false, nil
+	}
+	if errors.Is(err, ErrUnavailable) {
+		return false, err
 	}
 	if err != nil {
 		return false, fmt.Errorf("%w (%v)", ErrUnavailable, err)
