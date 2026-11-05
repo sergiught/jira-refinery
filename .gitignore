@@ -2,3 +2,6 @@
 /refinery
 /spike/
 *.db
+/bin/
+/docs/superpowers/
+/docs/notes/
