@@ -179,12 +179,24 @@ func run() int {
 	}
 	hub := events.NewHub()
 	svc := app.New(jc, st, hub, app.Folders{Launch: folder, Workspace: workspace, Home: resolvedHome, Protected: protected})
+	rt, err := os.MkdirTemp(os.Getenv("XDG_RUNTIME_DIR"), "refinery-")
+	if err != nil {
+		st.Close()
+		ln.Close()
+		return fail("cannot create runtime dir: %v", err)
+	}
+	defer os.RemoveAll(rt)
+	mcpConfig, err := claude.WriteMCPConfig(rt, fmt.Sprintf("http://127.0.0.1:%d/mcp", actualPort), mcpToken)
+	if err != nil {
+		st.Close()
+		ln.Close()
+		return fail("cannot write MCP config: %v", err)
+	}
 	svc.SetRunner(&claude.Runner{
 		Bin:           cfg.ClaudeBin,
 		Dir:           workspace,
 		Model:         cfg.ClaudeModel,
-		MCPURL:        fmt.Sprintf("http://127.0.0.1:%d/mcp", actualPort),
-		MCPToken:      mcpToken,
+		MCPConfig:     mcpConfig,
 		DenyReadPaths: denyReadPaths(cfgPath, storePath, home),
 		Env:           childEnv(os.Environ(), creds.Token),
 	})

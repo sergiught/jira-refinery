@@ -130,6 +130,13 @@ func mcpCall(argv []string, tool string, args map[string]any) error {
 	if raw == "" {
 		return fmt.Errorf("mcp_call without --mcp-config")
 	}
+	if !strings.HasPrefix(strings.TrimSpace(raw), "{") {
+		b, err := os.ReadFile(raw)
+		if err != nil {
+			return err
+		}
+		raw = string(b)
+	}
 	var cfg struct {
 		MCPServers map[string]struct {
 			URL     string            `json:"url"`

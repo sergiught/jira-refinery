@@ -12,17 +12,19 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 )
 
 type Runner struct {
-	Bin, Dir, Model  string
-	MCPURL, MCPToken string
-	DenyReadPaths    []string // e.g. ~/.config/refinery/**, ~/.local/share/refinery/**
-	Env              []string // child environment; nil inherits ours
+	Bin, Dir, Model string
+	MCPConfig       string   // path to the 0600 file from WriteMCPConfig
+	DenyReadPaths   []string // e.g. ~/.config/refinery/**, ~/.local/share/refinery/**
+	Env             []string // child environment; nil inherits ours
 }
 
 type Mode int
@@ -59,6 +61,24 @@ var (
 
 const tailSize = 64 << 10
 
+// WriteMCPConfig writes the MCP server config to dir/mcp.json with mode 0600,
+// so the bearer token never appears in argv. It returns the file path.
+func WriteMCPConfig(dir, url, token string) (string, error) {
+	cfg, err := json.Marshal(map[string]any{"mcpServers": map[string]any{"refinery": map[string]any{
+		"type":    "http",
+		"url":     url,
+		"headers": map[string]string{"Authorization": "Bearer " + token},
+	}}})
+	if err != nil {
+		return "", err
+	}
+	p := filepath.Join(dir, "mcp.json")
+	if err := os.WriteFile(p, cfg, 0o600); err != nil {
+		return "", err
+	}
+	return p, nil
+}
+
 // Args builds the CLI argument list. It is pure.
 func (r *Runner) Args(req Request) []string {
 	deny := make([]string, 0, len(r.DenyReadPaths))
@@ -84,14 +104,9 @@ func (r *Runner) Args(req Request) []string {
 			args = append(args, "--json-schema", string(req.JSONSchema))
 		}
 	default:
-		mcpCfg, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"refinery": map[string]any{
-			"type":    "http",
-			"url":     r.MCPURL,
-			"headers": map[string]string{"Authorization": "Bearer " + r.MCPToken},
-		}}})
 		args = append(args,
 			"--tools", "Read,Grep,Glob",
-			"--mcp-config", string(mcpCfg),
+			"--mcp-config", r.MCPConfig,
 			"--strict-mcp-config",
 			"--allowedTools", "mcp__refinery__*",
 		)

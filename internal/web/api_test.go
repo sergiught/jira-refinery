@@ -417,9 +417,13 @@ func TestChatCreatesDraftViaMCPEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("FAKECLAUDE_SCRIPT", sc)
+	mcpCfg, err := claude.WriteMCPConfig(t.TempDir(), e.srv.URL+"/mcp", mcpToken)
+	if err != nil {
+		t.Fatal(err)
+	}
 	e.svc.SetRunner(&claude.Runner{
 		Bin: claudetest.Build(t), Dir: t.TempDir(),
-		MCPURL: e.srv.URL + "/mcp", MCPToken: mcpToken,
+		MCPConfig:     mcpCfg,
 		DenyReadPaths: []string{filepath.Join(t.TempDir(), "**")},
 	})
 	ch, cancel := e.hub.Subscribe()

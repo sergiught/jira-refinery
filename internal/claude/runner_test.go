@@ -24,7 +24,7 @@ import (
 func testRunner() *Runner {
 	return &Runner{
 		Bin: "claude", Dir: "/work", Model: "haiku",
-		MCPURL: "http://127.0.0.1:9/mcp", MCPToken: "tok",
+		MCPConfig:     "/run/x/mcp.json",
 		DenyReadPaths: []string{"~/.config/refinery/**", "//home/u/.config/refinery/**"},
 	}
 }
@@ -50,20 +50,13 @@ func TestArgsChat(t *testing.T) {
 	if v, _ := argAfter(args, "--tools"); v != "Read,Grep,Glob" {
 		t.Errorf("tools = %q", v)
 	}
-	raw, _ := argAfter(args, "--mcp-config")
-	var cfg struct {
-		MCPServers map[string]struct {
-			Type    string            `json:"type"`
-			URL     string            `json:"url"`
-			Headers map[string]string `json:"headers"`
-		} `json:"mcpServers"`
+	if v, _ := argAfter(args, "--mcp-config"); v != "/run/x/mcp.json" {
+		t.Errorf("mcp-config = %q", v)
 	}
-	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
-		t.Fatalf("mcp-config: %v", err)
-	}
-	s := cfg.MCPServers["refinery"]
-	if s.Type != "http" || s.URL != "http://127.0.0.1:9/mcp" || s.Headers["Authorization"] != "Bearer tok" {
-		t.Errorf("bad mcp config: %+v", s)
+	for _, a := range args {
+		if strings.Contains(a, "tok-canary") {
+			t.Errorf("token in argv: %q", a)
+		}
 	}
 	rawSet, _ := argAfter(args, "--settings")
 	var set struct {
@@ -384,7 +377,10 @@ func TestRunMCPCall(t *testing.T) {
 
 	script(t, `{"mcp_call":{"tool":"ping","args":{"msg":"hello"}}}`, lineResult)
 	r := fakeRunner(t)
-	r.MCPURL, r.MCPToken = ts.URL, "secret"
+	var err error
+	if r.MCPConfig, err = WriteMCPConfig(t.TempDir(), ts.URL, "secret"); err != nil {
+		t.Fatal(err)
+	}
 	var evs []Event
 	if _, err := r.Run(context.Background(), Request{Mode: ModeChat, Prompt: "x"}, func(e Event) { evs = append(evs, e) }); err != nil {
 		t.Fatal(err)
@@ -438,5 +434,34 @@ func TestArgsAddDirs(t *testing.T) {
 	}
 	if slices.Contains(testRunner().Args(Request{Mode: ModeStructured, AddDirs: []string{"/a"}}), "--add-dir") {
 		t.Error("structured mode must not get --add-dir")
+	}
+}
+
+func TestWriteMCPConfig(t *testing.T) {
+	p, err := WriteMCPConfig(t.TempDir(), "http://127.0.0.1:9/mcp", "tok-canary")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != 0o600 {
+		t.Errorf("mode = %v", fi.Mode().Perm())
+	}
+	raw, _ := os.ReadFile(p)
+	var cfg struct {
+		MCPServers map[string]struct {
+			Type    string            `json:"type"`
+			URL     string            `json:"url"`
+			Headers map[string]string `json:"headers"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	s := cfg.MCPServers["refinery"]
+	if s.Type != "http" || s.URL != "http://127.0.0.1:9/mcp" || s.Headers["Authorization"] != "Bearer tok-canary" {
+		t.Errorf("bad config: %+v", s)
 	}
 }
