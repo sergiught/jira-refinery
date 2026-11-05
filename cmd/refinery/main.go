@@ -2,39 +2,24 @@
 package main
 
 import (
-	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"flag"
 	"fmt"
 	"log"
-	"net"
-	"net/http"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
-	"syscall"
-	"time"
 
-	"github.com/sergiught/jira-refinery/internal/app"
-	"github.com/sergiught/jira-refinery/internal/claude"
-	"github.com/sergiught/jira-refinery/internal/config"
-	"github.com/sergiught/jira-refinery/internal/credentials"
-	"github.com/sergiught/jira-refinery/internal/events"
 	"github.com/sergiught/jira-refinery/internal/folders"
-	"github.com/sergiught/jira-refinery/internal/jira"
-	"github.com/sergiught/jira-refinery/internal/mcpserver"
 	"github.com/sergiught/jira-refinery/internal/store"
-	"github.com/sergiught/jira-refinery/internal/web"
 )
 
 func main() {
-	os.Exit(run())
+	os.Exit(execute())
 }
 
 // resolveHome returns the user's home directory with symlinks resolved.
@@ -75,184 +60,6 @@ func launchFolder(wd, home string, protected []string) (string, string) {
 		return "", fmt.Sprintf("refinery: not using %s as a code folder: %s", wd, reason)
 	}
 	return p, ""
-}
-
-func fail(format string, a ...any) int {
-	fmt.Fprintf(os.Stderr, "refinery: "+format+"\n", a...)
-	return 1
-}
-
-func run() int {
-	port := flag.Int("port", 0, "port to listen on (0 = random)")
-	noOpen := flag.Bool("no-open", false, "do not open the browser")
-	cfgFlag := flag.String("config", "", "path to config file")
-	flag.Parse()
-
-	cfgPath := *cfgFlag
-	if cfgPath == "" {
-		p, err := config.DefaultPath()
-		if err != nil {
-			return fail("%v", err)
-		}
-		cfgPath = p
-	}
-	cfg, err := config.Load(cfgPath)
-	if errors.Is(err, config.ErrNotFound) {
-		if err := config.WriteTemplate(cfgPath); err != nil {
-			return fail("cannot create config: %v", err)
-		}
-		fmt.Printf("Created %s — fill it in and re-run.\n", cfgPath)
-		return 1
-	}
-	if err != nil {
-		return fail("%v", err)
-	}
-
-	creds, _, err := credentials.Resolve(cfg.Site())
-	if err != nil {
-		return fail("%v", err)
-	}
-
-	jc := jira.New(cfg.JiraURL, creds.Email, creds.Token, nil)
-	startCtx, cancelStart := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancelStart()
-	if err := jc.Myself(startCtx); err != nil {
-		if errors.Is(err, jira.ErrUnauthorized) {
-			return fail("JIRA rejected the credentials for %s: %v", cfg.Site(), err)
-		}
-		return fail("cannot reach JIRA at %s: %v", cfg.JiraURL, err)
-	}
-	sf, err := jc.ResolveSizeField(startCtx, cfg.SizeField)
-	if err != nil {
-		return fail("cannot resolve size_field %q from %s: %v", cfg.SizeField, cfgPath, err)
-	}
-	jc.SetSizeField(sf)
-
-	storePath, err := store.DefaultPath()
-	if err != nil {
-		return fail("%v", err)
-	}
-	st, err := store.Open(storePath)
-	if err != nil {
-		return fail("cannot open store %s: %v", storePath, err)
-	}
-
-	// Bind first: the MCP URL needs the real port.
-	ln, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(*port))
-	if err != nil {
-		st.Close()
-		return fail("cannot listen: %v", err)
-	}
-	actualPort := ln.Addr().(*net.TCPAddr).Port
-
-	uiToken, err := randToken()
-	if err != nil {
-		st.Close()
-		return fail("%v", err)
-	}
-	mcpToken, err := randToken()
-	if err != nil {
-		st.Close()
-		return fail("%v", err)
-	}
-
-	home, _ := os.UserHomeDir()
-	resolvedHome := resolveHome()
-	protected := protectedDirs(cfgPath, storePath)
-	var folder string
-	if wd, err := os.Getwd(); err != nil {
-		fmt.Fprintf(os.Stderr, "refinery: not using working directory as a code folder: %v\n", err)
-	} else {
-		var note string
-		folder, note = launchFolder(wd, resolvedHome, protected)
-		if note != "" {
-			fmt.Fprintln(os.Stderr, note)
-		}
-	}
-	// Fixed, empty working directory for Claude; inside the data dir, which
-	// is already covered by the read deny.
-	workspace := filepath.Join(filepath.Dir(storePath), "workspace")
-	if err := os.MkdirAll(workspace, 0o700); err != nil {
-		st.Close()
-		ln.Close()
-		return fail("cannot create workspace %s: %v", workspace, err)
-	}
-	hub := events.NewHub()
-	svc := app.New(jc, st, hub, app.Folders{Launch: folder, Workspace: workspace, Home: resolvedHome, Protected: protected})
-	rt, err := os.MkdirTemp(os.Getenv("XDG_RUNTIME_DIR"), "refinery-")
-	if err != nil {
-		st.Close()
-		ln.Close()
-		return fail("cannot create runtime dir: %v", err)
-	}
-	defer os.RemoveAll(rt)
-	mcpConfig, err := claude.WriteMCPConfig(rt, fmt.Sprintf("http://127.0.0.1:%d/mcp", actualPort), mcpToken)
-	if err != nil {
-		st.Close()
-		ln.Close()
-		return fail("cannot write MCP config: %v", err)
-	}
-	svc.SetRunner(&claude.Runner{
-		Bin:           cfg.ClaudeBin,
-		Dir:           workspace,
-		Model:         cfg.ClaudeModel,
-		MCPConfig:     mcpConfig,
-		DenyReadPaths: denyReadPaths(cfgPath, storePath, home),
-		Env:           childEnv(os.Environ(), creds.Token),
-	})
-
-	baseCtx, cancelBase := context.WithCancel(context.Background())
-	defer cancelBase()
-	srv := &http.Server{
-		Handler:           web.NewServer(svc, hub, uiToken, mcpserver.Handler(svc, mcpToken)),
-		ReadHeaderTimeout: 10 * time.Second,
-		BaseContext:       func(net.Listener) context.Context { return baseCtx },
-	}
-
-	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	serveErr := make(chan error, 1)
-	go func() { serveErr <- srv.Serve(ln) }()
-
-	url := fmt.Sprintf("http://127.0.0.1:%d/?key=%s", actualPort, uiToken)
-	fmt.Printf("refinery: %s\n", url)
-	if !*noOpen {
-		if err := openBrowser(url); err != nil {
-			log.Printf("could not open browser: %v", err)
-		}
-	}
-
-	go func() {
-		id := pickBoard(st, cfg.DefaultBoard)
-		if id == 0 {
-			return
-		}
-		if err := svc.OpenBoard(baseCtx, id); err != nil {
-			log.Printf("open board %d: %v", id, err)
-		}
-	}()
-
-	code := 0
-	select {
-	case <-sigCtx.Done():
-	case err := <-serveErr:
-		log.Printf("server stopped: %v", err)
-		code = 1
-	}
-
-	cancelBase() // SSE handlers exit
-	svc.Close()  // cancels Claude runs
-	shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := srv.Shutdown(shutCtx); err != nil {
-		log.Printf("shutdown: %v", err)
-		srv.Close()
-	}
-	if err := st.Close(); err != nil {
-		log.Printf("close store: %v", err)
-	}
-	return code
 }
 
 // pickBoard returns the last opened board, else the configured default, else 0.
