@@ -108,7 +108,7 @@ func TestDefaultPath(t *testing.T) {
 }
 
 func TestLoadRejectsLegacyKeys(t *testing.T) {
-	for _, extra := range []string{"jira_token: abc", `jira_token: ""`, "jira_email: canary@example.test"} {
+	for _, extra := range []string{"jira_token: abc", `jira_token: ""`, "jira_email: canary@example.test", "jira_token:", "jira_email:"} {
 		y := "jira_url: https://a.net\nsize_field: Story Points\n" + extra + "\n"
 		_, err := Load(writeFile(t, y))
 		if err == nil {

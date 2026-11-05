@@ -56,14 +56,13 @@ func Load(path string) (*Config, error) {
 	if err := yaml.Unmarshal(data, &c); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
-	var legacy struct {
-		Email *string `yaml:"jira_email"`
-		Token *string `yaml:"jira_token"`
-	}
+	var legacy map[string]any
 	if err := yaml.Unmarshal(data, &legacy); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
-	if legacy.Email != nil || legacy.Token != nil {
+	_, hasEmail := legacy["jira_email"]
+	_, hasToken := legacy["jira_token"]
+	if hasEmail || hasToken {
 		return nil, fmt.Errorf("%s: jira_email and jira_token are no longer read from the config file; run \"refinery auth login\" and delete those lines", path)
 	}
 	c.JiraURL = strings.TrimRight(strings.TrimSpace(c.JiraURL), "/")

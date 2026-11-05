@@ -118,7 +118,7 @@ func run() int {
 	defer cancelStart()
 	if err := jc.Myself(startCtx); err != nil {
 		if errors.Is(err, jira.ErrUnauthorized) {
-			return fail("JIRA rejected the credentials in %s: %v", cfgPath, err)
+			return fail("JIRA rejected the credentials for %s: %v", cfg.Site(), err)
 		}
 		return fail("cannot reach JIRA at %s: %v", cfg.JiraURL, err)
 	}
