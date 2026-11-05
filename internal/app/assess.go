@@ -151,7 +151,7 @@ func (s *Service) runIssue(ctx context.Context, r ClaudeRunner, epic string, iss
 		return
 	}
 	if err != nil {
-		log.Error("assess failed", "epic", issue.Key, "err", err)
+		log.Error("assess failed", "issue", issue.Key, "err", err)
 		msg := errNoVerdict.Error()
 		if !errors.Is(err, errNoVerdict) {
 			msg = s.chatErrMessage(err)
