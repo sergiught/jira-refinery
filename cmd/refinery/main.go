@@ -24,6 +24,7 @@ import (
 	"github.com/sergiught/jira-refinery/internal/app"
 	"github.com/sergiught/jira-refinery/internal/claude"
 	"github.com/sergiught/jira-refinery/internal/config"
+	"github.com/sergiught/jira-refinery/internal/credentials"
 	"github.com/sergiught/jira-refinery/internal/events"
 	"github.com/sergiught/jira-refinery/internal/folders"
 	"github.com/sergiught/jira-refinery/internal/jira"
@@ -107,7 +108,12 @@ func run() int {
 		return fail("%v", err)
 	}
 
-	jc := jira.New(cfg.JiraURL, cfg.JiraEmail, cfg.JiraToken, nil)
+	creds, _, err := credentials.Resolve(cfg.Site())
+	if err != nil {
+		return fail("%v", err)
+	}
+
+	jc := jira.New(cfg.JiraURL, creds.Email, creds.Token, nil)
 	startCtx, cancelStart := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancelStart()
 	if err := jc.Myself(startCtx); err != nil {
@@ -180,7 +186,7 @@ func run() int {
 		MCPURL:        fmt.Sprintf("http://127.0.0.1:%d/mcp", actualPort),
 		MCPToken:      mcpToken,
 		DenyReadPaths: denyReadPaths(cfgPath, storePath, home),
-		Env:           childEnv(os.Environ(), cfg.JiraToken),
+		Env:           childEnv(os.Environ(), creds.Token),
 	})
 
 	baseCtx, cancelBase := context.WithCancel(context.Background())

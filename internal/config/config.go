@@ -4,6 +4,8 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,8 +20,6 @@ var ErrNotFound = errors.New("config not found")
 
 type Config struct {
 	JiraURL      string `yaml:"jira_url"`
-	JiraEmail    string `yaml:"jira_email"`
-	JiraToken    string `yaml:"jira_token"`
 	DefaultBoard int    `yaml:"default_board"`
 	SizeField    string `yaml:"size_field"`
 	ClaudeBin    string `yaml:"claude_bin"`
@@ -56,11 +56,15 @@ func Load(path string) (*Config, error) {
 	if err := yaml.Unmarshal(data, &c); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
-	if tok := os.Getenv("JIRA_API_TOKEN"); tok != "" {
-		c.JiraToken = tok
+	var legacy struct {
+		Email *string `yaml:"jira_email"`
+		Token *string `yaml:"jira_token"`
 	}
-	if email := os.Getenv("JIRA_EMAIL"); email != "" {
-		c.JiraEmail = email
+	if err := yaml.Unmarshal(data, &legacy); err != nil {
+		return nil, fmt.Errorf("parse %s: %w", path, err)
+	}
+	if legacy.Email != nil || legacy.Token != nil {
+		return nil, fmt.Errorf("%s: jira_email and jira_token are no longer read from the config file; run \"refinery auth login\" and delete those lines", path)
 	}
 	c.JiraURL = strings.TrimRight(strings.TrimSpace(c.JiraURL), "/")
 	if c.ClaudeBin == "" {
@@ -77,8 +81,6 @@ func (c *Config) Validate() error {
 	var missing []string
 	for _, f := range []struct{ name, val string }{
 		{"jira_url", c.JiraURL},
-		{"jira_email", c.JiraEmail},
-		{"jira_token", c.JiraToken},
 		{"size_field", c.SizeField},
 	} {
 		if strings.TrimSpace(f.val) == "" {
@@ -88,7 +90,27 @@ func (c *Config) Validate() error {
 	if len(missing) > 0 {
 		return fmt.Errorf("config missing required fields: %s", strings.Join(missing, ", "))
 	}
+	u, err := url.Parse(c.JiraURL)
+	const schemeMsg = "jira_url must start with https:// (http:// is allowed only for localhost)"
+	if err != nil || u.Hostname() == "" {
+		return errors.New(schemeMsg)
+	}
+	host := u.Hostname()
+	ip := net.ParseIP(host)
+	local := host == "localhost" || (ip != nil && ip.IsLoopback())
+	if u.Scheme != "https" && !(u.Scheme == "http" && local) {
+		return errors.New(schemeMsg)
+	}
 	return nil
+}
+
+// Site returns the lowercased host (port kept) of jira_url.
+func (c *Config) Site() string {
+	u, err := url.Parse(c.JiraURL)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(u.Host)
 }
 
 const template = `# refinery configuration
@@ -96,12 +118,8 @@ const template = `# refinery configuration
 # Base URL of your JIRA Cloud site (no trailing slash needed).
 jira_url: https://your-company.atlassian.net
 
-# Email of the Atlassian account that owns the API token.
-# The JIRA_EMAIL environment variable overrides this value.
-jira_email: you@your-company.com
-
-# JIRA API token. The JIRA_API_TOKEN environment variable overrides this value.
-jira_token: ""
+# Credentials are never stored in this file. Run "refinery auth login" to save
+# them in your system keyring, or set JIRA_EMAIL and JIRA_API_TOKEN.
 
 # Optional: board id to open by default (0 or omitted = none).
 default_board: 0

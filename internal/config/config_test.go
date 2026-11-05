@@ -18,8 +18,6 @@ func writeFile(t *testing.T, content string) string {
 }
 
 const fullYAML = `jira_url: https://acme.atlassian.net/
-jira_email: me@acme.com
-jira_token: filetok
 default_board: 42
 size_field: customfield_10016
 claude_bin: /usr/bin/claude
@@ -27,16 +25,12 @@ claude_model: sonnet
 `
 
 func TestLoadValid(t *testing.T) {
-	t.Setenv("JIRA_API_TOKEN", "")
-	t.Setenv("JIRA_EMAIL", "")
 	c, err := Load(writeFile(t, fullYAML))
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := Config{
 		JiraURL:      "https://acme.atlassian.net",
-		JiraEmail:    "me@acme.com",
-		JiraToken:    "filetok",
 		DefaultBoard: 42,
 		SizeField:    "customfield_10016",
 		ClaudeBin:    "/usr/bin/claude",
@@ -47,46 +41,8 @@ func TestLoadValid(t *testing.T) {
 	}
 }
 
-func TestLoadEnvTokenOverrides(t *testing.T) {
-	t.Setenv("JIRA_API_TOKEN", "envtok")
-	c, err := Load(writeFile(t, fullYAML))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.JiraToken != "envtok" {
-		t.Fatalf("token = %q", c.JiraToken)
-	}
-}
-
-func TestLoadEnvEmailOverrides(t *testing.T) {
-	t.Setenv("JIRA_API_TOKEN", "")
-	t.Setenv("JIRA_EMAIL", "canary@example.test")
-	c, err := Load(writeFile(t, fullYAML))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.JiraEmail != "canary@example.test" {
-		t.Fatalf("email = %q", c.JiraEmail)
-	}
-}
-
-func TestLoadEnvEmailSatisfiesValidation(t *testing.T) {
-	t.Setenv("JIRA_API_TOKEN", "")
-	t.Setenv("JIRA_EMAIL", "canary@example.test")
-	y := "jira_url: https://a.net\njira_email: \"\"\njira_token: t\nsize_field: Story Points\n"
-	c, err := Load(writeFile(t, y))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.JiraEmail != "canary@example.test" {
-		t.Fatalf("email = %q", c.JiraEmail)
-	}
-}
-
 func TestLoadDefaults(t *testing.T) {
-	t.Setenv("JIRA_API_TOKEN", "")
-	t.Setenv("JIRA_EMAIL", "")
-	y := "jira_url: https://a.net\njira_email: e\njira_token: t\nsize_field: Story Points\n"
+	y := "jira_url: https://a.net\nsize_field: Story Points\n"
 	c, err := Load(writeFile(t, y))
 	if err != nil {
 		t.Fatal(err)
@@ -101,7 +57,7 @@ func TestValidateListsAllMissing(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	for _, f := range []string{"jira_url", "jira_email", "jira_token", "size_field"} {
+	for _, f := range []string{"jira_url", "size_field"} {
 		if !strings.Contains(err.Error(), f) {
 			t.Errorf("error %q missing %q", err, f)
 		}
@@ -148,5 +104,61 @@ func TestDefaultPath(t *testing.T) {
 	}
 	if p != "/x/cfg/refinery/config.yaml" {
 		t.Fatalf("path = %q", p)
+	}
+}
+
+func TestLoadRejectsLegacyKeys(t *testing.T) {
+	for _, extra := range []string{"jira_token: abc", `jira_token: ""`, "jira_email: canary@example.test"} {
+		y := "jira_url: https://a.net\nsize_field: Story Points\n" + extra + "\n"
+		_, err := Load(writeFile(t, y))
+		if err == nil {
+			t.Fatalf("%q: expected error", extra)
+		}
+		msg := err.Error()
+		if !strings.Contains(msg, "refinery auth login") {
+			t.Errorf("%q: error %q lacks guidance", extra, msg)
+		}
+		if strings.Contains(msg, "abc") || strings.Contains(msg, "canary@example.test") {
+			t.Errorf("%q: error leaks value: %q", extra, msg)
+		}
+	}
+}
+
+func TestValidateURLScheme(t *testing.T) {
+	for _, u := range []string{"https://acme.atlassian.net", "http://127.0.0.1:7799", "http://localhost:7799", "http://[::1]:7799"} {
+		if err := (&Config{JiraURL: u, SizeField: "x"}).Validate(); err != nil {
+			t.Errorf("%s: %v", u, err)
+		}
+	}
+	for _, u := range []string{"http://acme.atlassian.net", "acme.atlassian.net", "ftp://x"} {
+		err := (&Config{JiraURL: u, SizeField: "x"}).Validate()
+		if err == nil || !strings.Contains(err.Error(), "https://") {
+			t.Errorf("%s: err = %v", u, err)
+		}
+	}
+}
+
+func TestSite(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://Acme.Atlassian.net/": "acme.atlassian.net",
+		"https://acme.atlassian.net":  "acme.atlassian.net",
+		"http://127.0.0.1:7799":       "127.0.0.1:7799",
+	} {
+		if got := (&Config{JiraURL: in}).Site(); got != want {
+			t.Errorf("Site(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestTemplateHasNoCredentialKeys(t *testing.T) {
+	if strings.Contains(template, "jira_email:") || strings.Contains(template, "jira_token:") {
+		t.Fatal("template contains credential keys")
+	}
+	p := filepath.Join(t.TempDir(), "config.yaml")
+	if err := WriteTemplate(p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(p); err != nil {
+		t.Fatal(err)
 	}
 }
