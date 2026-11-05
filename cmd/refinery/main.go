@@ -147,7 +147,7 @@ func childEnv(environ []string, token string) []string {
 	out := make([]string, 0, len(environ))
 	for _, e := range environ {
 		name, val, _ := strings.Cut(e, "=")
-		if name == "JIRA_API_TOKEN" || name == "JIRA_TOKEN" || name == "JIRA_EMAIL" || (token != "" && val == token) {
+		if strings.HasPrefix(name, "JIRA_") || strings.HasPrefix(name, "ATLASSIAN_") || (token != "" && strings.Contains(val, token)) {
 			continue
 		}
 		out = append(out, e)

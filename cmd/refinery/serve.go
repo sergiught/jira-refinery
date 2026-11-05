@@ -39,7 +39,7 @@ func serve(ctx context.Context, cmd *cobra.Command, configPath string, port int,
 		}
 	}
 
-	creds, _, err := credentials.Resolve(cfg.Site())
+	creds, src, err := credentials.Resolve(cfg.Site())
 	if err != nil {
 		return fmt.Errorf("%v", err)
 	}
@@ -49,7 +49,7 @@ func serve(ctx context.Context, cmd *cobra.Command, configPath string, port int,
 	defer cancelStart()
 	if err := jc.Myself(startCtx); err != nil {
 		if errors.Is(err, jira.ErrUnauthorized) {
-			return fmt.Errorf("JIRA rejected the credentials for %s: %v", cfg.Site(), err)
+			return fmt.Errorf("JIRA rejected the credentials for %s (email from %s, token from %s); run \"refinery auth login\" or fix JIRA_EMAIL / JIRA_API_TOKEN: %v", cfg.Site(), src.Email, src.Token, err)
 		}
 		return fmt.Errorf("cannot reach JIRA at %s: %v", cfg.JiraURL, err)
 	}
@@ -111,6 +111,9 @@ func serve(ctx context.Context, cmd *cobra.Command, configPath string, port int,
 	hub := events.NewHub()
 	svc := app.New(jc, st, hub, app.Folders{Launch: folder, Workspace: workspace, Home: resolvedHome, Protected: protected})
 	rt, err := os.MkdirTemp(os.Getenv("XDG_RUNTIME_DIR"), "refinery-")
+	if err != nil && os.Getenv("XDG_RUNTIME_DIR") != "" {
+		rt, err = os.MkdirTemp("", "refinery-")
+	}
 	if err != nil {
 		st.Close()
 		ln.Close()

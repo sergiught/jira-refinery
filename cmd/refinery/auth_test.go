@@ -180,3 +180,44 @@ func TestStatusMissing(t *testing.T) {
 		t.Errorf("stdout = %q", out)
 	}
 }
+
+func TestLoginNotesEnvOverride(t *testing.T) {
+	authSetup(t)
+	t.Setenv("JIRA_API_TOKEN", "env-canary")
+	p := writeCfg(t, fakeJira(t))
+	_, errOut, err := runAuth(t, canaryEmail+"\n"+canaryToken+"\n", "login", "--config", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(errOut, "note: JIRA_API_TOKEN is set in your environment and overrides the saved value") {
+		t.Errorf("stderr = %q", errOut)
+	}
+	if strings.Contains(errOut, "JIRA_EMAIL is set") || strings.Contains(errOut, "env-canary") {
+		t.Errorf("unexpected stderr = %q", errOut)
+	}
+}
+
+func TestLoginEmptyInputSavesNothing(t *testing.T) {
+	authSetup(t)
+	p := writeCfg(t, fakeJira(t))
+	_, _, err := runAuth(t, "\n\n", "login", "--config", p)
+	if err == nil || !strings.Contains(err.Error(), "email and token must not be empty") {
+		t.Fatalf("err = %v", err)
+	}
+	if _, gerr := keyring.Get("refinery", siteOf(t, p)); !errors.Is(gerr, keyring.ErrNotFound) {
+		t.Fatalf("keyring entry present: %v", gerr)
+	}
+}
+
+func TestStatusNotesKeyringError(t *testing.T) {
+	authSetup(t)
+	keyring.MockInitWithError(errors.New("boom"))
+	p := writeCfg(t, fakeJira(t))
+	out, _, err := runAuth(t, "", "status", "--config", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "note:  no system keyring available") {
+		t.Errorf("stdout = %q", out)
+	}
+}

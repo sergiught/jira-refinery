@@ -79,6 +79,11 @@ func newLoginCmd() *cobra.Command {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Saved JIRA credentials for %s in the system keyring.\n", site)
+			for _, name := range []string{"JIRA_EMAIL", "JIRA_API_TOKEN"} {
+				if os.Getenv(name) != "" {
+					fmt.Fprintf(stderr, "note: %s is set in your environment and overrides the saved value\n", name)
+				}
+			}
 			return nil
 		},
 	}
@@ -134,6 +139,8 @@ func newStatusCmd() *cobra.Command {
 			fmt.Fprintf(out, "site:  %s\nemail: %s\ntoken: %s\n", site, src.Email, src.Token)
 			if errors.Is(rerr, credentials.ErrUnavailable) {
 				fmt.Fprintln(out, "note:  no system keyring available; only JIRA_EMAIL and JIRA_API_TOKEN are used")
+			} else if rerr != nil && !errors.Is(rerr, credentials.ErrMissing) {
+				fmt.Fprintf(out, "note:  %v\n", rerr)
 			}
 			return nil
 		},
