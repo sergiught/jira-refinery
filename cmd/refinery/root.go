@@ -11,7 +11,7 @@ import (
 	"github.com/sergiught/jira-refinery/internal/config"
 )
 
-// errConfigCreated is returned when no config existed and a template was written.
+// configCreatedError is returned when no config existed and a template was written.
 type configCreatedError struct{ path string }
 
 func (e *configCreatedError) Error() string {
