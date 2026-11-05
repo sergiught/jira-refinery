@@ -140,9 +140,11 @@ func TestValidateURLScheme(t *testing.T) {
 
 func TestSite(t *testing.T) {
 	for in, want := range map[string]string{
-		"https://Acme.Atlassian.net/": "acme.atlassian.net",
-		"https://acme.atlassian.net":  "acme.atlassian.net",
-		"http://127.0.0.1:7799":       "127.0.0.1:7799",
+		"https://Acme.Atlassian.net/":    "acme.atlassian.net",
+		"https://acme.atlassian.net":     "acme.atlassian.net",
+		"http://127.0.0.1:7799":          "127.0.0.1:7799",
+		"https://acme.atlassian.net:443": "acme.atlassian.net",
+		"http://127.0.0.1:80":            "127.0.0.1",
 	} {
 		if got := (&Config{JiraURL: in}).Site(); got != want {
 			t.Errorf("Site(%q) = %q, want %q", in, got, want)
@@ -158,7 +160,17 @@ func TestTemplateHasNoCredentialKeys(t *testing.T) {
 	if err := WriteTemplate(p); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Load(p); err != nil {
-		t.Fatal(err)
+	if _, err := Load(p); err == nil || !strings.Contains(err.Error(), "template placeholder") {
+		t.Fatalf("Load(template) err = %v, want template placeholder error", err)
+	}
+}
+
+func TestValidateRejectsUserinfo(t *testing.T) {
+	err := (&Config{JiraURL: "https://me:secret@acme.atlassian.net", SizeField: "x"}).Validate()
+	if err == nil || !strings.Contains(err.Error(), "username or password") {
+		t.Fatalf("err = %v", err)
+	}
+	if strings.Contains(err.Error(), "secret") {
+		t.Fatalf("error leaks userinfo: %v", err)
 	}
 }

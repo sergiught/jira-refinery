@@ -4,9 +4,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
-
-	"github.com/spf13/cobra"
 )
 
 func TestRootFlags(t *testing.T) {
@@ -29,7 +28,6 @@ func TestRootRejectsUnknownArgs(t *testing.T) {
 	if err := cmd.Execute(); err == nil {
 		t.Fatal("expected error for unknown argument")
 	}
-	var _ *cobra.Command = cmd
 }
 
 func TestLoadConfigCreatesTemplate(t *testing.T) {
@@ -45,7 +43,7 @@ func TestLoadConfigCreatesTemplate(t *testing.T) {
 		t.Errorf("mode = %v, want 0600", fi.Mode().Perm())
 	}
 	cfg, err := loadConfig(path)
-	if err != nil || cfg == nil {
+	if err == nil || !strings.Contains(err.Error(), "template placeholder") || cfg != nil {
 		t.Fatalf("second call: cfg=%v err=%v", cfg, err)
 	}
 }

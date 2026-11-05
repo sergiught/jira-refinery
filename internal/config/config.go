@@ -43,7 +43,7 @@ func DefaultPath() (string, error) {
 	return filepath.Join(dir, "config.yaml"), nil
 }
 
-// Load reads path, applies the JIRA_API_TOKEN and JIRA_EMAIL overrides and defaults, and validates.
+// Load reads path, applies defaults, rejects legacy credential keys, and validates.
 func Load(path string) (*Config, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -100,6 +100,12 @@ func (c *Config) Validate() error {
 	if u.Scheme != "https" && !(u.Scheme == "http" && local) {
 		return errors.New(schemeMsg)
 	}
+	if u.User != nil {
+		return errors.New("jira_url must not contain a username or password")
+	}
+	if strings.EqualFold(host, placeholderHost) {
+		return errors.New("jira_url is still the template placeholder; set it to your JIRA site")
+	}
 	return nil
 }
 
@@ -109,13 +115,23 @@ func (c *Config) Site() string {
 	if err != nil {
 		return ""
 	}
-	return strings.ToLower(u.Host)
+	host := strings.ToLower(u.Host)
+	switch u.Scheme {
+	case "https":
+		host = strings.TrimSuffix(host, ":443")
+	case "http":
+		host = strings.TrimSuffix(host, ":80")
+	}
+	return host
 }
+
+// placeholderHost is the host in the written template; Validate rejects it.
+const placeholderHost = "your-company.atlassian.net"
 
 const template = `# refinery configuration
 
 # Base URL of your JIRA Cloud site (no trailing slash needed).
-jira_url: https://your-company.atlassian.net
+jira_url: https://` + placeholderHost + `
 
 # Credentials are never stored in this file. Run "refinery auth login" to save
 # them in your system keyring, or set JIRA_EMAIL and JIRA_API_TOKEN.
