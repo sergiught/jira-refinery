@@ -259,7 +259,7 @@ func addChildren(e *env, epic string, n int) {
 func TestAssessBatchesOf20(t *testing.T) {
 	fr := &fakeRunner{}
 	e := setup(t)
-	addChildren(e, "PAY-3", 41) // 4 seeded + 41 = 45
+	addChildren(e, "PAY-3", 41) // the epic itself + 4 seeded + 41 = 46
 	e.open(t)
 	e.svc.SetRunner(fr)
 	defer e.svc.Close()
@@ -267,7 +267,7 @@ func TestAssessBatchesOf20(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := waitState(t, e, "PAY-3", "done")
-	if p.Done != 45 || p.Total != 45 {
+	if p.Done != 46 || p.Total != 46 {
 		t.Fatalf("progress = %+v", p)
 	}
 	if n := len(fr.requests()); n != 4 || fr.assessReqs() != 3 {
@@ -276,7 +276,7 @@ func TestAssessBatchesOf20(t *testing.T) {
 	if s, _ := e.st.EpicSummary("PAY-3"); s == nil || s.Summary != "epic summary" {
 		t.Fatalf("summary = %+v", s)
 	}
-	if a, _ := e.st.Assessments("PAY-3"); len(a) != 45 {
+	if a, _ := e.st.Assessments("PAY-3"); len(a) != 46 || a["PAY-3"].Verdict != "ready" {
 		t.Fatalf("assessments = %d", len(a))
 	}
 }
@@ -325,7 +325,7 @@ func TestAssessResumeOnlyMissingOrStale(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := waitState(t, e, "PAY-1", "done")
-	if p.Total != 2 {
+	if p.Total != 3 { // the never-assessed epic itself, the stale row and the missing row
 		t.Fatalf("total = %d", p.Total)
 	}
 	rs := fr.requests()
@@ -333,7 +333,7 @@ func TestAssessResumeOnlyMissingOrStale(t *testing.T) {
 		t.Fatalf("runs = %d", len(rs))
 	}
 	got := keyRE.FindAllStringSubmatch(rs[0].Prompt, -1)
-	if len(got) != 2 || got[0][1] != rows[0].Issue.Key || got[1][1] != rows[4].Issue.Key {
+	if len(got) != 3 || got[0][1] != "PAY-1" || got[1][1] != rows[0].Issue.Key || got[2][1] != rows[4].Issue.Key {
 		t.Fatalf("batch keys = %v", got)
 	}
 	for _, r := range rows { // summary covers all rows
@@ -465,6 +465,43 @@ func TestCloseRacesWithStarts(t *testing.T) {
 	if p := e.svc.AssessStatus().Epics["PAY-2"]; p.State == "queued" {
 		t.Fatalf("stuck queued: %+v", p)
 	}
+}
+
+func TestAssessEpicAlsoJudgesEpicItself(t *testing.T) {
+	fr := &fakeRunner{fn: func(_ context.Context, req claude.Request, _ func(claude.Event)) (claude.Result, error) {
+		if req.AppendSystem != AssessSystemPrompt {
+			return defaultRun(req), nil
+		}
+		// Every ticket is fine; only the epic's own description is not.
+		var items []map[string]any
+		for _, m := range keyRE.FindAllStringSubmatch(req.Prompt, -1) {
+			v := "ready"
+			if m[1] == "PAY-1" {
+				v = "not_ready"
+			}
+			items = append(items, map[string]any{"key": m[1], "verdict": v, "missing": []string{}, "reason": "r"})
+		}
+		b, _ := json.Marshal(map[string]any{"items": items})
+		return claude.Result{Structured: b}, nil
+	}}
+	e := withRunner(t, fr)
+	if err := e.svc.AssessEpic("PAY-1", false); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, e, "PAY-1", "done")
+	vs, err := e.svc.Epics()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range vs {
+		if v.Epic.Key == "PAY-1" {
+			if v.Assessment == nil || v.Assessment.Verdict != "not_ready" || v.Health.NotReady != 0 || v.Health.Assessed != 5 {
+				t.Fatalf("epic view = %+v", v)
+			}
+			return
+		}
+	}
+	t.Fatal("PAY-1 missing from Epics")
 }
 
 func TestAssessOnlyMissingSkipsRedundantSummary(t *testing.T) {

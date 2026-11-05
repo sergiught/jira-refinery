@@ -195,14 +195,16 @@ function summaryNode() {
   const s = epicStats;
   const stuck = s && s.Stuck ? s.Stuck.length : 0;
   const blocked = s && s.Blocked ? s.Blocked.length : 0;
+  const own = ev.Assessment && ev.Assessment.Verdict;
   const brief = [ready + "/" + total + " ready"];
+  if (own === "not_ready") brief.unshift("epic needs work");
   if (bad) brief.push(bad + " not ready");
   if (stuck) brief.push(stuck + " stuck");
   if (blocked) brief.push(blocked + " blocked");
   const toggle = el("button", { class: "tsum__head", attrs: { type: "button", "aria-expanded": String(state.summaryOpen) } }, [
     icon(state.summaryOpen ? "chev-down" : "chev-right", "ic--sm"),
     el("span", { class: "tsum__t", text: "Epic health" }),
-    el("span", { class: "tsum__brief" + (stuck || bad ? " tsum__brief--bad" : ""), text: brief.join(" \u00b7 ") }),
+    el("span", { class: "tsum__brief" + (stuck || bad || own === "not_ready" ? " tsum__brief--bad" : ""), text: brief.join(" \u00b7 ") }),
   ]);
   toggle.addEventListener("click", () => {
     set({ summaryOpen: !state.summaryOpen });
@@ -222,7 +224,13 @@ function summaryNode() {
     hbar,
     el("span", { class: "sbar__legend", text: ready + " ready \u00b7 " + bad + " not ready \u00b7 " + none + " not assessed" + (h.Stale ? " \u00b7 changed since assessed" : "") }),
   ]);
-  const body = el("div", { class: "tsum__body" }, [assessed]);
+  const ownText = own === "not_ready" ? "Epic description needs work" : own === "ready" ? "Epic description is ready" : "Epic description not assessed";
+  const ownLine = el("p", { class: "tsum__own" + (own === "not_ready" ? " tsum__own--bad" : "") }, [
+    icon(own === "not_ready" ? "x-circle" : own === "ready" ? "check-circle" : "circle", "ic--sm"),
+    document.createTextNode(ownText + (own && ev.Stale ? " (changed since)" : "")),
+  ]);
+  if (own === "not_ready" && ev.Assessment.Reason) ownLine.title = ev.Assessment.Reason;
+  const body = el("div", { class: "tsum__body" }, [ownLine, assessed]);
   if (s && s.Counts) {
     body.append(statBar("Tickets", s.Counts, ""), statBar("Points", s.Points, " points"));
     const facts = [];

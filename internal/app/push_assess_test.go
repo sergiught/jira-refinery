@@ -11,14 +11,18 @@ import (
 	"tl-jira-view/internal/store"
 )
 
-// assessAllCurrent stores a current assessment for every non-draft row of epic.
+// assessAllCurrent stores a current assessment for the epic itself and every non-draft row of epic.
 func assessAllCurrent(t *testing.T, e *env, epic string) {
 	t.Helper()
 	rows, err := e.svc.EpicRows(epic)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, r := range nonDraft(rows) {
+	self, ok := e.svc.epicSelfRow(epic)
+	if !ok {
+		t.Fatalf("epic %s not on board", epic)
+	}
+	for _, r := range append(nonDraft(rows), self) {
 		if err := e.st.SaveAssessment(store.Assessment{IssueKey: r.Issue.Key, EpicKey: epic, Verdict: "ready",
 			AssessedAt: time.Now().UTC(), IssueUpdated: r.Issue.Updated}); err != nil {
 			t.Fatal(err)

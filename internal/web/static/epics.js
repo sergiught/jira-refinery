@@ -5,14 +5,22 @@ import { ACTIVE } from "./assess.js";
 
 const pane = () => document.getElementById("epics-pane");
 
-export function healthText(h) {
-  if (!h || h.Assessed === 0) return "not assessed";
-  let s;
-  if (h.NotReady > 0) s = h.NotReady + " weak";
-  else if (h.Flagged > 0) s = h.Flagged + " flagged";
-  else s = "good";
-  if (h.Stale) s += " · changed since";
-  return s;
+// epicHealth folds the epic's own verdict into its tickets' health, so an epic
+// whose description needs work is never shown as good. tone: weak|flag|good|null.
+export function epicHealth(ev) {
+  const h = ev.Health || {};
+  const own = ev.Assessment && ev.Assessment.Verdict;
+  const stale = !!(h.Stale || ev.Stale);
+  const ticketsDone = h.Assessed > 0 || !h.Total;
+  if (!own && h.Assessed === 0) return { text: "not assessed", tone: null, stale: false };
+  const parts = [];
+  if (own === "not_ready") parts.push("epic needs work");
+  if (h.NotReady > 0) parts.push(h.NotReady + " weak");
+  else if (h.Assessed > 0 && h.Flagged > 0) parts.push(h.Flagged + " flagged");
+  if (parts.length) return { text: parts.join(" · "), tone: own === "not_ready" || h.NotReady > 0 ? "weak" : "flag", stale };
+  if (!own) return { text: "tickets good · epic not assessed", tone: null, stale };
+  if (!ticketsDone) return { text: "epic good · tickets not assessed", tone: null, stale };
+  return { text: "good", tone: "good", stale };
 }
 
 export async function loadEpics() {
@@ -38,18 +46,11 @@ export function sizePill(size) {
   return size ? el("span", { class: "pill pill--size", text: size }) : null;
 }
 
-function healthNode(h) {
-  const t = healthText(h);
-  let cls = "health";
-  let ic = "circle";
-  if (h && h.Assessed > 0) {
-    if (h.NotReady > 0) [cls, ic] = ["health health--weak", "alert-circle"];
-    else if (h.Flagged > 0) [cls, ic] = ["health health--flag", "alert"];
-    else [cls, ic] = ["health health--good", "check-circle"];
-  }
-  const main = h && h.Stale ? t.replace(" · changed since", "") : t;
-  const n = el("span", { class: cls }, [icon(ic), document.createTextNode(main)]);
-  if (h && h.Stale && h.Assessed > 0) {
+function healthNode(ev) {
+  const hs = epicHealth(ev);
+  const ic = { weak: "alert-circle", flag: "alert", good: "check-circle" }[hs.tone] || "circle";
+  const n = el("span", { class: "health" + (hs.tone ? " health--" + hs.tone : "") }, [icon(ic), document.createTextNode(hs.text)]);
+  if (hs.stale) {
     n.append(el("span", { class: "health__chg" }, [document.createTextNode("· "), icon("clock"), document.createTextNode("changed since")]));
   }
   return n;
@@ -122,7 +123,7 @@ export function renderEpics() {
     b.append(
       el("span", { class: "epic__top" }, [el("span", { class: "key", text: key }), pills]),
       el("span", { class: "epic__title", text: ev.Epic.Summary }),
-      healthNode(ev.Health),
+      healthNode(ev),
     );
     const pr = state.assess.epics[key];
     if (pr) b.append(progressNode(pr));

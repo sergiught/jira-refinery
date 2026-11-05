@@ -293,6 +293,9 @@ func (s *Service) runEpic(ctx context.Context, r ClaudeRunner, epic string, only
 		return
 	}
 	var todo []board.Row
+	if self, ok := s.epicSelfRow(epic); ok && (!onlyMissingOrStale || self.Assessment == nil || self.Stale) {
+		todo = append(todo, self)
+	}
 	for _, row := range nonDraft(rows) {
 		if onlyMissingOrStale && row.Assessment != nil && !row.Stale {
 			continue
@@ -336,6 +339,25 @@ func (s *Service) runEpic(ctx context.Context, r ClaudeRunner, epic string, only
 	}
 	p.State = stateDone
 	s.setProgress(epic, p)
+}
+
+// epicSelfRow is the epic itself as a row, so an epic run also judges the
+// epic's own description, not just its tickets.
+func (s *Service) epicSelfRow(epic string) (board.Row, bool) {
+	s.mu.Lock()
+	e, ok := s.c.hasEpic(epic)
+	s.mu.Unlock()
+	if !ok {
+		return board.Row{}, false
+	}
+	row := board.Row{Issue: e}
+	if own, err := s.store.Assessments(epic); err == nil {
+		if a, ok := own[epic]; ok {
+			row.Assessment = &a
+			row.Stale = e.Updated.After(a.IssueUpdated)
+		}
+	}
+	return row, true
 }
 
 func rowDescMD(row board.Row) string {
