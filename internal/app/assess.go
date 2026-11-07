@@ -377,8 +377,10 @@ func (s *Service) assessBatch(ctx context.Context, r ClaudeRunner, epic string, 
 		keys[is.Key] = is.Updated
 		fmt.Fprintf(&b, "### %s — %s\n%s/%s/%s\n\n%s\n\n", is.Key, is.Summary, is.Priority, is.Size, is.Status, rowDescMD(row))
 	}
-	res, err := r.Run(ctx, claude.Request{Mode: claude.ModeStructured, Prompt: b.String(),
-		AppendSystem: AssessSystemPrompt, JSONSchema: json.RawMessage(assessSchema)}, func(claude.Event) {})
+	res, err := r.Run(ctx, claude.Request{
+		Mode: claude.ModeStructured, Prompt: b.String(),
+		AppendSystem: AssessSystemPrompt, JSONSchema: json.RawMessage(assessSchema),
+	}, func(claude.Event) {})
 	if err != nil {
 		return 0, err
 	}
@@ -406,8 +408,10 @@ func (s *Service) assessBatch(ctx context.Context, r ClaudeRunner, epic string, 
 			log.Warn("dropping invalid assess item", "epic", epic, "item", it)
 			continue
 		}
-		if err := s.store.SaveAssessment(store.Assessment{IssueKey: it.Key, EpicKey: epic, Verdict: it.Verdict,
-			Reason: it.Reason, Missing: it.Missing, AssessedAt: time.Now().UTC(), IssueUpdated: upd}); err != nil {
+		if err := s.store.SaveAssessment(store.Assessment{
+			IssueKey: it.Key, EpicKey: epic, Verdict: it.Verdict,
+			Reason: it.Reason, Missing: it.Missing, AssessedAt: time.Now().UTC(), IssueUpdated: upd,
+		}); err != nil {
 			return len(saved), err
 		}
 		saved[it.Key] = true
@@ -439,8 +443,10 @@ func (s *Service) summarize(ctx context.Context, r ClaudeRunner, epic string) er
 			fmt.Fprintf(&b, "- %s — %s: not assessed\n", row.Issue.Key, row.Issue.Summary)
 		}
 	}
-	res, err := r.Run(ctx, claude.Request{Mode: claude.ModeStructured, Prompt: b.String(),
-		AppendSystem: SummarySystemPrompt, JSONSchema: json.RawMessage(summarySchema)}, func(claude.Event) {})
+	res, err := r.Run(ctx, claude.Request{
+		Mode: claude.ModeStructured, Prompt: b.String(),
+		AppendSystem: SummarySystemPrompt, JSONSchema: json.RawMessage(summarySchema),
+	}, func(claude.Event) {})
 	if err != nil {
 		return err
 	}
@@ -530,8 +536,10 @@ func (s *Service) standup(ctx context.Context, r ClaudeRunner, epic jira.Issue) 
 		}
 		b.WriteString("\n")
 	}
-	res, err := r.Run(ctx, claude.Request{Mode: claude.ModeStructured, Prompt: b.String(),
-		AppendSystem: StandupSystemPrompt, JSONSchema: json.RawMessage(standupSchema)}, func(claude.Event) {})
+	res, err := r.Run(ctx, claude.Request{
+		Mode: claude.ModeStructured, Prompt: b.String(),
+		AppendSystem: StandupSystemPrompt, JSONSchema: json.RawMessage(standupSchema),
+	}, func(claude.Event) {})
 	if err != nil {
 		return err
 	}

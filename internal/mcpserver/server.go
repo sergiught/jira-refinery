@@ -142,22 +142,28 @@ func newServer(svc *app.Service) *mcp.Server {
 
 	s := mcp.NewServer(&mcp.Implementation{Name: "refinery", Version: "0.1.0"}, nil)
 
-	mcp.AddTool(s, &mcp.Tool{Name: "get_epic",
-		Description: "Read an epic: summary, description and its tickets (key, summary, priority, size, status, flags, readiness verdict). Excludes unpushed drafts."},
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "get_epic",
+		Description: "Read an epic: summary, description and its tickets (key, summary, priority, size, status, flags, readiness verdict). Excludes unpushed drafts.",
+	},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in keyIn) (*mcp.CallToolResult, epicOut, error) {
 			out, err := getEpic(svc, in.Key)
 			return nil, out, err
 		})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "get_ticket",
-		Description: "Read one ticket: fields, description as markdown, plain-text comments and issue links."},
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "get_ticket",
+		Description: "Read one ticket: fields, description as markdown, plain-text comments and issue links.",
+	},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in keyIn) (*mcp.CallToolResult, ticketOut, error) {
 			out, err := getTicket(ctx, svc, in.Key)
 			return nil, out, err
 		})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "list_meta",
-		Description: "List issue types, allowed sizes and allowed priorities."},
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "list_meta",
+		Description: "List issue types, allowed sizes and allowed priorities.",
+	},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ metaIn) (*mcp.CallToolResult, metaOut, error) {
 			m := svc.Meta()
 			out := metaOut{IssueTypes: []issueType{}, Sizes: nz(m.Sizes), Priorities: nz(m.Priorities)}
@@ -167,8 +173,10 @@ func newServer(svc *app.Service) *mcp.Server {
 			return nil, out, nil
 		})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "create_draft",
-		Description: "Create a local draft ticket under an epic for the user to review and push. Does not write to JIRA. " + tmpl + vals},
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "create_draft",
+		Description: "Create a local draft ticket under an epic for the user to review and push. Does not write to JIRA. " + tmpl + vals,
+	},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in draftIn) (*mcp.CallToolResult, draftOut, error) {
 			id, err := svc.CreateDraft(store.Draft{
 				EpicKey: in.EpicKey, Summary: in.Summary, DescriptionMD: in.DescriptionMD,
@@ -177,8 +185,10 @@ func newServer(svc *app.Service) *mcp.Server {
 			return nil, draftOut{DraftID: id}, err
 		})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "propose_edit",
-		Description: "Propose an edit to an existing ticket for the user to review and push. Omitted fields stay unchanged. Does not write to JIRA. " + tmpl + vals},
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "propose_edit",
+		Description: "Propose an edit to an existing ticket for the user to review and push. Omitted fields stay unchanged. Does not write to JIRA. " + tmpl + vals,
+	},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in editIn) (*mcp.CallToolResult, editOut, error) {
 			err := svc.ProposeEdit(ctx, in.TicketKey, store.EditFields{
 				Summary: in.Summary, DescriptionMD: in.DescriptionMD, Priority: in.Priority, Size: in.Size,
@@ -217,8 +227,10 @@ func getEpic(svc *app.Service, key string) (epicOut, error) {
 			if r.DraftID != 0 {
 				continue
 			}
-			t := epicTicket{Key: r.Issue.Key, Summary: r.Issue.Summary, Priority: r.Issue.Priority,
-				Size: r.Issue.Size, Status: r.Issue.Status, Flags: nz(r.Flags)}
+			t := epicTicket{
+				Key: r.Issue.Key, Summary: r.Issue.Summary, Priority: r.Issue.Priority,
+				Size: r.Issue.Size, Status: r.Issue.Status, Flags: nz(r.Flags),
+			}
 			if r.Assessment != nil {
 				t.Verdict = r.Assessment.Verdict
 			}
@@ -235,8 +247,10 @@ func getTicket(ctx context.Context, svc *app.Service, key string) (ticketOut, er
 		return ticketOut{}, err
 	}
 	d := v.Detail
-	out := ticketOut{Key: d.Key, Summary: d.Summary, Priority: d.Priority, Size: d.Size, Status: d.Status,
-		DescriptionMD: v.Markdown, Comments: []comment{}, Links: []link{}}
+	out := ticketOut{
+		Key: d.Key, Summary: d.Summary, Priority: d.Priority, Size: d.Size, Status: d.Status,
+		DescriptionMD: v.Markdown, Comments: []comment{}, Links: []link{},
+	}
 	for _, c := range d.Comments {
 		out.Comments = append(out.Comments, comment{c.Author, html.UnescapeString(strictPolicy.Sanitize(c.HTML))})
 	}

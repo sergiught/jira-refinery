@@ -73,10 +73,12 @@ type Folders struct {
 
 func New(j JiraAPI, s *store.Store, h *events.Hub, f Folders) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Service{jira: j, store: s, hub: h, folder: f.Launch, workspace: f.Workspace, home: f.Home, protected: f.Protected, inFlight: map[string]bool{},
+	return &Service{
+		jira: j, store: s, hub: h, folder: f.Launch, workspace: f.Workspace, home: f.Home, protected: f.Protected, inFlight: map[string]bool{},
 		rootCtx: ctx, rootCancel: cancel,
 		chatBusy: map[string]bool{}, standupBusy: map[string]bool{}, splitBusy: map[string]bool{}, active: map[string]context.CancelFunc{}, progress: map[string]EpicProgress{},
-		c: cache{children: map[string][]jira.Issue{}, tickets: map[string]ticketEntry{}}}
+		c: cache{children: map[string][]jira.Issue{}, tickets: map[string]ticketEntry{}},
+	}
 }
 
 func (s *Service) publish(typ string, data any) { s.hub.Publish(events.Event{Type: typ, Data: data}) }

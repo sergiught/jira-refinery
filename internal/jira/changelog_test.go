@@ -14,12 +14,14 @@ func historyFixture(t *testing.T) (*Client, *jiratest.Fake, []Issue, time.Time) 
 	c, fake, _ := setup(t)
 	base := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
 	fake.Mutate(func() {
-		fake.Issues["PAY-1"] = &jiratest.FakeIssue{Key: "PAY-1", ID: "10001", ProjectKey: "PAY", Status: "Done", StatusCategory: "done", Created: base,
+		fake.Issues["PAY-1"] = &jiratest.FakeIssue{
+			Key: "PAY-1", ID: "10001", ProjectKey: "PAY", Status: "Done", StatusCategory: "done", Created: base,
 			History: []jiratest.FakeStatusChange{
 				{At: base.Add(48 * time.Hour), From: "In Progress", To: "Done"},
 				{At: base.Add(24 * time.Hour), From: "To Do", To: "In Progress"},
 				{At: base.Add(72 * time.Hour), From: "Done", To: "Reopened"},
-			}}
+			},
+		}
 		fake.Issues["PAY-2"] = &jiratest.FakeIssue{Key: "PAY-2", ID: "10002", ProjectKey: "PAY", Created: base}
 	})
 	issues := []Issue{{ID: "10001", Key: "PAY-1"}, {ID: "10002", Key: "PAY-2"}}

@@ -239,8 +239,10 @@ func markClose(m node) string {
 
 var escaper = strings.NewReplacer(`\`, `\\`, `*`, `\*`, "`", "\\`", `[`, `\[`, `]`, `\]`, `_`, `\_`, `~`, `\~`, `<`, `\<`)
 
-var entityRe = regexp.MustCompile(`&(#?[A-Za-z0-9]+;)`)
-var listNumRe = regexp.MustCompile(`^(\d+)([.)])`)
+var (
+	entityRe  = regexp.MustCompile(`&(#?[A-Za-z0-9]+;)`)
+	listNumRe = regexp.MustCompile(`^(\d+)([.)])`)
+)
 
 // escapeText escapes Markdown literals; lineStart also escapes block markers.
 func escapeText(s string, lineStart bool) string {

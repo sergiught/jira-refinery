@@ -65,8 +65,10 @@ func (s *Service) SplitTicket(ctx context.Context, key string) (SplitProposal, e
 	}
 	prompt := fmt.Sprintf("Ticket %s — %s\nAllowed sizes: %s\n\nDescription:\n%s\n%s\n%s\n",
 		key, flatten(v.Detail.Summary), strings.Join(sizes, ", "), fence, v.Markdown, fence)
-	res, err := r.Run(ctx, claude.Request{Mode: claude.ModeStructured, Prompt: prompt,
-		AppendSystem: SplitSystemPrompt, JSONSchema: json.RawMessage(splitSchema)}, func(claude.Event) {})
+	res, err := r.Run(ctx, claude.Request{
+		Mode: claude.ModeStructured, Prompt: prompt,
+		AppendSystem: SplitSystemPrompt, JSONSchema: json.RawMessage(splitSchema),
+	}, func(claude.Event) {})
 	if err != nil {
 		return SplitProposal{}, err
 	}

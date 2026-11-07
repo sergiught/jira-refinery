@@ -250,8 +250,10 @@ func addChildren(e *env, epic string, n int) {
 	e.fake.Mutate(func() {
 		for i := 0; i < n; i++ {
 			k := fmt.Sprintf("PAY-%d", 100+i)
-			e.fake.Issues[k] = &jiratest.FakeIssue{Key: k, Summary: "Child " + k, IssueType: "Story", Status: "To Do",
-				StatusCategory: "new", ProjectKey: "PAY", ParentKey: epic, Updated: time.Now().Add(-time.Hour), Rank: 100 + i}
+			e.fake.Issues[k] = &jiratest.FakeIssue{
+				Key: k, Summary: "Child " + k, IssueType: "Story", Status: "To Do",
+				StatusCategory: "new", ProjectKey: "PAY", ParentKey: epic, Updated: time.Now().Add(-time.Hour), Rank: 100 + i,
+			}
 		}
 	})
 }
@@ -316,8 +318,10 @@ func TestAssessResumeOnlyMissingOrStale(t *testing.T) {
 		if i == 0 {
 			iu = iu.Add(-time.Hour) // stale
 		}
-		if err := e.st.SaveAssessment(store.Assessment{IssueKey: r.Issue.Key, EpicKey: "PAY-1", Verdict: "ready",
-			Reason: "old", AssessedAt: time.Now(), IssueUpdated: iu}); err != nil {
+		if err := e.st.SaveAssessment(store.Assessment{
+			IssueKey: r.Issue.Key, EpicKey: "PAY-1", Verdict: "ready",
+			Reason: "old", AssessedAt: time.Now(), IssueUpdated: iu,
+		}); err != nil {
 			t.Fatal(err)
 		}
 	}

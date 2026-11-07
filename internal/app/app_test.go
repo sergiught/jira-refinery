@@ -95,8 +95,10 @@ func TestOpenBoardLoadsEpicsAndRows(t *testing.T) {
 func TestTicketsEmptyEpic(t *testing.T) {
 	e := setup(t)
 	e.fake.Mutate(func() {
-		e.fake.Issues["PAY-99"] = &jiratest.FakeIssue{Key: "PAY-99", Summary: "Empty", IssueType: "Epic",
-			Status: "To Do", StatusCategory: "new", ProjectKey: "PAY", Updated: time.Now()}
+		e.fake.Issues["PAY-99"] = &jiratest.FakeIssue{
+			Key: "PAY-99", Summary: "Empty", IssueType: "Epic",
+			Status: "To Do", StatusCategory: "new", ProjectKey: "PAY", Updated: time.Now(),
+		}
 	})
 	e.open(t)
 	g, err := e.svc.Tickets("PAY-99", "priority", false)

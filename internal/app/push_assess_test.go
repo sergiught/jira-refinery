@@ -23,8 +23,10 @@ func assessAllCurrent(t *testing.T, e *env, epic string) {
 		t.Fatalf("epic %s not on board", epic)
 	}
 	for _, r := range append(nonDraft(rows), self) {
-		if err := e.st.SaveAssessment(store.Assessment{IssueKey: r.Issue.Key, EpicKey: epic, Verdict: "ready",
-			AssessedAt: time.Now().UTC(), IssueUpdated: r.Issue.Updated}); err != nil {
+		if err := e.st.SaveAssessment(store.Assessment{
+			IssueKey: r.Issue.Key, EpicKey: epic, Verdict: "ready",
+			AssessedAt: time.Now().UTC(), IssueUpdated: r.Issue.Updated,
+		}); err != nil {
 			t.Fatal(err)
 		}
 	}

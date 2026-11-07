@@ -122,8 +122,11 @@ func New() *Fake {
 		Sizes:         []string{"XS", "S", "M", "L", "XL"},
 		Priorities:    []string{"Highest", "High", "Medium", "Low", "Lowest"},
 		IssueTypes: []FakeIssueType{
-			{"10000", "Epic", false}, {"10001", "Story", false}, {"10002", "Task", false},
-			{"10003", "Bug", false}, {"10004", "Subtask", true},
+			{"10000", "Epic", false},
+			{"10001", "Story", false},
+			{"10002", "Task", false},
+			{"10003", "Bug", false},
+			{"10004", "Subtask", true},
 		},
 		MetaPageSize: 2,
 		mux:          http.NewServeMux(),
@@ -457,7 +460,8 @@ func (f *Fake) fieldsJSON(i *FakeIssue, want map[string]bool) map[string]any {
 		"summary":   i.Summary,
 		"issuetype": map[string]any{"name": i.IssueType, "subtask": subtask},
 		"status": map[string]any{"name": i.Status, "statusCategory": map[string]any{
-			"key": i.StatusCategory, "name": categoryNames[i.StatusCategory]}},
+			"key": i.StatusCategory, "name": categoryNames[i.StatusCategory],
+		}},
 		"assignee":     assignee,
 		"priority":     named(i.Priority),
 		"parent":       parent,
@@ -487,11 +491,15 @@ func (f *Fake) linksJSON(i *FakeIssue) []map[string]any {
 	for _, l := range i.Links {
 		fields := map[string]any{"summary": ""}
 		if o, ok := f.Issues[l.Key]; ok {
-			fields = map[string]any{"summary": o.Summary, "status": map[string]any{"name": o.Status,
-				"statusCategory": map[string]any{"key": o.StatusCategory, "name": categoryNames[o.StatusCategory]}}}
+			fields = map[string]any{"summary": o.Summary, "status": map[string]any{
+				"name":           o.Status,
+				"statusCategory": map[string]any{"key": o.StatusCategory, "name": categoryNames[o.StatusCategory]},
+			}}
 		}
-		links = append(links, map[string]any{"type": map[string]any{"name": l.Type, "inward": "is " + l.Type + " by", "outward": l.Type},
-			l.Direction + "Issue": map[string]any{"key": l.Key, "fields": fields}})
+		links = append(links, map[string]any{
+			"type":                map[string]any{"name": l.Type, "inward": "is " + l.Type + " by", "outward": l.Type},
+			l.Direction + "Issue": map[string]any{"key": l.Key, "fields": fields},
+		})
 	}
 	return links
 }
@@ -571,8 +579,10 @@ func (f *Fake) handleChangelog(w http.ResponseWriter, r *http.Request) {
 	lo, hi := window(startAt, max, len(i.History))
 	vals := []map[string]any{}
 	for _, ch := range i.History[lo:hi] {
-		vals = append(vals, map[string]any{"created": ch.At.Format(TimeLayout),
-			"items": []map[string]any{{"field": "status", "fromString": ch.From, "toString": ch.To}}})
+		vals = append(vals, map[string]any{
+			"created": ch.At.Format(TimeLayout),
+			"items":   []map[string]any{{"field": "status", "fromString": ch.From, "toString": ch.To}},
+		})
 	}
 	writeJSON(w, 200, map[string]any{"values": vals, "startAt": startAt, "maxResults": max, "total": len(i.History), "isLast": hi >= len(i.History)})
 }
@@ -685,8 +695,10 @@ func (f *Fake) handleIssue(w http.ResponseWriter, r *http.Request) {
 	fields := f.fieldsJSON(i, want)
 	comments, rendered := []map[string]any{}, []map[string]any{}
 	for _, c := range i.Comments {
-		comments = append(comments, map[string]any{"author": map[string]any{"displayName": c.Author},
-			"created": c.Created.Format(TimeLayout), "body": c.Body})
+		comments = append(comments, map[string]any{
+			"author":  map[string]any{"displayName": c.Author},
+			"created": c.Created.Format(TimeLayout), "body": c.Body,
+		})
 		rendered = append(rendered, map[string]any{"body": c.HTML})
 	}
 	fields["comment"] = map[string]any{"comments": comments}
@@ -703,8 +715,10 @@ func (f *Fake) handleIssue(w http.ResponseWriter, r *http.Request) {
 	if html == "" {
 		html = adfToHTML(i.Description)
 	}
-	writeJSON(w, 200, map[string]any{"key": i.Key, "id": issueID(i), "fields": fields,
-		"renderedFields": map[string]any{"description": html, "comment": map[string]any{"comments": rendered}}})
+	writeJSON(w, 200, map[string]any{
+		"key": i.Key, "id": issueID(i), "fields": fields,
+		"renderedFields": map[string]any{"description": html, "comment": map[string]any{"comments": rendered}},
+	})
 }
 
 type writeBody struct {

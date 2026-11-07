@@ -86,8 +86,10 @@ func TestValidate(t *testing.T) {
 			t.Errorf("Validate(%q) err = %v, want ErrMissing", raw, err)
 		}
 	}
-	notAllowed := []string{home, "~", root, "/", outside, link, filepath.Join(home, ".ssh"),
-		filepath.Join(proj, ".git"), data, filepath.Join(home, "data")}
+	notAllowed := []string{
+		home, "~", root, "/", outside, link, filepath.Join(home, ".ssh"),
+		filepath.Join(proj, ".git"), data, filepath.Join(home, "data"),
+	}
 	for _, raw := range notAllowed {
 		_, err := Validate(raw, home, prot)
 		if !errors.Is(err, ErrNotAllowed) {

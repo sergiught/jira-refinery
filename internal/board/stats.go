@@ -61,7 +61,7 @@ func SizePoints(size string) (int, bool) {
 func EpicStats(rows []Row, now time.Time) Stats {
 	s := Stats{Stuck: []StuckItem{}, Blocked: []BlockedItem{}, ByAssignee: []AssigneeLoad{}}
 	load := map[string]int{}
-	var cycleSum, oldestAt = 0, time.Time{}
+	cycleSum, oldestAt := 0, time.Time{}
 	for _, r := range rows {
 		if r.DraftID != 0 {
 			continue

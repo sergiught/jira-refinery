@@ -99,8 +99,10 @@ func TestSearchPaginates(t *testing.T) {
 	fake.Mutate(func() {
 		for i := range 250 {
 			key := fmt.Sprintf("PAY-%d", 1000+i)
-			fake.Issues[key] = &jiratest.FakeIssue{Key: key, Summary: key, IssueType: "Story", Status: "To Do",
-				StatusCategory: "new", ParentKey: "PAY-9", ProjectKey: "PAY", Rank: 1000 + i}
+			fake.Issues[key] = &jiratest.FakeIssue{
+				Key: key, Summary: key, IssueType: "Story", Status: "To Do",
+				StatusCategory: "new", ParentKey: "PAY-9", ProjectKey: "PAY", Rank: 1000 + i,
+			}
 		}
 	})
 	fake.ResetRequests()
@@ -166,8 +168,10 @@ func TestResolveSizeFieldNotFound(t *testing.T) {
 func TestEpicsExcludesDone(t *testing.T) {
 	c, fake := seeded(t)
 	fake.Mutate(func() {
-		fake.Issues["PAY-99"] = &jiratest.FakeIssue{Key: "PAY-99", Summary: "Old", IssueType: "Epic", Status: "Done",
-			StatusCategory: "done", ProjectKey: "PAY", Updated: time.Now()}
+		fake.Issues["PAY-99"] = &jiratest.FakeIssue{
+			Key: "PAY-99", Summary: "Old", IssueType: "Epic", Status: "Done",
+			StatusCategory: "done", ProjectKey: "PAY", Updated: time.Now(),
+		}
 	})
 	got, err := c.Epics(context.Background(), []string{"PAY"})
 	if err != nil || len(got) != 3 {
