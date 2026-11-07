@@ -39,7 +39,7 @@ func (c *Client) Boards(ctx context.Context) ([]Board, error) {
 	}
 	boards := make([]Board, len(vals))
 	for i, v := range vals {
-		boards[i] = Board{ID: v.ID, Name: v.Name, Type: v.Type}
+		boards[i] = Board(v)
 	}
 	return boards, nil
 }

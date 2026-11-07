@@ -23,7 +23,7 @@ type SplitProposal struct {
 	Reason               string       `json:"reason"`
 }
 
-var errUnusableSplit = errors.New("Claude returned an unusable split")
+var errUnusableSplit = errors.New("Claude returned an unusable split") //nolint:staticcheck // ST1005: Claude is a proper noun; message is user-visible and asserted by tests
 
 // SplitTicket asks Claude to split a ticket into 2-5 pieces. It runs inline on
 // ctx and writes nothing: the caller creates drafts from the proposal.

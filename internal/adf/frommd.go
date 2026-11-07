@@ -297,5 +297,5 @@ func decode(b []byte) string {
 }
 
 func isPunct(c byte) bool {
-	return c > 32 && c < 127 && !(c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z')
+	return c > 32 && c < 127 && (c < '0' || c > '9') && (c < 'a' || c > 'z') && (c < 'A' || c > 'Z')
 }

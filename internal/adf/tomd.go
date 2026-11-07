@@ -170,17 +170,15 @@ func (r *renderer) list(n node, ordered bool) string {
 			marker = fmt.Sprintf("%d. ", start+i)
 		}
 		var parts []string
-		sep := "\n\n"
 		for j, c := range item.Content {
 			s, ok := r.block(c)
 			if !ok {
 				continue
 			}
 			if j > 0 {
+				sep := "\n\n"
 				if c.Type == "bulletList" || c.Type == "orderedList" {
 					sep = "\n"
-				} else {
-					sep = "\n\n"
 				}
 				parts = append(parts, sep)
 			}

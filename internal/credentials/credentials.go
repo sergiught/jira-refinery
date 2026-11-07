@@ -125,7 +125,7 @@ func Resolve(site string) (Creds, Sources, error) {
 
 // Save stores the pair in the keyring.
 func Save(site string, c Creds) error {
-	data, err := json.Marshal(blob{Email: c.Email, Token: c.Token})
+	data, err := json.Marshal(blob(c))
 	if err != nil {
 		return err
 	}

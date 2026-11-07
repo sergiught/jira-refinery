@@ -1,3 +1,4 @@
+// Package board computes board statistics, grouping, diffs and flags from Jira issues.
 package board
 
 import "strings"

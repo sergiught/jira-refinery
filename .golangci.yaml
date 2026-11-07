@@ -1,0 +1,69 @@
+version: "2"
+run:
+  modules-download-mode: readonly
+  allow-parallel-runners: true
+linters:
+  default: none
+  enable:
+    - bodyclose
+    - copyloopvar
+    - errcheck
+    - errname
+    - gocritic
+    - govet
+    - ineffassign
+    - revive
+    - staticcheck
+    - unused
+    - unconvert
+    - unparam
+    - wastedassign
+    - whitespace
+    - godot
+    - depguard
+  settings:
+    govet: { enable-all: true, disable: [shadow, fieldalignment] }
+    staticcheck: { checks: [all] }
+    gocritic: { disabled-checks: [ifElseChain] }
+    revive:
+      rules:
+        - { name: package-comments, disabled: true }
+    depguard:
+      rules:
+        main:
+          files:
+            - $all
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/sergiught/jira-refinery
+            - github.com/charmbracelet/log
+            - github.com/microcosm-cc/bluemonday
+            - github.com/modelcontextprotocol/go-sdk
+            - github.com/spf13/cobra
+            - github.com/yuin/goldmark
+            - github.com/zalando/go-keyring
+            - golang.org/x/term
+            - gopkg.in/yaml.v3
+            - modernc.org/sqlite
+        test:
+          files:
+            - $test
+          allow:
+            - $gostd
+            - github.com/sergiught/jira-refinery
+            - github.com/charmbracelet/log
+            - github.com/microcosm-cc/bluemonday
+            - github.com/modelcontextprotocol/go-sdk
+            - github.com/spf13/cobra
+            - github.com/yuin/goldmark
+            - github.com/zalando/go-keyring
+            - golang.org/x/term
+            - gopkg.in/yaml.v3
+            - modernc.org/sqlite
+formatters:
+  enable:
+    - gofumpt
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

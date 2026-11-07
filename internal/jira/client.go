@@ -70,7 +70,7 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 			return err
 		}
 		data, err := io.ReadAll(resp.Body)
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		if err != nil {
 			return err
 		}
@@ -98,7 +98,7 @@ func idempotentRetry(method, path string) bool {
 	if method == http.MethodPut {
 		return false
 	}
-	return !(method == http.MethodPost && path == "/rest/api/3/issue")
+	return method != http.MethodPost || path != "/rest/api/3/issue"
 }
 
 func retryDelay(h string) time.Duration {

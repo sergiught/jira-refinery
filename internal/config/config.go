@@ -97,7 +97,7 @@ func (c *Config) Validate() error {
 	host := u.Hostname()
 	ip := net.ParseIP(host)
 	local := host == "localhost" || (ip != nil && ip.IsLoopback())
-	if u.Scheme != "https" && !(u.Scheme == "http" && local) {
+	if u.Scheme != "https" && (u.Scheme != "http" || !local) {
 		return errors.New(schemeMsg)
 	}
 	if u.User != nil {
@@ -160,7 +160,7 @@ func WriteTemplate(path string) error {
 		return err
 	}
 	if _, err := f.WriteString(template); err != nil {
-		f.Close()
+		_ = f.Close()
 		return err
 	}
 	return f.Close()

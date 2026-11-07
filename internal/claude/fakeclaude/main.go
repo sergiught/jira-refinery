@@ -35,8 +35,8 @@ func run() int {
 		stdin, _ := io.ReadAll(os.Stdin)
 		b, _ := json.Marshal(map[string]any{"argv": argv, "cwd": cwd, "stdin": string(stdin), "env": os.Environ()})
 		if f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
-			f.Write(append(b, '\n'))
-			f.Close()
+			_, _ = f.Write(append(b, '\n'))
+			_ = f.Close()
 		}
 	}
 	exit := 0
@@ -49,7 +49,7 @@ func run() int {
 			fmt.Fprintln(os.Stderr, "fakeclaude:", err)
 			return 2
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		r := bufio.NewReader(f)
 		for {
 			line, err := r.ReadBytes('\n')
@@ -97,7 +97,7 @@ func handle(line []byte, argv []string) error {
 			return err
 		}
 		if p := os.Getenv("FAKECLAUDE_ORPHAN_PID"); p != "" {
-			os.WriteFile(p, []byte(strconv.Itoa(c.Process.Pid)), 0o600)
+			_ = os.WriteFile(p, []byte(strconv.Itoa(c.Process.Pid)), 0o600)
 		}
 	case probe.MCPCall != nil:
 		return mcpCall(argv, probe.MCPCall.Tool, probe.MCPCall.Args)
@@ -160,7 +160,7 @@ func mcpCall(argv []string, tool string, args map[string]any) error {
 	if err != nil {
 		return fmt.Errorf("mcp connect: %w", err)
 	}
-	defer sess.Close()
+	defer func() { _ = sess.Close() }()
 
 	name := "mcp__refinery__" + tool
 	id := "toolu_fake_" + tool

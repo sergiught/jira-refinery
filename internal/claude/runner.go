@@ -183,7 +183,7 @@ func (r *Runner) Run(ctx context.Context, req Request, onEvent func(Event)) (Res
 	for {
 		line, rerr := br.ReadBytes('\n')
 		if len(line) > 0 {
-			stdoutTail.Write(line)
+			_, _ = stdoutTail.Write(line)
 			p.feed(bytes.TrimSpace(line))
 		}
 		if rerr != nil {

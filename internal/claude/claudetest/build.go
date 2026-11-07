@@ -12,7 +12,7 @@ import (
 var (
 	once     sync.Once
 	binPath  string
-	buildErr error
+	errBuild error
 	out      []byte
 )
 
@@ -24,15 +24,15 @@ func Build(t testing.TB) string {
 	once.Do(func() {
 		dir, err := os.MkdirTemp("", "fakeclaude-")
 		if err != nil {
-			buildErr = err
+			errBuild = err
 			return
 		}
 		binPath = filepath.Join(dir, "claude")
 		cmd := exec.Command("go", "build", "-o", binPath, "github.com/sergiught/jira-refinery/internal/claude/fakeclaude")
-		out, buildErr = cmd.CombinedOutput()
+		out, errBuild = cmd.CombinedOutput()
 	})
-	if buildErr != nil {
-		t.Fatalf("build fakeclaude: %v\n%s", buildErr, out)
+	if errBuild != nil {
+		t.Fatalf("build fakeclaude: %v\n%s", errBuild, out)
 	}
 	return binPath
 }

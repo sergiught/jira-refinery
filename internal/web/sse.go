@@ -30,7 +30,7 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case <-t.C:
-			fmt.Fprint(w, ": ping\n\n")
+			_, _ = fmt.Fprint(w, ": ping\n\n")
 		case e, ok := <-ch:
 			if !ok {
 				return
@@ -39,7 +39,7 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				continue
 			}
-			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", e.Type, b)
+			_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", e.Type, b)
 		}
 		fl.Flush()
 	}

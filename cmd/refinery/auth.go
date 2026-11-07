@@ -47,16 +47,16 @@ func newLoginCmd() *cobra.Command {
 			in := cmd.InOrStdin()
 			r := bufio.NewReader(in)
 
-			fmt.Fprint(stderr, "JIRA email: ")
+			_, _ = fmt.Fprint(stderr, "JIRA email: ")
 			email, err := readLine(r)
 			if err != nil {
 				return err
 			}
-			fmt.Fprint(stderr, "JIRA API token: ")
+			_, _ = fmt.Fprint(stderr, "JIRA API token: ")
 			var token string
 			if f, ok := in.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
 				b, err := term.ReadPassword(int(f.Fd()))
-				fmt.Fprintln(stderr)
+				_, _ = fmt.Fprintln(stderr)
 				if err != nil {
 					return fmt.Errorf("read token: %w", err)
 				}
@@ -78,10 +78,10 @@ func newLoginCmd() *cobra.Command {
 			if err := credentials.Save(site, credentials.Creds{Email: email, Token: token}); err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "Saved JIRA credentials for %s in the system keyring.\n", site)
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Saved JIRA credentials for %s in the system keyring.\n", site)
 			for _, name := range []string{"JIRA_EMAIL", "JIRA_API_TOKEN"} {
 				if os.Getenv(name) != "" {
-					fmt.Fprintf(stderr, "note: %s is set in your environment and overrides the saved value\n", name)
+					_, _ = fmt.Fprintf(stderr, "note: %s is set in your environment and overrides the saved value\n", name)
 				}
 			}
 			return nil
@@ -92,7 +92,7 @@ func newLoginCmd() *cobra.Command {
 // readLine reads one line, tolerating a final line without a newline.
 func readLine(r *bufio.Reader) (string, error) {
 	s, err := r.ReadString('\n')
-	if err != nil && !(errors.Is(err, io.EOF) && s != "") {
+	if err != nil && (!errors.Is(err, io.EOF) || s == "") {
 		return "", fmt.Errorf("read input: %w", err)
 	}
 	return s, nil
@@ -114,9 +114,9 @@ func newLogoutCmd() *cobra.Command {
 				return err
 			}
 			if existed {
-				fmt.Fprintf(cmd.OutOrStdout(), "Removed JIRA credentials for %s.\n", site)
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Removed JIRA credentials for %s.\n", site)
 			} else {
-				fmt.Fprintf(cmd.OutOrStdout(), "No saved JIRA credentials for %s.\n", site)
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "No saved JIRA credentials for %s.\n", site)
 			}
 			return nil
 		},
@@ -136,11 +136,11 @@ func newStatusCmd() *cobra.Command {
 			site := cfg.Site()
 			_, src, rerr := credentials.Resolve(site)
 			out := cmd.OutOrStdout()
-			fmt.Fprintf(out, "site:  %s\nemail: %s\ntoken: %s\n", site, src.Email, src.Token)
+			_, _ = fmt.Fprintf(out, "site:  %s\nemail: %s\ntoken: %s\n", site, src.Email, src.Token)
 			if errors.Is(rerr, credentials.ErrUnavailable) {
-				fmt.Fprintln(out, "note:  no system keyring available; only JIRA_EMAIL and JIRA_API_TOKEN are used")
+				_, _ = fmt.Fprintln(out, "note:  no system keyring available; only JIRA_EMAIL and JIRA_API_TOKEN are used")
 			} else if rerr != nil && !errors.Is(rerr, credentials.ErrMissing) {
-				fmt.Fprintf(out, "note:  %v\n", rerr)
+				_, _ = fmt.Fprintf(out, "note:  %v\n", rerr)
 			}
 			return nil
 		},

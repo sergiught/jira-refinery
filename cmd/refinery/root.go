@@ -60,7 +60,7 @@ func newRootCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return serve(cmd.Context(), cmd, configPath, port, noOpen)
+			return serve(cmd.Context(), configPath, port, noOpen)
 		},
 	}
 	cmd.PersistentFlags().StringVar(&configPath, "config", "", "path to config file")
@@ -72,7 +72,7 @@ func newRootCmd() *cobra.Command {
 		Short: "Print version information",
 		Args:  cobra.NoArgs,
 		Run: func(cmd *cobra.Command, _ []string) {
-			fmt.Fprintf(cmd.OutOrStdout(), "refinery %s\n", build.String())
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "refinery %s\n", build.String())
 		},
 	})
 	return cmd

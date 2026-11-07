@@ -1,3 +1,4 @@
+// Package events provides an in-process publish/subscribe hub for server-sent events.
 package events
 
 import "sync"

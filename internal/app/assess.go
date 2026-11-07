@@ -132,7 +132,7 @@ func (s *Service) AssessIssue(key string) error {
 	return nil
 }
 
-var errNoVerdict = errors.New("Claude returned no verdict")
+var errNoVerdict = errors.New("Claude returned no verdict") //nolint:staticcheck // ST1005: Claude is a proper noun; message is user-visible and asserted by tests
 
 func (s *Service) runIssue(ctx context.Context, r ClaudeRunner, epic string, issue jira.Issue) {
 	defer s.finishEpic(epic)

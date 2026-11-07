@@ -21,33 +21,33 @@ type fsDir struct {
 func (s *server) fsDirs(w http.ResponseWriter, r *http.Request) (int, any, error) {
 	home, err := filepath.EvalSymlinks(s.svc.Home())
 	if err != nil || s.svc.Home() == "" {
-		return 0, nil, badRequest{"no home folder"}
+		return 0, nil, badRequestError{"no home folder"}
 	}
 	raw := r.URL.Query().Get("path")
 	if raw == "" {
 		raw = home
 	}
 	if !filepath.IsAbs(raw) {
-		return 0, nil, badRequest{"path must be absolute"}
+		return 0, nil, badRequestError{"path must be absolute"}
 	}
 	p, err := filepath.EvalSymlinks(filepath.Clean(raw))
 	if err != nil {
-		return 0, nil, badRequest{"folder does not exist"}
+		return 0, nil, badRequestError{"folder does not exist"}
 	}
 	rel, err := filepath.Rel(home, p)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return 0, nil, badRequest{"not inside your home folder"}
+		return 0, nil, badRequestError{"not inside your home folder"}
 	}
 	if rel != "." {
 		for _, el := range strings.Split(rel, string(filepath.Separator)) {
 			if strings.HasPrefix(el, ".") {
-				return 0, nil, badRequest{"hidden folder"}
+				return 0, nil, badRequestError{"hidden folder"}
 			}
 		}
 	}
 	entries, err := os.ReadDir(p)
 	if err != nil {
-		return 0, nil, badRequest{"cannot read folder"}
+		return 0, nil, badRequestError{"cannot read folder"}
 	}
 	dirs := []fsDir{}
 	for _, e := range entries {

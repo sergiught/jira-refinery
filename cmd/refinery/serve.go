@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/charmbracelet/log"
-	"github.com/spf13/cobra"
 
 	"github.com/sergiught/jira-refinery/internal/app"
 	"github.com/sergiught/jira-refinery/internal/claude"
@@ -27,7 +26,7 @@ import (
 	"github.com/sergiught/jira-refinery/internal/web"
 )
 
-func serve(ctx context.Context, cmd *cobra.Command, configPath string, port int, noOpen bool) error {
+func serve(ctx context.Context, configPath string, port int, noOpen bool) error {
 	cfg, err := loadConfig(configPath)
 	if err != nil {
 		return err
@@ -71,19 +70,19 @@ func serve(ctx context.Context, cmd *cobra.Command, configPath string, port int,
 	// Bind first: the MCP URL needs the real port.
 	ln, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
 	if err != nil {
-		st.Close()
+		_ = st.Close()
 		return fmt.Errorf("cannot listen: %v", err)
 	}
 	actualPort := ln.Addr().(*net.TCPAddr).Port
 
 	uiToken, err := randToken()
 	if err != nil {
-		st.Close()
+		_ = st.Close()
 		return fmt.Errorf("%v", err)
 	}
 	mcpToken, err := randToken()
 	if err != nil {
-		st.Close()
+		_ = st.Close()
 		return fmt.Errorf("%v", err)
 	}
 
@@ -104,8 +103,8 @@ func serve(ctx context.Context, cmd *cobra.Command, configPath string, port int,
 	// is already covered by the read deny.
 	workspace := filepath.Join(filepath.Dir(storePath), "workspace")
 	if err := os.MkdirAll(workspace, 0o700); err != nil {
-		st.Close()
-		ln.Close()
+		_ = st.Close()
+		_ = ln.Close()
 		return fmt.Errorf("cannot create workspace %s: %v", workspace, err)
 	}
 	hub := events.NewHub()
@@ -115,15 +114,15 @@ func serve(ctx context.Context, cmd *cobra.Command, configPath string, port int,
 		rt, err = os.MkdirTemp("", "refinery-")
 	}
 	if err != nil {
-		st.Close()
-		ln.Close()
+		_ = st.Close()
+		_ = ln.Close()
 		return fmt.Errorf("cannot create runtime dir: %v", err)
 	}
-	defer os.RemoveAll(rt)
+	defer func() { _ = os.RemoveAll(rt) }()
 	mcpConfig, err := claude.WriteMCPConfig(rt, fmt.Sprintf("http://127.0.0.1:%d/mcp", actualPort), mcpToken)
 	if err != nil {
-		st.Close()
-		ln.Close()
+		_ = st.Close()
+		_ = ln.Close()
 		return fmt.Errorf("cannot write MCP config: %v", err)
 	}
 	svc.SetRunner(&claude.Runner{
@@ -180,7 +179,7 @@ func serve(ctx context.Context, cmd *cobra.Command, configPath string, port int,
 	defer cancel()
 	if err := srv.Shutdown(shutCtx); err != nil {
 		log.Error("shutdown failed", "err", err)
-		srv.Close()
+		_ = srv.Close()
 	}
 	if err := st.Close(); err != nil {
 		log.Error("close store failed", "err", err)

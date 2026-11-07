@@ -84,7 +84,7 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	f.Close()
+	_ = f.Close()
 
 	q := url.Values{}
 	q.Add("_pragma", "busy_timeout(5000)")
@@ -95,7 +95,7 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	if _, err := db.Exec(schema); err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, fmt.Errorf("store: migrate: %w", err)
 	}
 	return &Store{db: db}, nil
@@ -131,7 +131,7 @@ FROM assessments WHERE epic_key=?`, epicKey)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := map[string]Assessment{}
 	for rows.Next() {
 		var a Assessment
@@ -277,7 +277,7 @@ func (s *Store) Drafts() ([]Draft, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []Draft
 	for rows.Next() {
 		d, err := scanDraft(rows)
@@ -363,7 +363,7 @@ func (s *Store) folders(query string, arg any) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []string
 	for rows.Next() {
 		var p string

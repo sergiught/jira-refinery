@@ -20,7 +20,7 @@ const maxBody = 1 << 20
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(v)
+	_ = json.NewEncoder(w).Encode(v)
 }
 
 // writeErr maps service errors to HTTP statuses.
@@ -61,16 +61,16 @@ func writeErr(w http.ResponseWriter, err error) {
 	writeJSON(w, status, body)
 }
 
-type badRequest struct{ msg string }
+type badRequestError struct{ msg string }
 
-func (e badRequest) Error() string { return e.msg }
+func (e badRequestError) Error() string { return e.msg }
 
 // decode reads a capped JSON body into v. An empty body leaves v untouched.
 func decode(w http.ResponseWriter, r *http.Request, v any) error {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 	dec := json.NewDecoder(r.Body)
 	if err := dec.Decode(v); err != nil && !errors.Is(err, io.EOF) {
-		return badRequest{"invalid JSON body: " + err.Error()}
+		return badRequestError{"invalid JSON body: " + err.Error()}
 	}
 	return nil
 }
@@ -80,7 +80,7 @@ func h(f func(w http.ResponseWriter, r *http.Request) (status int, out any, err 
 	return func(w http.ResponseWriter, r *http.Request) {
 		status, out, err := f(w, r)
 		if err != nil {
-			var br badRequest
+			var br badRequestError
 			if errors.As(err, &br) {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": br.msg})
 				return
@@ -98,7 +98,7 @@ func h(f func(w http.ResponseWriter, r *http.Request) (status int, out any, err 
 func pathID(r *http.Request) (int64, error) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		return 0, badRequest{"invalid id"}
+		return 0, badRequestError{"invalid id"}
 	}
 	return id, nil
 }
@@ -214,7 +214,7 @@ func (s *server) routes(mux *http.ServeMux) {
 			return 0, nil, err
 		}
 		if strings.TrimSpace(in.DescriptionMD) == "" {
-			return 0, nil, badRequest{"description_md must not be empty"}
+			return 0, nil, badRequestError{"description_md must not be empty"}
 		}
 		return 200, nil, s.svc.ProposeDescription(r.Context(), r.PathValue("key"), in.DescriptionMD)
 	}))
