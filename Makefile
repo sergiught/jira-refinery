@@ -1,19 +1,75 @@
-# Credentials are never stored here. Run "bin/refinery auth login" once to save
+# Credentials are never stored here. Run "dist/refinery auth login" once to save
 # them in the system keyring, or export them (env vars override the keyring):
 #   JIRA_EMAIL     Atlassian account email
 #   JIRA_API_TOKEN API token; falls back to JIRA_TOKEN
 # DIR is the code folder Claude may read (default: this repo). PORT 0 = random.
-DIR  ?= $(CURDIR)
+
+BINARY_NAME := refinery
+BUILD_DIR := $(CURDIR)/dist
+GO_BIN := $(shell go env GOPATH)/bin
+
+BUILD_INFO_PKG := github.com/sergiught/jira-refinery/internal/build
+GO_LINKER_FLAGS := -X '$(BUILD_INFO_PKG).Version=dev' -X '$(BUILD_INFO_PKG).Commit=$(shell git rev-parse --short HEAD)' -X '$(BUILD_INFO_PKG).Date=$(shell date -u +%Y-%m-%dT%H:%M:%SZ)'
+
+DIR ?= $(CURDIR)
 PORT ?= 0
-BIN  := $(CURDIR)/bin/refinery
 
-.PHONY: build run test
+GOLANGCI_LINT_VERSION := v2.15.0
+GOVULNCHECK_VERSION := v1.9.0
+GOFUMPT_VERSION := v0.12.0
+GITLEAKS_VERSION := v8.30.1
 
-build:
-	go build -o $(BIN) ./cmd/refinery
+# Tools install to a versioned path so a stale global binary is never reused.
+GOLANGCI_LINT := $(GO_BIN)/golangci-lint-$(GOLANGCI_LINT_VERSION)
+GOVULNCHECK := $(GO_BIN)/govulncheck-$(GOVULNCHECK_VERSION)
+GOFUMPT := $(GO_BIN)/gofumpt-$(GOFUMPT_VERSION)
+GITLEAKS := $(GO_BIN)/gitleaks-$(GITLEAKS_VERSION)
 
-run: build
-	@cd "$(DIR)" && JIRA_API_TOKEN="$${JIRA_API_TOKEN:-$$JIRA_TOKEN}" "$(BIN)" --port $(PORT)
+.DEFAULT_GOAL := help
 
-test:
-	go test ./...
+# $(call install-tool,<target path>,<module>,<version>)
+define install-tool
+	@echo "Installing $(2)@$(3)..."
+	@tmp=$$(mktemp -d) && GOBIN="$$tmp" go install $(2)@$(3) && mv "$$tmp"/* $(1) && rmdir "$$tmp"
+endef
+
+$(GOLANGCI_LINT):
+	$(call install-tool,$@,github.com/golangci/golangci-lint/v2/cmd/golangci-lint,$(GOLANGCI_LINT_VERSION))
+
+$(GOVULNCHECK):
+	$(call install-tool,$@,golang.org/x/vuln/cmd/govulncheck,$(GOVULNCHECK_VERSION))
+
+$(GOFUMPT):
+	$(call install-tool,$@,mvdan.cc/gofumpt,$(GOFUMPT_VERSION))
+
+$(GITLEAKS):
+	$(call install-tool,$@,github.com/zricethezav/gitleaks/v8,$(GITLEAKS_VERSION))
+
+.PHONY: help build run test lint fmt audit secrets clean
+
+help: ## Show this help
+	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-12s\033[0m %s\n", $$1, $$2}'
+
+build: ## Build the refinery binary into dist/
+	go build -ldflags "$(GO_LINKER_FLAGS)" -o $(BUILD_DIR)/$(BINARY_NAME) ./cmd/refinery
+
+run: build ## Build and run (DIR=<code folder> PORT=<port>)
+	cd "$(DIR)" && JIRA_API_TOKEN="$${JIRA_API_TOKEN:-$$JIRA_TOKEN}" "$(BUILD_DIR)/$(BINARY_NAME)" --port $(PORT)
+
+test: ## Run tests with the race detector
+	go test -race ./...
+
+lint: $(GOLANGCI_LINT) ## Run golangci-lint
+	$(GOLANGCI_LINT) run -v ./...
+
+fmt: $(GOFUMPT) ## Format code with gofumpt
+	$(GOFUMPT) -l -w .
+
+audit: $(GOVULNCHECK) ## Scan dependencies for known vulnerabilities
+	$(GOVULNCHECK) ./...
+
+secrets: $(GITLEAKS) ## Scan the git history for secrets
+	$(GITLEAKS) git --redact -v .
+
+clean: ## Remove build output
+	rm -rf $(BUILD_DIR)

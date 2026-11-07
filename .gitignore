@@ -2,6 +2,6 @@
 /refinery
 /spike/
 *.db
-/bin/
+/dist/
 /docs/superpowers/
 /docs/notes/
