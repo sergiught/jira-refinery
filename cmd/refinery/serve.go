@@ -48,10 +48,7 @@ func serve(ctx context.Context, configPath string, port int, noOpen bool) error 
 	}
 	if needsSetup(cfgErr, credErr) {
 		if !term.IsTerminal(int(os.Stdin.Fd())) {
-			if cfgErr != nil {
-				return cfgErr
-			}
-			return fmt.Errorf("%v", credErr)
+			return setupRequiredError(cfgErr, credErr)
 		}
 		_, _ = fmt.Fprintln(os.Stderr, "No JIRA setup found; starting setup.")
 		var err error
@@ -215,4 +212,16 @@ func serve(ctx context.Context, configPath string, port int, noOpen bool) error 
 func needsSetup(cfgErr, credErr error) bool {
 	return errors.Is(cfgErr, errConfigCreated) || errors.Is(cfgErr, config.ErrIncomplete) ||
 		errors.Is(credErr, credentials.ErrMissing)
+}
+
+// setupRequiredError is what serve returns when setup is needed but stdin is
+// not a terminal. Every case points the user to "refinery auth login".
+func setupRequiredError(cfgErr, credErr error) error {
+	if errors.Is(cfgErr, config.ErrIncomplete) {
+		return fmt.Errorf("%w; run \"refinery auth login\" to set up", cfgErr)
+	}
+	if cfgErr != nil {
+		return cfgErr
+	}
+	return fmt.Errorf("%v", credErr)
 }

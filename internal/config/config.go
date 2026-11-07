@@ -119,6 +119,9 @@ func checkSiteURL(raw string) error {
 	if u.User != nil {
 		return errors.New("jira_url must not contain a username or password")
 	}
+	if u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery {
+		return errors.New("jira_url must be just the site, such as https://your-company.atlassian.net")
+	}
 	if strings.EqualFold(host, placeholderHost) {
 		return &incompleteError{"jira_url is still the template placeholder; set it to your JIRA site"}
 	}

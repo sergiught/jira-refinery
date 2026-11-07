@@ -186,7 +186,7 @@ func TestParseSiteURL(t *testing.T) {
 			t.Errorf("ParseSiteURL(%q) = %q, %v; want %q", in, got, err, want)
 		}
 	}
-	for _, in := range []string{"http://example.com", "ftp://x", "", "  ", placeholderHost} {
+	for _, in := range []string{"http://example.com", "ftp://x", "", "  ", placeholderHost, "acme.atlassian.net/jira", "acme.atlassian.net?x=1", "acme.atlassian.net#f"} {
 		if got, err := ParseSiteURL(in); err == nil {
 			t.Errorf("ParseSiteURL(%q) = %q, want error", in, got)
 		}

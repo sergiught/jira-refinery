@@ -44,8 +44,11 @@ func runSetup(ctx context.Context, path string, in io.Reader, out, prompt io.Wri
 		sizeField = "Story Points"
 		urlChange = true
 	case errors.Is(err, config.ErrIncomplete):
-		sizeField = currentSizeField(path)
-		urlChange = true
+		var cur string
+		cur, sizeField = currentValues(path)
+		if url, err = config.ParseSiteURL(cur); err != nil {
+			urlChange = true
+		}
 	default:
 		return nil, err
 	}
@@ -130,19 +133,20 @@ func runSetup(ctx context.Context, path string, in io.Reader, out, prompt io.Wri
 	return cfg, nil
 }
 
-// currentSizeField reads size_field from an incomplete config file.
-func currentSizeField(path string) string {
+// currentValues reads jira_url and size_field from an incomplete config file.
+func currentValues(path string) (jiraURL, sizeField string) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	var c struct {
+		JiraURL   string `yaml:"jira_url"`
 		SizeField string `yaml:"size_field"`
 	}
 	if yaml.Unmarshal(data, &c) != nil {
-		return ""
+		return "", ""
 	}
-	return strings.TrimSpace(c.SizeField)
+	return strings.TrimSpace(c.JiraURL), strings.TrimSpace(c.SizeField)
 }
 
 // pickSizeField lists candidate fields and asks until one is chosen.

@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -132,6 +133,23 @@ func TestLoginUnknownSizeFieldPicksCandidate(t *testing.T) {
 	}
 }
 
+func TestLoginMissingSizeFieldKeepsURL(t *testing.T) {
+	authSetup(t)
+	u := fakeJira(t)
+	p := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(p, []byte("jira_url: "+u+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, errOut, err := runAuth(t, canaryEmail+"\n"+canaryToken+"\n1\n", "login", "--config", p)
+	if err != nil {
+		t.Fatalf("err = %v\nstderr: %s", err, errOut)
+	}
+	if strings.Contains(errOut, "JIRA site URL") {
+		t.Error("asked for URL although jira_url is valid")
+	}
+	checkSetupResult(t, p, u)
+}
+
 func TestLoginRejectedCredsLeavesConfig(t *testing.T) {
 	authSetup(t)
 	p := writeCfg(t, rejectingJira(t))
@@ -175,6 +193,30 @@ func TestNeedsSetup(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := needsSetup(tt.cfgErr, tt.credErr); got != tt.want {
 				t.Errorf("needsSetup = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSetupRequiredErrorPointsToLogin(t *testing.T) {
+	authSetup(t)
+	_, _, missing := credentials.Resolve("nobody.example.test")
+	if !errors.Is(missing, credentials.ErrMissing) {
+		t.Fatalf("Resolve err = %v, want ErrMissing", missing)
+	}
+	for _, tt := range []struct {
+		name    string
+		cfgErr  error
+		credErr error
+	}{
+		{"config created", &configCreatedError{path: "x"}, nil},
+		{"incomplete", fmt.Errorf("config missing required fields: size_field: %w", config.ErrIncomplete), nil},
+		{"creds missing", nil, missing},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			err := setupRequiredError(tt.cfgErr, tt.credErr)
+			if err == nil || !strings.Contains(err.Error(), "refinery auth login") {
+				t.Errorf("err = %v, want a pointer to refinery auth login", err)
 			}
 		})
 	}
