@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 )
 
@@ -15,6 +16,53 @@ type pagedMeta struct {
 }
 
 func (p pagedMeta) done(n int) bool { return n == 0 || p.IsLast || p.StartAt+n >= p.Total }
+
+// sizeKind maps a JIRA schema type to a SizeField Kind, or "" when unsupported.
+func sizeKind(schemaType string) string {
+	switch schemaType {
+	case "option":
+		return "select"
+	case "string":
+		return "text"
+	case "number":
+		return "number"
+	}
+	return ""
+}
+
+// SizeFieldCandidates lists custom fields that could serve as the size field.
+// Names containing "point", "size" or "estimate" come first; each group is
+// sorted by name.
+func (c *Client) SizeFieldCandidates(ctx context.Context) ([]SizeField, error) {
+	var fields []struct {
+		ID     string `json:"id"`
+		Name   string `json:"name"`
+		Schema struct {
+			Type string `json:"type"`
+		} `json:"schema"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/rest/api/3/field", nil, &fields); err != nil {
+		return nil, err
+	}
+	likely := func(name string) bool {
+		n := strings.ToLower(name)
+		return strings.Contains(n, "point") || strings.Contains(n, "size") || strings.Contains(n, "estimate")
+	}
+	var out []SizeField
+	for _, f := range fields {
+		if kind := sizeKind(f.Schema.Type); kind != "" && strings.HasPrefix(f.ID, "customfield_") {
+			out = append(out, SizeField{ID: f.ID, Name: f.Name, Kind: kind})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		li, lj := likely(out[i].Name), likely(out[j].Name)
+		if li != lj {
+			return li
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out, nil
+}
 
 // ResolveSizeField finds the size field by exact ID or by (case-insensitive) name.
 func (c *Client) ResolveSizeField(ctx context.Context, nameOrID string) (SizeField, error) {
@@ -52,15 +100,8 @@ func (c *Client) ResolveSizeField(ctx context.Context, nameOrID string) (SizeFie
 		return SizeField{}, fmt.Errorf("jira: size field %q is ambiguous, matches %v; use the field ID", nameOrID, ids)
 	}
 	f := fields[match]
-	var kind string
-	switch f.Schema.Type {
-	case "option":
-		kind = "select"
-	case "string":
-		kind = "text"
-	case "number":
-		kind = "number"
-	default:
+	kind := sizeKind(f.Schema.Type)
+	if kind == "" {
 		return SizeField{}, fmt.Errorf("jira: size field %s (%s) has unsupported type %q", f.ID, f.Name, f.Schema.Type)
 	}
 	return SizeField{ID: f.ID, Name: f.Name, Kind: kind}, nil

@@ -1,19 +1,13 @@
 package main
 
 import (
-	"bufio"
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	"strings"
 
 	"github.com/spf13/cobra"
-	"golang.org/x/term"
 
 	"github.com/sergiught/jira-refinery/internal/config"
 	"github.com/sergiught/jira-refinery/internal/credentials"
-	"github.com/sergiught/jira-refinery/internal/jira"
 )
 
 func newAuthCmd() *cobra.Command {
@@ -38,64 +32,18 @@ func newLoginCmd() *cobra.Command {
 		Short: "Verify JIRA credentials and save them in the system keyring",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			cfg, err := authConfig(cmd)
-			if err != nil {
-				return err
-			}
-			site := cfg.Site()
-			stderr := cmd.ErrOrStderr()
-			in := cmd.InOrStdin()
-			r := bufio.NewReader(in)
-
-			_, _ = fmt.Fprint(stderr, "JIRA email: ")
-			email, err := readLine(r)
-			if err != nil {
-				return err
-			}
-			_, _ = fmt.Fprint(stderr, "JIRA API token: ")
-			var token string
-			if f, ok := in.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
-				b, err := term.ReadPassword(int(f.Fd()))
-				_, _ = fmt.Fprintln(stderr)
+			path, _ := cmd.Flags().GetString("config")
+			if path == "" {
+				p, err := config.DefaultPath()
 				if err != nil {
-					return fmt.Errorf("read token: %w", err)
+					return err
 				}
-				token = string(b)
-			} else if token, err = readLine(r); err != nil {
-				return err
+				path = p
 			}
-			email, token = strings.TrimSpace(email), strings.TrimSpace(token)
-			if email == "" || token == "" {
-				return errors.New("email and token must not be empty")
-			}
-
-			if err := jira.New(cfg.JiraURL, email, token, nil).Myself(cmd.Context()); err != nil {
-				if errors.Is(err, jira.ErrUnauthorized) {
-					return fmt.Errorf("JIRA rejected these credentials for %s; nothing was saved", site)
-				}
-				return fmt.Errorf("cannot reach JIRA at %s: %w; nothing was saved", cfg.JiraURL, err)
-			}
-			if err := credentials.Save(site, credentials.Creds{Email: email, Token: token}); err != nil {
-				return err
-			}
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Saved JIRA credentials for %s in the system keyring.\n", site)
-			for _, name := range []string{"JIRA_EMAIL", "JIRA_API_TOKEN"} {
-				if os.Getenv(name) != "" {
-					_, _ = fmt.Fprintf(stderr, "note: %s is set in your environment and overrides the saved value\n", name)
-				}
-			}
-			return nil
+			_, err := runSetup(cmd.Context(), path, cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return err
 		},
 	}
-}
-
-// readLine reads one line, tolerating a final line without a newline.
-func readLine(r *bufio.Reader) (string, error) {
-	s, err := r.ReadString('\n')
-	if err != nil && (!errors.Is(err, io.EOF) || s == "") {
-		return "", fmt.Errorf("read input: %w", err)
-	}
-	return s, nil
 }
 
 func newLogoutCmd() *cobra.Command {

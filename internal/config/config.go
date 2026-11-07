@@ -2,12 +2,14 @@
 package config
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"net"
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -17,6 +19,15 @@ import (
 
 // ErrNotFound is returned by Load when the config file does not exist.
 var ErrNotFound = errors.New("config not found")
+
+// ErrIncomplete matches the Load errors that guided setup can fix: a missing
+// jira_url or size_field, or the template placeholder URL.
+var ErrIncomplete = errors.New("config incomplete")
+
+type incompleteError struct{ msg string }
+
+func (e *incompleteError) Error() string        { return e.msg }
+func (e *incompleteError) Is(target error) bool { return target == ErrIncomplete }
 
 type Config struct {
 	JiraURL      string `yaml:"jira_url"`
@@ -87,9 +98,14 @@ func (c *Config) Validate() error {
 		}
 	}
 	if len(missing) > 0 {
-		return fmt.Errorf("config missing required fields: %s", strings.Join(missing, ", "))
+		return &incompleteError{"config missing required fields: " + strings.Join(missing, ", ")}
 	}
-	u, err := url.Parse(c.JiraURL)
+	return checkSiteURL(c.JiraURL)
+}
+
+// checkSiteURL applies the jira_url rules shared by Validate and ParseSiteURL.
+func checkSiteURL(raw string) error {
+	u, err := url.Parse(raw)
 	const schemeMsg = "jira_url must start with https:// (http:// is allowed only for localhost)"
 	if err != nil || u.Hostname() == "" {
 		return errors.New(schemeMsg)
@@ -104,9 +120,26 @@ func (c *Config) Validate() error {
 		return errors.New("jira_url must not contain a username or password")
 	}
 	if strings.EqualFold(host, placeholderHost) {
-		return errors.New("jira_url is still the template placeholder; set it to your JIRA site")
+		return &incompleteError{"jira_url is still the template placeholder; set it to your JIRA site"}
 	}
 	return nil
+}
+
+// ParseSiteURL turns user input such as "acme.atlassian.net" into a validated
+// jira_url value.
+func ParseSiteURL(input string) (string, error) {
+	s := strings.TrimSpace(input)
+	if s == "" {
+		return "", errors.New("JIRA site URL must not be empty")
+	}
+	if !strings.Contains(s, "://") {
+		s = "https://" + s
+	}
+	s = strings.TrimRight(s, "/")
+	if err := checkSiteURL(s); err != nil {
+		return "", err
+	}
+	return s, nil
 }
 
 // Site returns the lowercased host (port kept) of jira_url.
@@ -164,4 +197,69 @@ func WriteTemplate(path string) error {
 		return err
 	}
 	return f.Close()
+}
+
+// SetValues sets top-level scalar keys in the YAML file at path, keeping
+// comments and other keys. Missing keys are appended. A value may carry a line
+// comment after a " # " separator, e.g. "customfield_10050 # T-Shirt Size".
+// The file is replaced atomically with mode 0600.
+func SetValues(path string, values map[string]string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return fmt.Errorf("parse %s: %w", path, err)
+	}
+	if doc.Kind != yaml.DocumentNode || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
+		return fmt.Errorf("%s: top level is not a mapping", path)
+	}
+	m := doc.Content[0]
+	keys := make([]string, 0, len(values))
+	for k := range values {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		val, comment, _ := strings.Cut(values[k], " # ")
+		var node *yaml.Node
+		for i := 0; i+1 < len(m.Content); i += 2 {
+			if m.Content[i].Value == k {
+				node = m.Content[i+1]
+				break
+			}
+		}
+		if node == nil {
+			node = &yaml.Node{Kind: yaml.ScalarNode}
+			m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: k}, node)
+		}
+		*node = yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: val, LineComment: comment}
+	}
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(&doc); err != nil {
+		return err
+	}
+	if err := enc.Close(); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".config-*.yaml")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(buf.Bytes()); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }

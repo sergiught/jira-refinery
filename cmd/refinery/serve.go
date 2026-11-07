@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/term"
+
 	"github.com/charmbracelet/log"
 
 	"github.com/sergiught/jira-refinery/internal/app"
@@ -27,20 +29,41 @@ import (
 )
 
 func serve(ctx context.Context, configPath string, port int, noOpen bool) error {
-	cfg, err := loadConfig(configPath)
-	if err != nil {
-		return err
-	}
 	cfgPath := configPath
 	if cfgPath == "" {
-		if cfgPath, err = config.DefaultPath(); err != nil {
+		p, err := config.DefaultPath()
+		if err != nil {
 			return err
 		}
+		cfgPath = p
 	}
-
-	creds, src, err := credentials.Resolve(cfg.Site())
-	if err != nil {
-		return fmt.Errorf("%v", err)
+	cfg, cfgErr := loadConfig(cfgPath)
+	var (
+		creds   credentials.Creds
+		src     credentials.Sources
+		credErr error
+	)
+	if cfgErr == nil {
+		creds, src, credErr = credentials.Resolve(cfg.Site())
+	}
+	if needsSetup(cfgErr, credErr) {
+		if !term.IsTerminal(int(os.Stdin.Fd())) {
+			if cfgErr != nil {
+				return cfgErr
+			}
+			return fmt.Errorf("%v", credErr)
+		}
+		_, _ = fmt.Fprintln(os.Stderr, "No JIRA setup found; starting setup.")
+		var err error
+		if cfg, err = runSetup(ctx, cfgPath, os.Stdin, os.Stdout, os.Stderr); err != nil {
+			return err
+		}
+		creds, src, credErr = credentials.Resolve(cfg.Site())
+	} else if cfgErr != nil {
+		return cfgErr
+	}
+	if credErr != nil {
+		return fmt.Errorf("%v", credErr)
 	}
 
 	jc := jira.New(cfg.JiraURL, creds.Email, creds.Token, nil)
@@ -185,4 +208,11 @@ func serve(ctx context.Context, configPath string, port int, noOpen bool) error 
 		log.Error("close store failed", "err", err)
 	}
 	return serr
+}
+
+// needsSetup reports whether guided setup should run: the config is missing or
+// incomplete, or no credentials are saved. An unavailable keyring does not count.
+func needsSetup(cfgErr, credErr error) bool {
+	return errors.Is(cfgErr, errConfigCreated) || errors.Is(cfgErr, config.ErrIncomplete) ||
+		errors.Is(credErr, credentials.ErrMissing)
 }

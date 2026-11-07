@@ -53,10 +53,10 @@ make build   # writes dist/refinery
 
 ## Quick start
 
-1. Run `refinery`. On first run it writes a config template to `~/.config/refinery/config.yaml` and exits.
-2. Edit the file: set `jira_url` to your site (for example `https://your-company.atlassian.net`) and `size_field` to your story-size field.
-3. Run `refinery auth login` and enter your JIRA email (for example `you@example.com`) and API token.
-4. Run `refinery`. It prints a URL with a one-time key and opens it in your browser.
+1. Run `refinery`.
+2. Answer the setup prompts: your JIRA site, your email (for example `you@example.com`), an API token and, if needed, your story-size field. The browser opens the UI.
+
+Run `refinery auth login` to re-run setup or to change the account.
 
 Flags: `--config <path>` (config file), `--port <n>` (0 picks a random port), `--no-open` (do not open the browser). `refinery version` prints the version.
 

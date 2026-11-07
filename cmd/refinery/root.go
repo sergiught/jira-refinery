@@ -16,7 +16,7 @@ import (
 type configCreatedError struct{ path string }
 
 func (e *configCreatedError) Error() string {
-	return fmt.Sprintf("created %s: fill it in and re-run", e.path)
+	return fmt.Sprintf("created %s: run \"refinery auth login\" to set up", e.path)
 }
 
 func (e *configCreatedError) Is(target error) bool { return target == errConfigCreated }

@@ -174,3 +174,65 @@ func TestValidateRejectsUserinfo(t *testing.T) {
 		t.Fatalf("error leaks userinfo: %v", err)
 	}
 }
+
+func TestParseSiteURL(t *testing.T) {
+	good := map[string]string{
+		"acme.atlassian.net":          "https://acme.atlassian.net",
+		"  https://acme.example.com/": "https://acme.example.com",
+		"http://localhost:8080":       "http://localhost:8080",
+	}
+	for in, want := range good {
+		if got, err := ParseSiteURL(in); err != nil || got != want {
+			t.Errorf("ParseSiteURL(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"http://example.com", "ftp://x", "", "  ", placeholderHost} {
+		if got, err := ParseSiteURL(in); err == nil {
+			t.Errorf("ParseSiteURL(%q) = %q, want error", in, got)
+		}
+	}
+}
+
+func TestLoadTemplateIsIncomplete(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config.yaml")
+	if err := WriteTemplate(p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(p); !errors.Is(err, ErrIncomplete) {
+		t.Fatalf("err = %v, want ErrIncomplete", err)
+	}
+	if _, err := Load(writeFile(t, "jira_url: ftp://x\nsize_field: a\n")); errors.Is(err, ErrIncomplete) {
+		t.Fatalf("bad scheme must not be ErrIncomplete: %v", err)
+	}
+}
+
+func TestSetValues(t *testing.T) {
+	p := writeFile(t, "# top comment\njira_url: https://old.example.com # keep\n\n# board note\ndefault_board: 3\n")
+	if err := os.Chmod(p, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := SetValues(p, map[string]string{
+		"jira_url":   "https://new.example.com",
+		"size_field": "customfield_10050 # T-Shirt Size",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(p)
+	got := string(b)
+	for _, want := range []string{"# top comment", "# board note", "default_board: 3", "jira_url: https://new.example.com", "size_field: customfield_10050 # T-Shirt Size"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "old.example.com") {
+		t.Errorf("old value kept:\n%s", got)
+	}
+	fi, _ := os.Stat(p)
+	if fi.Mode().Perm() != 0o600 {
+		t.Errorf("mode = %v", fi.Mode().Perm())
+	}
+	if _, err := Load(p); err != nil {
+		t.Errorf("result does not load: %v", err)
+	}
+}

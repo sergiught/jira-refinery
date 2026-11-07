@@ -381,3 +381,30 @@ func TestSanitizerOpensLinksInNewTab(t *testing.T) {
 		t.Fatalf("out = %s", out)
 	}
 }
+
+func TestSizeFieldCandidates(t *testing.T) {
+	c, fake, _ := setup(t)
+	fake.Mutate(func() {
+		fake.ExtraFields = append(fake.ExtraFields,
+			jiratest.FakeField{ID: "customfield_10060", Name: "Zeta", SchemaType: "string"},
+			jiratest.FakeField{ID: "customfield_10061", Name: "Story Points", SchemaType: "number"},
+			jiratest.FakeField{ID: "customfield_10062", Name: "Alpha", SchemaType: "number"},
+			jiratest.FakeField{ID: "summary", Name: "Size summary", SchemaType: "string"},
+		)
+	})
+	got, err := c.SizeFieldCandidates(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, f := range got {
+		names = append(names, f.Name)
+	}
+	want := "Story Points,T-Shirt Size,Alpha,Zeta"
+	if strings.Join(names, ",") != want {
+		t.Fatalf("names = %v, want %s", names, want)
+	}
+	if got[0].Kind != "number" || got[1].Kind != "select" {
+		t.Errorf("kinds = %+v", got)
+	}
+}
