@@ -38,14 +38,8 @@ checksum:
 signs:
   - cmd: cosign
     artifacts: checksum
-    signature: "${artifact}.sig"
-    certificate: "${artifact}.pem"
-    args:
-      - sign-blob
-      - --output-certificate=${certificate}
-      - --output-signature=${signature}
-      - ${artifact}
-      - --yes
+    signature: "${artifact}.sigstore.json"
+    args: ["sign-blob", "--bundle=${signature}", "${artifact}", "--yes"]
 
 release:
   github:

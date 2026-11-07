@@ -24,12 +24,11 @@ refinery is a local web UI that helps you turn JIRA Cloud epics into well-refine
 
 ### Release binaries
 
-Download the archive for your platform (`refinery_<version>_<os>_<arch>.tar.gz`, for linux and darwin on amd64 and arm64) from the [releases page](https://github.com/sergiught/jira-refinery/releases), along with `checksums.txt`, `checksums.txt.sig` and `checksums.txt.pem`. Verify the checksums are signed by this repository's release workflow, then verify your archive:
+Download the archive for your platform (`refinery_<version>_<os>_<arch>.tar.gz`, for linux and darwin on amd64 and arm64) from the [releases page](https://github.com/sergiught/jira-refinery/releases), along with `checksums.txt` and `checksums.txt.sigstore.json`. Verify the checksums are signed by this repository's release workflow, then verify your archive:
 
 ```sh
 cosign verify-blob \
-  --certificate checksums.txt.pem \
-  --signature checksums.txt.sig \
+  --bundle checksums.txt.sigstore.json \
   --certificate-identity-regexp '^https://github.com/sergiught/jira-refinery/\.github/workflows/release\.yaml@' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   checksums.txt
