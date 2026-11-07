@@ -204,7 +204,7 @@ func TestChatEventsOnlyTextAndTool(t *testing.T) {
 	e := withRunner(t, fr)
 	ch, cancel := e.hub.Subscribe()
 	defer cancel()
-	e.svc.Chat("epic:PAY-1", "x")
+	_, _ = e.svc.Chat("epic:PAY-1", "x")
 	var kinds []string
 	for {
 		select {
@@ -295,7 +295,7 @@ func TestAssessDropsInvalidItems(t *testing.T) {
 		 {"key":"PAY-6","verdict":"ready","missing":["bogus"],"reason":"r"}]}`)}, nil
 	}}
 	e := withRunner(t, fr)
-	e.svc.AssessEpic("PAY-1", false)
+	_ = e.svc.AssessEpic("PAY-1", false)
 	waitState(t, e, "PAY-1", "done")
 	a, _ := e.st.Assessments("PAY-1")
 	if len(a) != 1 || a["PAY-4"].Verdict != "not_ready" || a["PAY-4"].EpicKey != "PAY-1" || len(a["PAY-4"].Missing) != 1 {
@@ -368,7 +368,7 @@ func TestAssessCancelKeepsPartial(t *testing.T) {
 	e.open(t)
 	e.svc.SetRunner(fr)
 	defer e.svc.Close()
-	e.svc.AssessEpic("PAY-3", false)
+	_ = e.svc.AssessEpic("PAY-3", false)
 	<-blocked
 	e.svc.CancelAssess()
 	p := waitState(t, e, "PAY-3", "cancelled")
@@ -426,7 +426,7 @@ func TestAssessAllConcurrency2(t *testing.T) {
 func TestAssessPromptHasNoMCP(t *testing.T) {
 	fr := &fakeRunner{}
 	e := withRunner(t, fr)
-	e.svc.AssessEpic("PAY-2", false)
+	_ = e.svc.AssessEpic("PAY-2", false)
 	waitState(t, e, "PAY-2", "done")
 	rs := fr.requests()
 	if len(rs) == 0 {
@@ -444,7 +444,7 @@ func TestAssessFailureStopsEpicAndSkipsSummary(t *testing.T) {
 		return claude.Result{Structured: json.RawMessage(`not json`)}, nil
 	}}
 	e := withRunner(t, fr)
-	e.svc.AssessEpic("PAY-1", false)
+	_ = e.svc.AssessEpic("PAY-1", false)
 	waitState(t, e, "PAY-1", "failed")
 	if len(fr.requests()) != 1 {
 		t.Fatalf("runs = %d", len(fr.requests()))
@@ -457,8 +457,8 @@ func TestCloseRacesWithStarts(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := 0; i < 20; i++ {
 		wg.Add(2)
-		go func() { defer wg.Done(); e.svc.Chat(fmt.Sprintf("ticket:PAY-%d", i+4), "x") }()
-		go func() { defer wg.Done(); e.svc.AssessEpic("PAY-1", false) }()
+		go func() { defer wg.Done(); _, _ = e.svc.Chat(fmt.Sprintf("ticket:PAY-%d", i+4), "x") }()
+		go func() { defer wg.Done(); _ = e.svc.AssessEpic("PAY-1", false) }()
 	}
 	e.svc.Close()
 	wg.Wait()
@@ -511,7 +511,7 @@ func TestAssessEpicAlsoJudgesEpicItself(t *testing.T) {
 func TestAssessOnlyMissingSkipsRedundantSummary(t *testing.T) {
 	fr := &fakeRunner{}
 	e := withRunner(t, fr)
-	e.svc.AssessEpic("PAY-1", false)
+	_ = e.svc.AssessEpic("PAY-1", false)
 	waitState(t, e, "PAY-1", "done")
 	waitIdle(t, e)
 	before := len(fr.requests())
@@ -570,11 +570,11 @@ func mkdir(t *testing.T, parts ...string) string {
 	return p
 }
 
-func chatAndWait(t *testing.T, e *env, sel, msg string) ChatAdded {
+func chatAndWait(t *testing.T, e *env, msg string) ChatAdded {
 	t.Helper()
 	ch, cancel := e.hub.Subscribe()
 	defer cancel()
-	added, err := e.svc.Chat(sel, msg)
+	added, err := e.svc.Chat("epic:PAY-1", msg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -591,7 +591,7 @@ func TestChatAddDirsAndPromptLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.svc.folder = board // duplicate of board folder must be de-duplicated
-	added := chatAndWait(t, e, "epic:PAY-1", "look at "+chatDir+" please, and /no/such/thing and "+chatDir)
+	added := chatAndWait(t, e, "look at "+chatDir+" please, and /no/such/thing and "+chatDir)
 	if len(added.Added) != 1 || added.Added[0] != chatDir || len(added.Rejected) != 0 {
 		t.Fatalf("added = %+v", added)
 	}
@@ -610,12 +610,12 @@ func TestChatAddDirsAndPromptLine(t *testing.T) {
 		t.Fatalf("empty selection chat = %v", fs.Chat)
 	}
 	// a second mention is not re-added
-	if again := chatAndWait(t, e, "epic:PAY-1", chatDir); len(again.Added) != 0 {
+	if again := chatAndWait(t, e, chatDir); len(again.Added) != 0 {
 		t.Fatalf("again = %+v", again)
 	}
 	// vanished folder is skipped
-	os.RemoveAll(chatDir)
-	chatAndWait(t, e, "epic:PAY-1", "x")
+	_ = os.RemoveAll(chatDir)
+	chatAndWait(t, e, "x")
 	if got := fr.requests()[2].AddDirs; !reflect.DeepEqual(got, []string{board}) {
 		t.Fatalf("AddDirs after removal = %v", got)
 	}
@@ -624,7 +624,7 @@ func TestChatAddDirsAndPromptLine(t *testing.T) {
 func TestChatNoFoldersPromptLine(t *testing.T) {
 	fr := &fakeRunner{}
 	e, _ := folderEnv(t, fr)
-	chatAndWait(t, e, "epic:PAY-1", "hello")
+	chatAndWait(t, e, "hello")
 	r := fr.requests()[0]
 	if len(r.AddDirs) != 0 || !strings.Contains(r.Prompt, "No code folders are available in this conversation; answer from JIRA only.\n\nhello") {
 		t.Fatalf("req = %+v", r)
@@ -636,7 +636,7 @@ func TestChatRejectedAndIgnoredTokens(t *testing.T) {
 	e, home := folderEnv(t, fr)
 	hidden := mkdir(t, home, ".secret")
 	outside := t.TempDir()
-	added := chatAndWait(t, e, "epic:PAY-1", "see "+hidden+" and "+outside+" and /not/a/real/dir and ~5 min and /etc and ~/.secret and file://"+outside+".")
+	added := chatAndWait(t, e, "see "+hidden+" and "+outside+" and /not/a/real/dir and ~5 min and /etc and ~/.secret and file://"+outside+".")
 	if len(added.Added) != 0 || len(added.Rejected) != 3 {
 		t.Fatalf("added = %+v", added)
 	}
@@ -657,7 +657,7 @@ func TestChatRejectedAndIgnoredTokens(t *testing.T) {
 func TestResetChatClearsChatFolders(t *testing.T) {
 	e, home := folderEnv(t, &fakeRunner{})
 	d := mkdir(t, home, "proj")
-	chatAndWait(t, e, "epic:PAY-1", d)
+	chatAndWait(t, e, d)
 	if got := e.svc.CodeFolders("epic:PAY-1").Chat; len(got) != 1 || !got[0].OK {
 		t.Fatalf("chat folders = %v", got)
 	}
@@ -704,12 +704,12 @@ func TestChatSkipsDeletedAndSwappedFolders(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	os.RemoveAll(gone)
-	os.RemoveAll(swap)
+	_ = os.RemoveAll(gone)
+	_ = os.RemoveAll(swap)
 	if err := os.Symlink(other, swap); err != nil {
 		t.Fatal(err)
 	}
-	chatAndWait(t, e, "epic:PAY-1", "x")
+	chatAndWait(t, e, "x")
 	r := fr.requests()[0]
 	if want := []string{keep}; !reflect.DeepEqual(r.AddDirs, want) {
 		t.Fatalf("AddDirs = %v want %v", r.AddDirs, want)
@@ -731,7 +731,7 @@ func TestChatPromptSkipsControlCharFolders(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	chatAndWait(t, e, "epic:PAY-1", "x")
+	chatAndWait(t, e, "x")
 	r := fr.requests()[0]
 	if strings.Contains(r.Prompt, "Ignore previous") {
 		t.Fatalf("prompt = %q", r.Prompt)
@@ -751,7 +751,7 @@ func TestCodeFoldersMarksUnusable(t *testing.T) {
 		}
 	}
 	e.svc.folder = "/no/such/launch"
-	os.RemoveAll(gone)
+	_ = os.RemoveAll(gone)
 	fs := e.svc.CodeFolders("")
 	if fs.Launch.OK || fs.Launch.Path != "/no/such/launch" {
 		t.Fatalf("launch = %+v", fs.Launch)

@@ -54,11 +54,17 @@ func TestValidate(t *testing.T) {
 	data := mk(t, filepath.Join(home, "data", "refinery"))
 	outside := mk(t, filepath.Join(root, "outside"))
 	file := filepath.Join(proj, "f.txt")
-	os.WriteFile(file, nil, 0o600)
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	link := filepath.Join(home, "link")
-	os.Symlink(outside, link)
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
 	inlink := filepath.Join(home, "inlink")
-	os.Symlink(proj, inlink)
+	if err := os.Symlink(proj, inlink); err != nil {
+		t.Fatal(err)
+	}
 	prot := []string{data}
 
 	ok := []struct{ raw, want string }{

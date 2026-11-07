@@ -39,7 +39,7 @@ func setup(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { st.Close() })
+	t.Cleanup(func() { _ = st.Close() })
 	hub := events.NewHub()
 	svc := app.New(c, st, hub, app.Folders{Launch: "/tmp/folder"})
 	srv := httptest.NewServer(Handler(svc, "tok"))
@@ -73,7 +73,7 @@ func (e *env) connect(t *testing.T) *mcp.ClientSession {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { s.Close() })
+	t.Cleanup(func() { _ = s.Close() })
 	return s
 }
 
@@ -108,7 +108,7 @@ func TestRejectsMissingToken(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		if resp.StatusCode != 401 {
 			t.Fatalf("auth %q: status = %d", auth, resp.StatusCode)
 		}
@@ -228,7 +228,7 @@ func TestEmptyTokenDeniesAll(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if resp.StatusCode != 401 {
 		t.Fatalf("status = %d", resp.StatusCode)
 	}

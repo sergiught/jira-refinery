@@ -19,7 +19,7 @@ func TestDevTouch(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		return resp.StatusCode
 	}
 	if c := post("PAY-4"); c != 204 {

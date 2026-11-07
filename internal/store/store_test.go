@@ -15,7 +15,7 @@ func open(t *testing.T) *Store {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { s.Close() })
+	t.Cleanup(func() { _ = s.Close() })
 	return s
 }
 
@@ -61,8 +61,12 @@ func TestEpicSummaryNone(t *testing.T) {
 		t.Fatalf("%v %v", got, err)
 	}
 	now := time.Now().UTC()
-	s.SaveEpicSummary(EpicSummary{EpicKey: "E-1", Summary: "one", CreatedAt: now})
-	s.SaveEpicSummary(EpicSummary{EpicKey: "E-1", Summary: "two", CreatedAt: now})
+	if err := s.SaveEpicSummary(EpicSummary{EpicKey: "E-1", Summary: "one", CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveEpicSummary(EpicSummary{EpicKey: "E-1", Summary: "two", CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
 	got, _ = s.EpicSummary("E-1")
 	if got == nil || got.Summary != "two" {
 		t.Fatalf("%+v", got)
@@ -114,8 +118,12 @@ func TestEditReplaces(t *testing.T) {
 	s := open(t)
 	now := time.Now().UTC()
 	base := EditFields{Summary: sp("a"), DescriptionMD: sp("b"), Priority: sp("c"), Size: sp("")}
-	s.SaveEdit(ProposedEdit{IssueKey: "A-1", Proposed: EditFields{Summary: sp("first")}, Base: base, BaseUpdated: now, CreatedAt: now})
-	s.SaveEdit(ProposedEdit{IssueKey: "A-1", Proposed: EditFields{Priority: sp("")}, Base: base, BaseUpdated: now, CreatedAt: now})
+	if err := s.SaveEdit(ProposedEdit{IssueKey: "A-1", Proposed: EditFields{Summary: sp("first")}, Base: base, BaseUpdated: now, CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveEdit(ProposedEdit{IssueKey: "A-1", Proposed: EditFields{Priority: sp("")}, Base: base, BaseUpdated: now, CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
 	e, err := s.Edit("A-1")
 	if err != nil || e == nil {
 		t.Fatalf("%v %v", e, err)
@@ -139,18 +147,26 @@ func TestEditReplaces(t *testing.T) {
 
 func TestSessionScopedByFolder(t *testing.T) {
 	s := open(t)
-	s.SetSession("/a", "sel", "id-a")
-	s.SetSession("/b", "sel", "id-b")
+	if err := s.SetSession("/a", "sel", "id-a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetSession("/b", "sel", "id-b"); err != nil {
+		t.Fatal(err)
+	}
 	a, _ := s.Session("/a", "sel")
 	b, _ := s.Session("/b", "sel")
 	if a != "id-a" || b != "id-b" {
 		t.Fatalf("%q %q", a, b)
 	}
-	s.SetSession("/a", "sel", "id-a2")
+	if err := s.SetSession("/a", "sel", "id-a2"); err != nil {
+		t.Fatal(err)
+	}
 	if a, _ = s.Session("/a", "sel"); a != "id-a2" {
 		t.Fatal(a)
 	}
-	s.DeleteSession("/a", "sel")
+	if err := s.DeleteSession("/a", "sel"); err != nil {
+		t.Fatal(err)
+	}
 	if a, _ = s.Session("/a", "sel"); a != "" {
 		t.Fatal(a)
 	}
@@ -164,8 +180,12 @@ func TestKV(t *testing.T) {
 	if v, err := s.Get("k"); v != "" || err != nil {
 		t.Fatalf("%q %v", v, err)
 	}
-	s.Set("k", "1")
-	s.Set("k", "2")
+	if err := s.Set("k", "1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Set("k", "2"); err != nil {
+		t.Fatal(err)
+	}
 	if v, _ := s.Get("k"); v != "2" {
 		t.Fatal(v)
 	}
@@ -177,12 +197,12 @@ func TestOpenTwice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s1.Close()
+	defer func() { _ = s1.Close() }()
 	s2, err := Open(p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s2.Close()
+	defer func() { _ = s2.Close() }()
 	if err := s1.Set("k", "v"); err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +218,7 @@ func TestFileModes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 	fi, err := os.Stat(p)
 	if err != nil || fi.Mode().Perm() != 0o600 {
 		t.Fatalf("file: %v %v", fi, err)
@@ -254,7 +274,9 @@ func TestChatFolders(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s.AddChatFolder("", "/none")
+	if err := s.AddChatFolder("", "/none"); err != nil {
+		t.Fatal(err)
+	}
 	got, err := s.ChatFolders("EPIC-1")
 	if err != nil || !reflect.DeepEqual(got, []string{"/b", "/a"}) {
 		t.Fatalf("got %v %v", got, err)

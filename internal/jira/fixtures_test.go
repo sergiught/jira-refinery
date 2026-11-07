@@ -27,10 +27,10 @@ func fixtureClient(t *testing.T, routes map[string]string) *Client {
 			if err != nil {
 				t.Error(err)
 			}
-			w.Write(b)
+			_, _ = w.Write(b)
 			return
 		}
-		w.Write([]byte(body))
+		_, _ = w.Write([]byte(body))
 	}))
 	t.Cleanup(srv.Close)
 	c := New(srv.URL, "me@example.com", "tok", srv.Client())

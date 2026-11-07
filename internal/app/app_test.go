@@ -40,7 +40,7 @@ func setup(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { st.Close() })
+	t.Cleanup(func() { _ = st.Close() })
 	hub := events.NewHub()
 	home := t.TempDir()
 	return &env{New(c, st, hub, Folders{Workspace: "/tmp/workspace", Home: home}), fake, st, hub, home}
@@ -382,13 +382,13 @@ type closingAPI struct {
 
 func (c closingAPI) CreateIssue(ctx context.Context, f jira.IssueFields) (string, error) {
 	k, err := c.JiraAPI.CreateIssue(ctx, f)
-	c.st.Close()
+	_ = c.st.Close()
 	return k, err
 }
 
 func (c closingAPI) UpdateIssue(ctx context.Context, k string, f jira.IssueFields) error {
 	err := c.JiraAPI.UpdateIssue(ctx, k, f)
-	c.st.Close()
+	_ = c.st.Close()
 	return err
 }
 

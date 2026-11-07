@@ -315,7 +315,7 @@ func TestSearchMalformedFieldsError(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := stubClient(t, func(w http.ResponseWriter, r *http.Request) {
-				fmt.Fprintf(w, `{"issues":[{"key":"PAY-1","fields":%s}],"isLast":true}`, fields)
+				_, _ = fmt.Fprintf(w, `{"issues":[{"key":"PAY-1","fields":%s}],"isLast":true}`, fields)
 			})
 			if _, err := c.Search(context.Background(), "x"); err == nil {
 				t.Fatal("want error")
@@ -327,10 +327,10 @@ func TestSearchMalformedFieldsError(t *testing.T) {
 func TestCreateMetaValuesKeyVariant(t *testing.T) {
 	c := stubClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/issuetypes") {
-			fmt.Fprint(w, `{"values":[{"id":"1","name":"Story","subtask":false},{"id":"2","name":"Sub","subtask":true}],"startAt":0,"total":2,"isLast":true}`)
+			_, _ = fmt.Fprint(w, `{"values":[{"id":"1","name":"Story","subtask":false},{"id":"2","name":"Sub","subtask":true}],"startAt":0,"total":2,"isLast":true}`)
 			return
 		}
-		fmt.Fprint(w, `{"values":[{"fieldId":"priority","allowedValues":[{"name":"High"}]},{"fieldId":"customfield_10050","allowedValues":[{"value":"M"}]}],"startAt":0,"total":2}`)
+		_, _ = fmt.Fprint(w, `{"values":[{"fieldId":"priority","allowedValues":[{"name":"High"}]},{"fieldId":"customfield_10050","allowedValues":[{"value":"M"}]}],"startAt":0,"total":2}`)
 	})
 	c.SetSizeField(SizeField{ID: "customfield_10050", Kind: "select"})
 	meta, err := c.CreateMeta(context.Background(), "PAY")

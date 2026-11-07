@@ -57,7 +57,7 @@ func setupHome(t *testing.T, home string) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { st.Close() })
+	t.Cleanup(func() { _ = st.Close() })
 	hub := events.NewHub()
 	svc := app.New(c, st, hub, app.Folders{Launch: "/tmp/folder", Home: home})
 	t.Cleanup(svc.Close)
@@ -81,8 +81,11 @@ func withoutCookie(r *http.Request) { r.Header.Del("Cookie") }
 func header(k, v string) opt        { return func(r *http.Request) { r.Header.Set(k, v) } }
 func host(h string) opt             { return func(r *http.Request) { r.Host = h } }
 
+// response is a fully-read http.Response; do closes the body before returning.
+type response struct{ *http.Response }
+
 // do sends a request with the auth cookie by default.
-func (e *env) do(t *testing.T, method, path, body string, opts ...opt) (*http.Response, string) {
+func (e *env) do(t *testing.T, method, path, body string, opts ...opt) (response, string) {
 	t.Helper()
 	req, err := http.NewRequest(method, e.srv.URL+path, strings.NewReader(body))
 	if err != nil {
@@ -96,9 +99,9 @@ func (e *env) do(t *testing.T, method, path, body string, opts ...opt) (*http.Re
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	b, _ := io.ReadAll(resp.Body)
-	return resp, string(b)
+	return response{resp}, string(b)
 }
 
 func TestAuthCookieFlow(t *testing.T) {
@@ -309,7 +312,9 @@ func TestPushEditLossyReturns409WithUnsupported(t *testing.T) {
 		Code        string
 		Unsupported []string
 	}
-	json.Unmarshal([]byte(body), &out)
+	if err := json.Unmarshal([]byte(body), &out); err != nil {
+		t.Fatal(err)
+	}
 	if resp.StatusCode != 409 || out.Code != "lossy" || len(out.Unsupported) != 1 || out.Unsupported[0] != "fancyWidget" {
 		t.Fatalf("%d %s", resp.StatusCode, body)
 	}
@@ -355,7 +360,7 @@ func TestSSEDeliversEvent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if ct := resp.Header.Get("Content-Type"); ct != "text/event-stream" || resp.Header.Get("Cache-Control") != "no-cache" {
 		t.Fatalf("headers %v", resp.Header)
 	}
@@ -383,7 +388,7 @@ func TestSSEPing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	sc := bufio.NewScanner(resp.Body)
 	if !sc.Scan() || sc.Text() != ": ping" {
 		t.Fatalf("line = %q", sc.Text())
