@@ -30,7 +30,7 @@ GITLEAKS := $(GO_BIN)/gitleaks-$(GITLEAKS_VERSION)
 # $(call install-tool,<target path>,<module>,<version>)
 define install-tool
 	@echo "Installing $(2)@$(3)..."
-	@tmp=$$(mktemp -d) && GOBIN="$$tmp" go install $(2)@$(3) && mv "$$tmp"/* $(1) && rmdir "$$tmp"
+	@mkdir -p "$(GO_BIN)" && tmp=$$(mktemp -d "$(GO_BIN)/.tmp.XXXXXX") && trap 'rm -rf "$$tmp"' EXIT && GOBIN="$$tmp" go install $(2)@$(3) && mv "$$tmp"/* $(1)
 endef
 
 $(GOLANGCI_LINT):
@@ -45,7 +45,7 @@ $(GOFUMPT):
 $(GITLEAKS):
 	$(call install-tool,$@,github.com/zricethezav/gitleaks/v8,$(GITLEAKS_VERSION))
 
-.PHONY: help build run test lint fmt audit secrets clean
+.PHONY: help build run test lint format audit secrets clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -62,7 +62,7 @@ test: ## Run tests with the race detector
 lint: $(GOLANGCI_LINT) ## Run golangci-lint
 	$(GOLANGCI_LINT) run -v ./...
 
-fmt: $(GOFUMPT) ## Format code with gofumpt
+format: $(GOFUMPT) ## Format code with gofumpt
 	$(GOFUMPT) -l -w .
 
 audit: $(GOVULNCHECK) ## Scan dependencies for known vulnerabilities
