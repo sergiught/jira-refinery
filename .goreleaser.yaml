@@ -1,0 +1,57 @@
+version: 2
+
+project_name: refinery
+
+before:
+  hooks:
+    - ./scripts/completions.sh
+
+builds:
+  - id: refinery
+    main: ./cmd/refinery
+    binary: refinery
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      - -X github.com/sergiught/jira-refinery/internal/build.Version={{.Version}}
+      - -X github.com/sergiught/jira-refinery/internal/build.Commit={{.ShortCommit}}
+      - -X github.com/sergiught/jira-refinery/internal/build.Date={{.CommitDate}}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - NOTICE.txt
+      - README.md
+      - completions/*
+
+checksum:
+  name_template: checksums.txt
+
+signs:
+  - cmd: cosign
+    artifacts: checksum
+    signature: "${artifact}.sig"
+    certificate: "${artifact}.pem"
+    args:
+      - sign-blob
+      - --output-certificate=${certificate}
+      - --output-signature=${signature}
+      - ${artifact}
+      - --yes
+
+release:
+  github:
+    owner: sergiught
+    name: jira-refinery
+  mode: keep-existing
+
+changelog:
+  disable: true
