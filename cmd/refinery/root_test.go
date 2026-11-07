@@ -1,11 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/sergiught/jira-refinery/internal/build"
 )
 
 func TestRootFlags(t *testing.T) {
@@ -45,5 +48,32 @@ func TestLoadConfigCreatesTemplate(t *testing.T) {
 	cfg, err := loadConfig(path)
 	if err == nil || !strings.Contains(err.Error(), "template placeholder") || cfg != nil {
 		t.Fatalf("second call: cfg=%v err=%v", cfg, err)
+	}
+}
+
+func TestRootVersionFlag(t *testing.T) {
+	cmd := newRootCmd()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	cmd.SetArgs([]string{"--version"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), build.String()) {
+		t.Fatalf("output %q does not contain %q", out.String(), build.String())
+	}
+}
+
+func TestVersionSubcommand(t *testing.T) {
+	cmd := newRootCmd()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"version"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if want := "refinery " + build.String() + "\n"; out.String() != want {
+		t.Fatalf("got %q, want %q", out.String(), want)
 	}
 }

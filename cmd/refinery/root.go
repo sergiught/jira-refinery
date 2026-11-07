@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/log"
 	"github.com/spf13/cobra"
 
+	"github.com/sergiught/jira-refinery/internal/build"
 	"github.com/sergiught/jira-refinery/internal/config"
 )
 
@@ -54,6 +55,7 @@ func newRootCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:           "refinery",
 		Short:         "A local web UI over JIRA Cloud",
+		Version:       build.String(),
 		Args:          cobra.NoArgs,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -65,6 +67,14 @@ func newRootCmd() *cobra.Command {
 	cmd.Flags().IntVar(&port, "port", 0, "port to listen on (0 = random)")
 	cmd.Flags().BoolVar(&noOpen, "no-open", false, "do not open the browser")
 	cmd.AddCommand(newAuthCmd())
+	cmd.AddCommand(&cobra.Command{
+		Use:   "version",
+		Short: "Print version information",
+		Args:  cobra.NoArgs,
+		Run: func(cmd *cobra.Command, _ []string) {
+			fmt.Fprintf(cmd.OutOrStdout(), "refinery %s\n", build.String())
+		},
+	})
 	return cmd
 }
 
