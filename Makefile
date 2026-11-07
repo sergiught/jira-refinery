@@ -9,7 +9,7 @@ BUILD_DIR := $(CURDIR)/dist
 GO_BIN := $(shell go env GOPATH)/bin
 
 BUILD_INFO_PKG := github.com/sergiught/jira-refinery/internal/build
-GO_LINKER_FLAGS := -X '$(BUILD_INFO_PKG).Version=dev' -X '$(BUILD_INFO_PKG).Commit=$(shell git rev-parse --short HEAD)' -X '$(BUILD_INFO_PKG).Date=$(shell date -u +%Y-%m-%dT%H:%M:%SZ)'
+GO_LINKER_FLAGS := -X '$(BUILD_INFO_PKG).Commit=$(shell git rev-parse --short HEAD)' -X '$(BUILD_INFO_PKG).Date=$(shell date -u +%Y-%m-%dT%H:%M:%SZ)'
 
 DIR ?= $(CURDIR)
 PORT ?= 0
