@@ -108,6 +108,8 @@ type Fake struct {
 	FailJQL map[string]int
 	// FailUpdate makes PUT /rest/api/3/issue/{key} for a key fail with that HTTP status.
 	FailUpdate map[string]int
+	// FailGet makes GET /rest/api/3/issue/{key} for a key fail with that HTTP status.
+	FailGet map[string]int
 
 	requests   []RecordedRequest
 	failAll    int
@@ -716,6 +718,10 @@ func (f *Fake) isSubtask(typeName string) bool {
 func (f *Fake) handleIssue(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if st := f.FailGet[r.PathValue("key")]; st != 0 {
+		writeJSON(w, st, map[string]any{"errorMessages": []string{"get failed"}})
+		return
+	}
 	i, ok := f.Issues[r.PathValue("key")]
 	if !ok {
 		notFound(w)
@@ -840,6 +846,7 @@ func (f *Fake) handleCreate(w http.ResponseWriter, r *http.Request) {
 	key := proj.Key + "-" + strconv.Itoa(n+1)
 	i := &FakeIssue{Key: key, Status: "To Do", StatusCategory: "new", Rank: len(f.Issues)}
 	f.applyFields(i, b.Fields)
+	i.Created = i.Updated
 	f.Issues[key] = i
 	writeJSON(w, 201, map[string]any{"id": strconv.Itoa(10000 + len(f.Issues)), "key": key, "self": "/rest/api/3/issue/" + key})
 }

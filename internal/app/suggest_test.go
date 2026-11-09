@@ -92,8 +92,14 @@ func TestSuggestBatchesAndSaves(t *testing.T) {
 			}
 		}
 	}
-	if sg, _ := e.st.Suggestions(1); len(sg) != 4 {
-		t.Fatalf("suggestions = %d", len(sg))
+	sgs, _ := e.st.Suggestions(1)
+	if len(sgs) != 4 {
+		t.Fatalf("suggestions = %d", len(sgs))
+	}
+	for _, x := range sgs {
+		if x.CreatedAt.IsZero() {
+			t.Fatalf("suggestion %d has zero CreatedAt", x.ID)
+		}
 	}
 }
 

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -232,6 +233,34 @@ func TestPushEpicDraftAttaches(t *testing.T) {
 	}
 	if d, _ := e.st.Draft(id); d != nil {
 		t.Fatal("draft not deleted")
+	}
+}
+
+func TestPushEpicDraftAttachesWhenRefetchFails(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	id := epicDraft(t, e, "PAY-17")
+	next := 0
+	for k := range e.fake.Issues {
+		var n int
+		if _, err := fmt.Sscanf(k, "PAY-%d", &n); err == nil && n > next {
+			next = n
+		}
+	}
+	epic := fmt.Sprintf("PAY-%d", next+1)
+	e.fake.FailGet = map[string]int{epic: 500}
+	k, err := e.svc.PushDraft(context.Background(), id)
+	if k != epic {
+		t.Fatalf("key = %q, want %q", k, epic)
+	}
+	if err == nil {
+		t.Fatal("want refetch warning")
+	}
+	if got := e.fake.Issues["PAY-17"].ParentKey; got != epic {
+		t.Fatalf("PAY-17 parent = %q", got)
+	}
+	if !slices.Contains(rowKeys(t, e, epic), "PAY-17") {
+		t.Fatal("PAY-17 not under new epic")
 	}
 }
 

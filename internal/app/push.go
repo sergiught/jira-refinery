@@ -168,11 +168,8 @@ func (s *Service) pushNoEpicDraft(ctx context.Context, id int64, d *store.Draft)
 // tickets to it. The created epic is never deleted, even if attaches fail.
 func (s *Service) finishEpicPush(ctx context.Context, id int64, epicKey string, d *store.Draft, det jira.IssueDetail, fetchErr, delErr error) (string, error) {
 	if fetchErr != nil {
-		s.publish("draft.pushed", map[string]any{"id": id, "key": epicKey})
-		if delErr != nil {
-			return epicKey, delErr
-		}
-		return epicKey, s.wrap(fetchErr)
+		// The epic exists in JIRA: register what we know so its tickets still attach.
+		det.Issue = jira.Issue{Key: epicKey, Summary: d.Summary, ProjectKey: d.ProjectKey, IssueType: "Epic"}
 	}
 	s.mu.Lock()
 	if _, ok := s.c.hasEpic(epicKey); !ok {
@@ -187,6 +184,8 @@ func (s *Service) finishEpicPush(ctx context.Context, id int64, epicKey string, 
 		return epicKey, err
 	case delErr != nil:
 		return epicKey, delErr
+	case fetchErr != nil:
+		return epicKey, s.wrap(fetchErr)
 	case len(res.Failed)+len(res.Dropped) > 0:
 		return epicKey, &AttachError{Result: res}
 	}

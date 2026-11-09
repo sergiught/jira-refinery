@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/log"
 
@@ -203,6 +204,7 @@ func (s *Service) suggestBatch(ctx context.Context, r ClaudeRunner, boardID int,
 		return fmt.Errorf("parse suggestions result: %w", err)
 	}
 	var save []store.Suggestion
+	now := time.Now().UTC()
 	for _, sg := range out.Suggestions {
 		switch sg.Kind {
 		case "existing":
@@ -216,7 +218,7 @@ func (s *Service) suggestBatch(ctx context.Context, r ClaudeRunner, boardID int,
 		default:
 			continue
 		}
-		x := store.Suggestion{BoardID: boardID, Kind: sg.Kind, Reason: sg.Reason}
+		x := store.Suggestion{BoardID: boardID, Kind: sg.Kind, Reason: sg.Reason, CreatedAt: now}
 		if sg.Kind == "existing" {
 			x.EpicKey = sg.EpicKey
 		} else {
