@@ -635,3 +635,176 @@ func TestProposeEditAPIKeepsPending(t *testing.T) {
 		t.Fatalf("%+v", ed.Proposed)
 	}
 }
+
+// emptySuggestRunner answers every batch with no suggestions.
+type emptySuggestRunner struct{}
+
+func (emptySuggestRunner) Run(context.Context, claude.Request, func(claude.Event)) (claude.Result, error) {
+	return claude.Result{Structured: []byte(`{"suggestions":[]}`)}, nil
+}
+
+func TestNoEpicRoute(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	resp, body := e.do(t, "GET", "/api/noepic", "")
+	var out struct{ Rows []json.RawMessage }
+	if resp.StatusCode != 200 || json.Unmarshal([]byte(body), &out) != nil || len(out.Rows) != 6 {
+		t.Fatalf("noepic: %d %s", resp.StatusCode, body)
+	}
+}
+
+func TestAttachRoute(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	resp, body := e.do(t, "POST", "/api/noepic/attach", `{"keys":["PAY-17"],"epic":"PAY-1"}`)
+	var out struct{ Added []string }
+	if resp.StatusCode != 200 || json.Unmarshal([]byte(body), &out) != nil || len(out.Added) != 1 || out.Added[0] != "PAY-17" {
+		t.Fatalf("attach: %d %s", resp.StatusCode, body)
+	}
+}
+
+func TestAttachRouteBadEpic(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	if resp, body := e.do(t, "POST", "/api/noepic/attach", `{"keys":["PAY-17"],"epic":"NOPE-1"}`); resp.StatusCode != 400 {
+		t.Fatalf("bad epic: %d %s", resp.StatusCode, body)
+	}
+	if resp, body := e.do(t, "POST", "/api/noepic/attach", `{"keys":[],"epic":"PAY-1"}`); resp.StatusCode != 400 {
+		t.Fatalf("no keys: %d %s", resp.StatusCode, body)
+	}
+}
+
+func TestAssessKeysRoute(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	e.svc.SetRunner(&blockRunner{release: make(chan struct{})})
+	resp, body := e.do(t, "POST", "/api/assess", `{"keys":["PAY-17"]}`)
+	if resp.StatusCode != 202 {
+		t.Fatalf("assess keys: %d %s", resp.StatusCode, body)
+	}
+	_, body = e.do(t, "GET", "/api/assess/status", "")
+	if !strings.Contains(body, `"_noepic"`) {
+		t.Fatalf("status: %s", body)
+	}
+}
+
+func TestSuggestRoutes(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	e.svc.SetRunner(emptySuggestRunner{})
+	if resp, body := e.do(t, "POST", "/api/suggest", `{"keys":[]}`); resp.StatusCode != 400 {
+		t.Fatalf("empty: %d %s", resp.StatusCode, body)
+	}
+	if resp, body := e.do(t, "POST", "/api/suggest", `{"keys":["PAY-17","PAY-18"]}`); resp.StatusCode != 202 {
+		t.Fatalf("suggest: %d %s", resp.StatusCode, body)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		_, body := e.do(t, "GET", "/api/suggest/status", "")
+		var p struct{ State string }
+		_ = json.Unmarshal([]byte(body), &p)
+		if p.State == "done" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("suggest never finished: %s", body)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	resp, body := e.do(t, "GET", "/api/suggestions", "")
+	if resp.StatusCode != 200 || !strings.HasPrefix(body, "[") {
+		t.Fatalf("suggestions: %d %s", resp.StatusCode, body)
+	}
+	if resp, _ := e.do(t, "POST", "/api/suggest/cancel", ""); resp.StatusCode != 200 {
+		t.Fatalf("cancel: %d", resp.StatusCode)
+	}
+}
+
+func TestSuggestionsEmptyIsArray(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	resp, body := e.do(t, "GET", "/api/suggestions", "")
+	if resp.StatusCode != 200 || strings.TrimSpace(body) != "[]" {
+		t.Fatalf("empty: %d %q", resp.StatusCode, body)
+	}
+}
+
+func TestDismissSuggestionRoute(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	if resp, _ := e.do(t, "DELETE", "/api/suggestions/abc", ""); resp.StatusCode != 400 {
+		t.Fatalf("bad id: %d", resp.StatusCode)
+	}
+	if resp, _ := e.do(t, "DELETE", "/api/suggestions/999", ""); resp.StatusCode != 404 {
+		t.Fatalf("unknown id: %d", resp.StatusCode)
+	}
+}
+
+func TestMetaHasProjects(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	_, body := e.do(t, "GET", "/api/meta", "")
+	var m struct {
+		Projects   []string `json:"projects"`
+		EpicTypeID string   `json:"epic_type_id"`
+	}
+	if err := json.Unmarshal([]byte(body), &m); err != nil || len(m.Projects) != 1 || m.Projects[0] != "PAY" || m.EpicTypeID != "10000" {
+		t.Fatalf("meta: %s", body)
+	}
+}
+
+func TestPushEpicDraftPartialRoute(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	if resp, body := e.do(t, "POST", "/api/noepic/attach", `{"keys":["PAY-17"],"epic":"PAY-1"}`); resp.StatusCode != 200 {
+		t.Fatalf("attach: %d %s", resp.StatusCode, body)
+	}
+	resp, body := e.do(t, "POST", "/api/drafts", `{"Summary":"Epic","Kind":"epic","TicketKeys":["PAY-17","PAY-18"]}`)
+	var c struct{ ID int64 }
+	if resp.StatusCode != 201 || json.Unmarshal([]byte(body), &c) != nil {
+		t.Fatalf("create: %d %s", resp.StatusCode, body)
+	}
+	resp, body = e.do(t, "POST", "/api/drafts/"+itoa(c.ID)+"/push", "")
+	var out struct {
+		Key     string
+		Warning string
+		Result  struct{ Dropped map[string]string }
+	}
+	if resp.StatusCode != 200 || json.Unmarshal([]byte(body), &out) != nil || out.Key == "" || out.Warning == "" || len(out.Result.Dropped) != 1 {
+		t.Fatalf("push: %d %s", resp.StatusCode, body)
+	}
+}
+
+func TestCreateNoEpicDraftRoute(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	resp, body := e.do(t, "POST", "/api/drafts", `{"ProjectKey":"PAY","Summary":"x"}`)
+	var c struct{ ID int64 }
+	if resp.StatusCode != 201 || json.Unmarshal([]byte(body), &c) != nil {
+		t.Fatalf("create: %d %s", resp.StatusCode, body)
+	}
+	_, body = e.do(t, "GET", "/api/drafts/"+itoa(c.ID), "")
+	var d struct{ EpicKey, ProjectKey string }
+	if err := json.Unmarshal([]byte(body), &d); err != nil || d.EpicKey != "" || d.ProjectKey != "PAY" {
+		t.Fatalf("draft: %s", body)
+	}
+}
+
+func TestNoEpicWritesRejectCrossOrigin(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	for _, r := range [][2]string{
+		{"POST", "/api/noepic/attach"},
+		{"POST", "/api/noepic/epic-text"},
+		{"POST", "/api/suggest"},
+		{"POST", "/api/suggest/cancel"},
+		{"DELETE", "/api/suggestions/1"},
+	} {
+		if resp, _ := e.do(t, r[0], r[1], "{}", header("Origin", "http://evil.com")); resp.StatusCode != 403 {
+			t.Errorf("%s %s cross-origin: %d", r[0], r[1], resp.StatusCode)
+		}
+		if resp, _ := e.do(t, r[0], r[1], "{}", withoutCookie); resp.StatusCode != 401 {
+			t.Errorf("%s %s no cookie: %d", r[0], r[1], resp.StatusCode)
+		}
+	}
+}

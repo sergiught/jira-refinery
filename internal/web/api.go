@@ -147,7 +147,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	}))
 	mux.HandleFunc("GET /api/meta", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
 		m := s.svc.Meta()
-		return 200, map[string]any{"issue_types": s.svc.IssueTypes(), "sizes": m.Sizes, "priorities": m.Priorities}, nil
+		return 200, map[string]any{"issue_types": s.svc.IssueTypes(), "sizes": m.Sizes, "priorities": m.Priorities, "projects": s.svc.Projects(), "epic_type_id": s.svc.EpicTypeID()}, nil
 	}))
 
 	mux.HandleFunc("GET /api/drafts/{id}", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
@@ -194,9 +194,13 @@ func (s *server) routes(mux *http.ServeMux) {
 		key, err := s.svc.PushDraft(context.WithoutCancel(r.Context()), id) // a browser disconnect must not abort a JIRA write mid-flight (retry could duplicate)
 		if key != "" {
 			// The issue exists in JIRA; only local cleanup failed.
-			out := map[string]string{"key": key}
+			out := map[string]any{"key": key}
 			if err != nil {
 				out["warning"] = err.Error()
+				var ae *app.AttachError
+				if errors.As(err, &ae) {
+					out["result"] = ae.Result
+				}
 			}
 			return 200, out, nil
 		}
@@ -285,15 +289,18 @@ func (s *server) routes(mux *http.ServeMux) {
 
 	mux.HandleFunc("POST /api/assess", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
 		var in struct {
-			Issue              string `json:"issue"`
-			Epic               string `json:"epic"`
-			OnlyMissingOrStale bool   `json:"only_missing_or_stale"`
+			Keys               []string `json:"keys"`
+			Issue              string   `json:"issue"`
+			Epic               string   `json:"epic"`
+			OnlyMissingOrStale bool     `json:"only_missing_or_stale"`
 		}
 		if err := decode(w, r, &in); err != nil {
 			return 0, nil, err
 		}
 		var err error
-		if in.Issue != "" {
+		if len(in.Keys) > 0 {
+			err = s.svc.AssessNoEpic(in.Keys)
+		} else if in.Issue != "" {
 			err = s.svc.AssessIssue(in.Issue)
 		} else if in.Epic != "" {
 			err = s.svc.AssessEpic(in.Epic, in.OnlyMissingOrStale)
@@ -311,5 +318,74 @@ func (s *server) routes(mux *http.ServeMux) {
 	}))
 	mux.HandleFunc("GET /api/assess/status", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
 		return 200, s.svc.AssessStatus(), nil
+	}))
+
+	mux.HandleFunc("GET /api/noepic", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		rows, err := s.svc.NoEpicRows()
+		if err != nil {
+			return 0, nil, err
+		}
+		return 200, map[string]any{"rows": rows}, nil
+	}))
+	mux.HandleFunc("POST /api/noepic/attach", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		var in struct {
+			Keys []string `json:"keys"`
+			Epic string   `json:"epic"`
+		}
+		if err := decode(w, r, &in); err != nil {
+			return 0, nil, err
+		}
+		if len(in.Keys) == 0 {
+			return 0, nil, badRequestError{"no tickets selected"}
+		}
+		// a browser disconnect must not abort JIRA writes mid-flight
+		res, err := s.svc.AttachToEpic(context.WithoutCancel(r.Context()), in.Keys, in.Epic)
+		if err != nil {
+			return 0, nil, err
+		}
+		return 200, res, nil
+	}))
+	mux.HandleFunc("POST /api/noepic/epic-text", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		var in struct {
+			Keys []string `json:"keys"`
+		}
+		if err := decode(w, r, &in); err != nil {
+			return 0, nil, err
+		}
+		v, err := s.svc.DraftEpicText(r.Context(), in.Keys)
+		if err != nil {
+			return 0, nil, err
+		}
+		return 200, v, nil
+	}))
+	mux.HandleFunc("POST /api/suggest", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		var in struct {
+			Keys []string `json:"keys"`
+		}
+		if err := decode(w, r, &in); err != nil {
+			return 0, nil, err
+		}
+		return 202, nil, s.svc.SuggestGroups(in.Keys)
+	}))
+	mux.HandleFunc("POST /api/suggest/cancel", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		s.svc.CancelSuggest()
+		return 200, nil, nil
+	}))
+	mux.HandleFunc("GET /api/suggest/status", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		return 200, s.svc.SuggestStatus(), nil
+	}))
+	mux.HandleFunc("GET /api/suggestions", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		v, err := s.svc.Suggestions()
+		if err != nil {
+			return 0, nil, err
+		}
+		return 200, v, nil
+	}))
+	mux.HandleFunc("DELETE /api/suggestions/{id}", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		id, err := pathID(r)
+		if err != nil {
+			return 0, nil, err
+		}
+		return 200, nil, s.svc.DismissSuggestion(id)
 	}))
 }
