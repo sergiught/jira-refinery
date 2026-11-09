@@ -3,6 +3,7 @@ import { el, clear, icon, toast } from "./dom.js";
 import { state, set } from "./state.js";
 import { loadTickets } from "./tickets.js";
 import { loadEpics } from "./epics.js";
+import { attachErrors } from "./attach.js";
 
 const pane = () => document.getElementById("detail-pane");
 let seq = 0;
@@ -135,8 +136,20 @@ export async function renderDraft() {
       const r = await api.post("/api/drafts/" + id + "/push");
       if (isEpic) {
         const res = r.result;
-        const msg = res ? (res.added || []).length + " of " + ((res.added || []).length + Object.keys(res.failed || {}).length) + " added" : "";
-        toast("Created " + r.key + (msg ? ": " + msg : "") + (r.warning ? " (" + r.warning + ")" : ""), "draft", !!r.warning);
+        let msg = "";
+        let bad = !!r.warning;
+        if (res) {
+          const added = (res.added || []).length;
+          const failed = Object.entries(res.failed || {});
+          const dropped = Object.entries(res.dropped || {});
+          for (const [k, m] of failed) attachErrors.set(k, m);
+          for (const k of res.added || []) attachErrors.delete(k);
+          msg = added + " of " + (added + failed.length + dropped.length) + " added";
+          if (failed.length) msg += "; failed " + failed.map(([k, m]) => k + " (" + m + ")").join(", ");
+          if (dropped.length) msg += "; skipped " + dropped.map(([k, m]) => k + " (" + m + ")").join(", ");
+          bad = bad || failed.length > 0;
+        }
+        toast("Created " + r.key + (msg ? ": " + msg : "") + (r.warning ? " (" + r.warning + ")" : ""), "draft", bad);
         set({ draftId: null, ticketKey: null, view: "epics", epicKey: r.key });
         loadEpics().catch(() => {});
         loadTickets().catch(() => {});
