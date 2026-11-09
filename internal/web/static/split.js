@@ -105,7 +105,7 @@ function result(key, parent, prop, issueTypeId, replacesDesc) {
     let n = 0;
     try {
       for (const r of chosen) {
-        await api.post("/api/drafts", { EpicKey: parent, Summary: r.p.summary, DescriptionMD: r.p.description_md, Size: r.p.size, IssueTypeID: issueTypeId, Priority: "" });
+        await api.post("/api/drafts", { EpicKey: parent, ProjectKey: parent ? "" : key.slice(0, key.lastIndexOf("-")), Summary: r.p.summary, DescriptionMD: r.p.description_md, Size: r.p.size, IssueTypeID: issueTypeId, Priority: "" });
         n++;
         total++;
       }

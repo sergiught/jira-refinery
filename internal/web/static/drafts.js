@@ -29,8 +29,10 @@ export async function renderDraft() {
   // "new" is a blank draft that exists only in this form until the first Save or Push.
   let id = state.draftId === "new" ? null : state.draftId;
   let d, meta;
+  const prefill = id ? null : state.epicPrefill; // one-shot seed for a new draft (No epic view)
+  if (prefill) state.epicPrefill = null;
   try {
-    [d, meta] = await Promise.all([id ? api.get("/api/drafts/" + id) : { EpicKey: state.epicKey }, api.get("/api/meta")]);
+    [d, meta] = await Promise.all([id ? api.get("/api/drafts/" + id) : prefill ? { ...prefill } : { EpicKey: state.epicKey }, api.get("/api/meta")]);
   } catch (e) {
     if (my !== seq) return;
     const p = clear(pane());
@@ -58,6 +60,15 @@ export async function renderDraft() {
   const size = selectField("d-size", "Size", t.Sizes || [], d.Size, true);
   const desc = el("textarea", { class: "textarea draft-desc", attrs: { id: "d-desc" } });
   desc.value = d.DescriptionMD || "";
+  // A no-epic draft belongs to a project: pick it when the board has several.
+  const projects = (meta && meta.projects) || [];
+  const noEpic = d.EpicKey === "";
+  let project = d.ProjectKey || projects[0] || "";
+  let projectSel = null;
+  if (noEpic && projects.length > 1) {
+    projectSel = selectField("d-proj", "Project", projects, project, false);
+    project = projectSel.value;
+  }
   const controls = { summary, size, priority: prio, type, description: desc };
 
   const errMsg = el("span");
@@ -77,7 +88,7 @@ export async function renderDraft() {
 
   const save = async () => {
     const body = {
-      EpicKey: d.EpicKey, IssueTypeID: type.value, Summary: summary.value,
+      EpicKey: d.EpicKey, ProjectKey: noEpic ? project : d.ProjectKey || "", Kind: d.Kind || "", TicketKeys: d.TicketKeys || [], IssueTypeID: type.value, Summary: summary.value,
       DescriptionMD: desc.value, Priority: prio.value, Size: size.value,
     };
     if (id) return api.put("/api/drafts/" + id, body);
@@ -99,6 +110,8 @@ export async function renderDraft() {
     });
     return b;
   };
+  const hintText = () => "Creates a new ticket in " + (noEpic ? project + " with no epic" : d.EpicKey) + ".";
+  const hint = el("span", { class: "actions__hint", text: hintText() });
   const bar = el("div", { class: "formbar" }, [
     btn("", null, "Save", "draft-save", async () => {
       await save();
@@ -113,7 +126,7 @@ export async function renderDraft() {
       set({ draftId: null, ticketKey: r.key });
       loadTickets().catch(() => {});
     }),
-    el("span", { class: "actions__hint", text: "Creates a new ticket in " + d.EpicKey + "." }),
+    hint,
     el("span", { class: "formbar__sp" }),
     btn("btn--danger", "x", "Discard draft", "draft-discard", async () => {
       if (!window.confirm("Discard this draft?")) return;
@@ -129,7 +142,7 @@ export async function renderDraft() {
       icon("pencil", "ty"),
       el("span", { class: "chip chip--draft", text: "DRAFT" }),
       el("span", { class: "meta__l dhead__type", text: "New ticket in" }),
-      el("span", { class: "key key--accent", text: d.EpicKey }),
+      el("span", { class: "key key--accent", text: noEpic ? project + " \u00b7 no epic" : d.EpicKey }),
     ]),
     el("h1", { class: "dtitle", text: d.Summary || "Draft ticket" }),
     el("div", { class: "meta" }, [el("span", { class: "meta__i" }, [icon("sparkle", "ic--sm tone-accent"), text("Not in JIRA yet.")])]),
@@ -141,10 +154,16 @@ export async function renderDraft() {
     el("div", { class: "dbody" }, [
       err,
       el("div", { class: "draft-row draft-row--top" }, [field("d-type", "Type", type), field("d-sum", "Summary", summary)]),
+      projectSel ? field("d-proj", "Project", projectSel) : null,
       field("d-desc", "Description", desc, "Markdown \u00b7 converted to JIRA format on push"),
       el("div", { class: "draft-row draft-row--bottom" }, [field("d-pri", "Priority", prio), field("d-size", "Size", size)]),
       bar,
     ]),
   );
+  if (projectSel)
+    projectSel.addEventListener("change", () => {
+      project = projectSel.value;
+      hint.textContent = hintText();
+    });
   if (!id) summary.focus();
 }
