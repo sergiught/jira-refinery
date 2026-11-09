@@ -191,6 +191,14 @@ func TestCreateDraftToolNoEpic(t *testing.T) {
 	}
 }
 
+func TestCreateDraftToolUnknownProject(t *testing.T) {
+	e := setupOpen(t)
+	res := e.call(t, "create_draft", map[string]any{"summary": "x", "description_md": "y", "project_key": "ZZZ"})
+	if !res.IsError {
+		t.Fatal("expected tool error")
+	}
+}
+
 func TestCreateDraftBadSizeIsToolError(t *testing.T) {
 	e := setupOpen(t)
 	res := e.call(t, "create_draft", map[string]any{"epic_key": "PAY-3", "summary": "x", "description_md": "y", "size": "HUGE"})

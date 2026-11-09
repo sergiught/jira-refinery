@@ -158,3 +158,11 @@ func TestProposeDescriptionMerges(t *testing.T) {
 		t.Fatalf("base changed: %+v vs %+v", after, before)
 	}
 }
+
+func TestSplitRejectsEpicIssue(t *testing.T) {
+	e := withRunner(t, splitRunner(splitJSON(piece("A", "S"), piece("B", "M"))))
+	_, err := e.svc.SplitTicket(context.Background(), "PAY-1")
+	if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "ticket has no parent epic") {
+		t.Fatalf("err = %v", err)
+	}
+}

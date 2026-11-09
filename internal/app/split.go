@@ -49,13 +49,19 @@ func (s *Service) SplitTicket(ctx context.Context, key string) (SplitProposal, e
 	if err != nil {
 		return SplitProposal{}, err
 	}
-	if v.Detail.ParentKey != "" {
-		s.mu.Lock()
-		_, onBoard := s.c.hasEpic(v.Detail.ParentKey)
-		s.mu.Unlock()
-		if !onBoard {
-			return SplitProposal{}, fmt.Errorf("%w: ticket's parent epic not on board", ErrValidation)
-		}
+	s.mu.Lock()
+	var ok bool
+	if v.Detail.ParentKey == "" {
+		ok = s.c.noEpicIndex(key) >= 0
+	} else {
+		_, ok = s.c.hasEpic(v.Detail.ParentKey)
+	}
+	s.mu.Unlock()
+	if v.Detail.ParentKey == "" && !ok {
+		return SplitProposal{}, fmt.Errorf("%w: ticket has no parent epic", ErrValidation)
+	}
+	if !ok {
+		return SplitProposal{}, fmt.Errorf("%w: ticket's parent epic not on board", ErrValidation)
 	}
 	sizes := s.Meta().Sizes
 	fence := "```"

@@ -591,6 +591,9 @@ func TestSplitAPI(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &p); err != nil || len(p.Pieces) != 2 || p.TrimmedDescriptionMD != "t" {
 		t.Fatalf("%v %+v", err, p)
 	}
+	if resp, body := e.do(t, "POST", "/api/tickets/PAY-1/split", ""); resp.StatusCode != 400 {
+		t.Fatalf("no parent: %d %s", resp.StatusCode, body)
+	}
 	if resp, body := e.do(t, "POST", "/api/tickets/PAY-17/split", ""); resp.StatusCode != 200 {
 		t.Fatalf("no epic: %d %s", resp.StatusCode, body)
 	}
