@@ -67,6 +67,9 @@ type Service struct {
 	active      map[string]context.CancelFunc // epics being assessed
 	allCancel   context.CancelFunc            // non-nil while an assess-all runs
 	progress    map[string]EpicProgress
+
+	suggestCancel context.CancelFunc // non-nil while suggest-groups runs
+	suggest       SuggestProgress
 }
 
 // Folders configures code-folder handling: Launch is the run-only launch
