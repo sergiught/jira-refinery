@@ -70,6 +70,7 @@ type Service struct {
 
 	suggestCancel context.CancelFunc // non-nil while suggest-groups runs
 	suggest       SuggestProgress
+	suggestRun    uint64 // bumped per run; only the current run may set state
 }
 
 // Folders configures code-folder handling: Launch is the run-only launch

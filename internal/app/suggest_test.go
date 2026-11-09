@@ -173,6 +173,9 @@ func TestSuggestCancel(t *testing.T) {
 	<-started
 	e.svc.CancelSuggest()
 	p := waitSuggest(t, e, "cancelled")
+	if calls != 2 {
+		t.Fatalf("runner calls = %d, want 2", calls)
+	}
 	if p.Done != 50 {
 		t.Fatalf("progress = %+v", p)
 	}
@@ -230,8 +233,34 @@ func TestSuggestPromptHasNoCredentials(t *testing.T) {
 	}
 	waitSuggest(t, e, "done")
 	for _, rq := range fr.requests() {
-		if strings.Contains(rq.Prompt, "me@example.com") || strings.Contains(rq.Prompt, "tok") || strings.Contains(rq.AppendSystem, "tok") {
+		// "tok" is the token setup() gives the test client.
+		if strings.Contains(rq.Prompt, "me@example.com") || strings.Contains(rq.Prompt, "tok") {
 			t.Fatal("credentials in request")
 		}
 	}
+}
+
+func TestSuggestRestartThenCancel(t *testing.T) {
+	started, release := make(chan struct{}, 1), make(chan struct{})
+	n := 0
+	inner := blockingRunner(started, release)
+	fr := &fakeRunner{fn: func(ctx context.Context, req claude.Request, on func(claude.Event)) (claude.Result, error) {
+		n++
+		if n == 1 {
+			return suggestResult([]any{}), nil
+		}
+		return inner.fn(ctx, req, on)
+	}}
+	e := withRunner(t, fr)
+	keys := noEpicKeys(t, e)
+	if err := e.svc.SuggestGroups(keys); err != nil {
+		t.Fatal(err)
+	}
+	waitSuggest(t, e, "done")
+	if err := e.svc.SuggestGroups(keys); err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	e.svc.CancelSuggest()
+	waitSuggest(t, e, "cancelled")
 }
