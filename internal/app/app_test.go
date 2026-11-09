@@ -568,3 +568,97 @@ func TestTicketsGroupStatus(t *testing.T) {
 		t.Fatalf("first group = %q", g[0].Name)
 	}
 }
+
+func TestLoadCachesNoEpic(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	rows, err := e.svc.NoEpicRows()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"PAY-22", "PAY-21", "PAY-20", "PAY-19", "PAY-18", "PAY-17"}
+	if len(rows) != len(want) {
+		t.Fatalf("rows = %d, want %d", len(rows), len(want))
+	}
+	for i, r := range rows {
+		if r.DraftID != 0 || r.Issue.Key != want[i] {
+			t.Errorf("row %d = %+v, want %s", i, r, want[i])
+		}
+		if r.Issue.Labels == nil {
+			t.Errorf("row %s has no labels", r.Issue.Key)
+		}
+		if r.Assessment != nil {
+			t.Errorf("row %s has assessment", r.Issue.Key)
+		}
+	}
+	eps, err := e.svc.Epics()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(eps) != 3 {
+		t.Errorf("epics = %d, want 3", len(eps))
+	}
+}
+
+func TestNoEpicRowsDraftsFirst(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	if _, err := e.st.CreateDraft(store.Draft{ProjectKey: "PAY", Summary: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := e.svc.NoEpicRows()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows[0].DraftID == 0 || rows[0].Issue.ProjectKey != "PAY" {
+		t.Errorf("first row = %+v", rows[0])
+	}
+}
+
+func TestNoEpicRowsCarryAssessment(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	if err := e.st.SaveAssessment(store.Assessment{IssueKey: "PAY-17", EpicKey: NoEpicKey, Verdict: "ready"}); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := e.svc.NoEpicRows()
+	for _, r := range rows {
+		if r.Issue.Key == "PAY-17" && r.Assessment == nil {
+			t.Error("PAY-17 has no assessment")
+		}
+	}
+}
+
+func TestTicketNoEpicAssessment(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	if err := e.st.SaveAssessment(store.Assessment{IssueKey: "PAY-17", EpicKey: NoEpicKey, Verdict: "ready"}); err != nil {
+		t.Fatal(err)
+	}
+	v, err := e.svc.Ticket(context.Background(), "PAY-17")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Assessment == nil {
+		t.Error("no assessment")
+	}
+}
+
+func TestCachedIssueFindsNoEpic(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	if _, ok := e.svc.CachedIssue("PAY-17"); !ok {
+		t.Error("PAY-17 not cached")
+	}
+}
+
+func TestEpicTypeID(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	if got := e.svc.EpicTypeID(); got != "10000" {
+		t.Errorf("EpicTypeID = %q", got)
+	}
+	if p := e.svc.Projects(); len(p) == 0 {
+		t.Error("no projects")
+	}
+}

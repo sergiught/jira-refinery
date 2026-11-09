@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -21,12 +22,17 @@ import (
 // OrphansKey is the pseudo-epic that holds drafts whose epic left the cache.
 const OrphansKey = "_orphans"
 
+// NoEpicKey is the pseudo-epic for no-epic assessments and progress.
+const NoEpicKey = "_noepic"
+
 type JiraAPI interface {
 	Boards(ctx context.Context) ([]jira.Board, error)
 	BoardProjects(ctx context.Context, boardID int) ([]string, error)
 	Epics(ctx context.Context, projectKeys []string) ([]jira.Issue, error)
 	Children(ctx context.Context, epicKeys []string) ([]jira.Issue, error)
 	Issue(ctx context.Context, key string) (jira.IssueDetail, error)
+	NoEpic(ctx context.Context, projectKeys []string) ([]jira.Issue, error)
+	SetParent(ctx context.Context, key, parentKey string) error
 	CreateMeta(ctx context.Context, projectKey string) (jira.CreateMeta, error)
 	CreateIssue(ctx context.Context, f jira.IssueFields) (string, error)
 	UpdateIssue(ctx context.Context, key string, f jira.IssueFields) error
@@ -131,6 +137,17 @@ func (s *Service) load(ctx context.Context, boardID int) error {
 	if err != nil {
 		return s.wrap(err)
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type noEpicResult struct {
+		issues []jira.Issue
+		err    error
+	}
+	noEpicCh := make(chan noEpicResult, 1)
+	go func() {
+		is, err := s.jira.NoEpic(ctx, projects)
+		noEpicCh <- noEpicResult{is, err}
+	}()
 	epics, err := s.jira.Epics(ctx, projects)
 	if err != nil {
 		return s.wrap(err)
@@ -164,8 +181,12 @@ func (s *Service) load(ctx context.Context, boardID int) error {
 	if err != nil {
 		return s.wrap(err)
 	}
+	ne := <-noEpicCh
+	if ne.err != nil {
+		return s.wrap(ne.err)
+	}
 	s.mu.Lock()
-	s.c = cache{boardID: boardID, projects: projects, epics: epics, children: children, meta: meta, timings: timings, tickets: map[string]ticketEntry{}}
+	s.c = cache{boardID: boardID, projects: projects, epics: epics, children: children, noEpic: ne.issues, meta: meta, timings: timings, tickets: map[string]ticketEntry{}}
 	s.mu.Unlock()
 	return nil
 }
@@ -218,6 +239,25 @@ func (s *Service) Meta() jira.IssueTypeMeta {
 		return s.c.meta.IssueTypes[0]
 	}
 	return jira.IssueTypeMeta{}
+}
+
+// EpicTypeID is the ID of the issue type named "Epic" in create meta, "" if none.
+func (s *Service) EpicTypeID() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, t := range s.c.meta.IssueTypes {
+		if t.Name == "Epic" {
+			return t.ID
+		}
+	}
+	return ""
+}
+
+// Projects returns a copy of the board's project keys.
+func (s *Service) Projects() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.c.projects...)
 }
 
 func (s *Service) IssueTypes() []jira.IssueTypeMeta {
@@ -340,6 +380,44 @@ func (s *Service) EpicRows(epicKey string) ([]board.Row, error) {
 	return rows, nil
 }
 
+// NoEpicRows lists no-epic drafts of the board's projects, then the cached
+// tickets that have no parent.
+func (s *Service) NoEpicRows() ([]board.Row, error) {
+	s.mu.Lock()
+	tickets := append([]jira.Issue(nil), s.c.noEpic...)
+	projects := append([]string(nil), s.c.projects...)
+	s.mu.Unlock()
+	assess, err := s.store.Assessments(NoEpicKey)
+	if err != nil {
+		return nil, err
+	}
+	drafts, err := s.store.Drafts()
+	if err != nil {
+		return nil, err
+	}
+	rows := []board.Row{}
+	for _, d := range drafts {
+		if d.EpicKey != "" || !slices.Contains(projects, d.ProjectKey) {
+			continue
+		}
+		r := draftRow(d)
+		if d.Kind == "epic" {
+			r.Issue.IssueType = "Epic"
+		}
+		r.Issue.ProjectKey = d.ProjectKey
+		rows = append(rows, r)
+	}
+	for _, k := range tickets {
+		r := board.Row{Issue: k, Flags: board.LocalFlags(k)}
+		if a, ok := assess[k.Key]; ok {
+			r.Assessment = &a
+			r.Stale = k.Updated.After(a.IssueUpdated)
+		}
+		rows = append(rows, r)
+	}
+	return rows, nil
+}
+
 // EpicStats summarises an epic's children. The orphans pseudo-epic has none.
 func (s *Service) EpicStats(epicKey string) (board.Stats, error) {
 	if epicKey == OrphansKey {
@@ -417,8 +495,12 @@ func (s *Service) Ticket(ctx context.Context, key string) (TicketView, error) {
 	if v.Markdown, v.Unsupported, err = descMD(d.Issue); err != nil {
 		return TicketView{}, err
 	}
-	if d.ParentKey != "" {
-		as, err := s.store.Assessments(d.ParentKey)
+	{
+		owner := d.ParentKey
+		if owner == "" {
+			owner = NoEpicKey
+		}
+		as, err := s.store.Assessments(owner)
 		if err != nil {
 			return TicketView{}, err
 		}
@@ -451,6 +533,9 @@ func (s *Service) CachedIssue(key string) (jira.Issue, bool) {
 				return r, true
 			}
 		}
+	}
+	if i := s.c.noEpicIndex(key); i >= 0 {
+		return s.c.noEpic[i], true
 	}
 	return jira.Issue{}, false
 }

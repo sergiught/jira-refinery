@@ -20,6 +20,7 @@ type cache struct {
 	projects []string
 	epics    []jira.Issue
 	children map[string][]jira.Issue
+	noEpic   []jira.Issue // tickets with no parent, newest first
 	meta     jira.CreateMeta
 	timings  map[string]board.Timing // by issue key; empty when history is unavailable
 	tickets  map[string]ticketEntry
@@ -32,6 +33,15 @@ func (c *cache) hasEpic(key string) (jira.Issue, bool) {
 		}
 	}
 	return jira.Issue{}, false
+}
+
+func (c *cache) noEpicIndex(key string) int {
+	for i := range c.noEpic {
+		if c.noEpic[i].Key == key {
+			return i
+		}
+	}
+	return -1
 }
 
 func (c *cache) ticket(key string, now time.Time) (jira.IssueDetail, bool) {
@@ -55,5 +65,8 @@ func (c *cache) replaceIssue(is jira.Issue) {
 				rows[i] = is
 			}
 		}
+	}
+	if i := c.noEpicIndex(is.Key); i >= 0 {
+		c.noEpic[i] = is
 	}
 }
