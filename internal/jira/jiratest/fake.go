@@ -106,6 +106,8 @@ type Fake struct {
 	ChangelogPageSize int
 	// FailJQL makes searches whose JQL contains a key fail with that HTTP status.
 	FailJQL map[string]int
+	// FailUpdate makes PUT /rest/api/3/issue/{key} for a key fail with that HTTP status.
+	FailUpdate map[string]int
 
 	requests   []RecordedRequest
 	failAll    int
@@ -850,6 +852,10 @@ func (f *Fake) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if st := f.FailUpdate[r.PathValue("key")]; st != 0 {
+		writeJSON(w, st, map[string]any{"errorMessages": []string{"parent not allowed"}})
+		return
+	}
 	i, ok := f.Issues[r.PathValue("key")]
 	if !ok {
 		notFound(w)

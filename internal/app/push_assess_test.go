@@ -264,7 +264,7 @@ func TestEpicDraftForcesEpicType(t *testing.T) {
 	if d.IssueTypeID != "10000" {
 		t.Fatalf("draft = %+v", d)
 	}
-	if _, err := e.svc.PushDraft(context.Background(), id); !errors.Is(err, ErrValidation) {
+	if _, err := e.svc.PushDraft(context.Background(), id); err != nil {
 		t.Fatalf("epic push err = %v", err)
 	}
 }

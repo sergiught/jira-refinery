@@ -119,9 +119,6 @@ func (s *Service) pushNoEpicDraft(ctx context.Context, id int64, d *store.Draft)
 	if !slices.Contains(s.Projects(), d.ProjectKey) {
 		return "", fmt.Errorf("%w: project %q is not on the loaded board", ErrOrphanedDraft, d.ProjectKey)
 	}
-	if d.Kind == "epic" {
-		return "", fmt.Errorf("%w: pushing epic drafts is not supported yet", ErrValidation)
-	}
 	f := jira.IssueFields{
 		ProjectKey: &d.ProjectKey, IssueTypeID: nonEmpty(d.IssueTypeID),
 		Summary: &d.Summary, Priority: nonEmpty(d.Priority), Size: nonEmpty(d.Size),
@@ -141,6 +138,9 @@ func (s *Service) pushNoEpicDraft(ctx context.Context, id int64, d *store.Draft)
 		delErr = fmt.Errorf("issue %s created but draft %d not deleted: %w", key, id, err)
 	}
 	det, fetchErr := s.jira.Issue(ctx, key)
+	if d.Kind == "epic" {
+		return s.finishEpicPush(ctx, id, key, d, det, fetchErr, delErr)
+	}
 	if fetchErr == nil {
 		s.mu.Lock()
 		if s.c.noEpicIndex(key) < 0 {
@@ -154,6 +154,36 @@ func (s *Service) pushNoEpicDraft(ctx context.Context, id int64, d *store.Draft)
 		return key, delErr
 	}
 	return key, s.wrap(fetchErr)
+}
+
+// finishEpicPush registers the newly created epic and attaches the draft's
+// tickets to it. The created epic is never deleted, even if attaches fail.
+func (s *Service) finishEpicPush(ctx context.Context, id int64, epicKey string, d *store.Draft, det jira.IssueDetail, fetchErr, delErr error) (string, error) {
+	if fetchErr != nil {
+		s.publish("draft.pushed", map[string]any{"id": id, "key": epicKey})
+		if delErr != nil {
+			return epicKey, delErr
+		}
+		return epicKey, s.wrap(fetchErr)
+	}
+	s.mu.Lock()
+	if _, ok := s.c.hasEpic(epicKey); !ok {
+		s.c.epics = append(s.c.epics, det.Issue)
+	}
+	s.c.children[epicKey] = []jira.Issue{}
+	s.mu.Unlock()
+	res, err := s.attachLocked(ctx, d.TicketKeys, epicKey)
+	s.publish("draft.pushed", map[string]any{"id": id, "key": epicKey})
+	s.publish("noepic.changed", map[string]any{"epic": epicKey})
+	switch {
+	case err != nil:
+		return epicKey, err
+	case delErr != nil:
+		return epicKey, delErr
+	case len(res.Failed)+len(res.Dropped) > 0:
+		return epicKey, &AttachError{Result: res}
+	}
+	return epicKey, nil
 }
 
 func (s *Service) PushEdit(ctx context.Context, key string, opts PushOpts) error {
