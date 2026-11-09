@@ -46,7 +46,7 @@ export function onAssessEvent(type, d) {
     const epics = { ...state.assess.epics, [d.epic]: { done: d.done, total: d.total, state: d.state } };
     // Re-sync the detail pane only when the open epic (or the open ticket's epic) went busy or idle.
     const wasBusy = ACTIVE.has(state.assess.epics[d.epic]?.state);
-    const relevant = d.epic === state.epicKey || d.epic === openParentKey();
+    const relevant = d.epic === state.epicKey || d.epic === openParentKey() || (d.epic === "_noepic" && state.view === "noepic");
     setAssess(Object.values(epics).some((p) => ACTIVE.has(p.state)), epics, relevant && wasBusy !== ACTIVE.has(d.state));
     if (d.state === "failed" && d.message) toast(d.epic + ": assessment failed. " + d.message, true);
   } else if (type === "assessment.saved" || type === "epic.summary") {

@@ -18,6 +18,10 @@ export async function loadNoEpic() {
   const g = await api.get("/api/noepic");
   if (my !== seq) return; // a newer request superseded this one
   const rows = (g && g.rows) || [];
+  // Rows don't carry an epic draft's ticket count; fetch it from the draft itself (best effort).
+  await Promise.all(rows.filter((r) => isDraft(r) && r.Issue.IssueType === "Epic").map((r) =>
+    api.get("/api/drafts/" + r.DraftID).then((d) => (r.ticketCount = (d.TicketKeys || []).length)).catch(() => {})));
+  if (my !== seq) return;
   const keys = new Set(rows.filter((r) => !isDraft(r)).map((r) => r.Issue.Key));
   for (const k of [...state.ticked]) if (!keys.has(k)) state.ticked.delete(k);
   state.noEpic = { rows, loaded: true };
@@ -76,7 +80,7 @@ function rowNode(r) {
   if (!draft) b.dataset.key = r.Issue.Key;
   const l1 = el("span", { class: "nrow__l1" });
   if (draft) {
-    const kind = r.Issue.IssueType === "Epic" ? "EPIC DRAFT" : "DRAFT";
+    const kind = r.Issue.IssueType === "Epic" ? "EPIC DRAFT" + (r.ticketCount != null ? " \u00b7 " + r.ticketCount + " tickets" : "") : "DRAFT";
     l1.append(el("span", { class: "chip chip--draft" }, [icon("pencil"), document.createTextNode(kind)]));
   } else {
     l1.append(typeIcon(r.Issue.IssueType), el("span", { class: "key", text: r.Issue.Key }));
@@ -159,6 +163,7 @@ export function renderNoEpic() {
   );
 
   const hadFocus = document.activeElement && document.activeElement.id === "noepic-filter";
+  const caret = hadFocus ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
   const p = clear(pane());
   const count = el("span", { class: "col__count" });
   const head = el("div", { class: "col__head" }, [el("span", { class: "col__title", text: "No epic" }), count, el("span", { class: "col__sp" })]);
@@ -215,5 +220,8 @@ export function renderNoEpic() {
   sort.addEventListener("change", () => set({ neSort: sort.value }));
   p.append(head, filterRow, tools, body);
   refreshList();
-  if (hadFocus) filter.focus();
+  if (hadFocus) {
+    filter.focus();
+    filter.setSelectionRange(caret[0], caret[1]);
+  }
 }
