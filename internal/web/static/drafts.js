@@ -2,6 +2,7 @@ import { api } from "./api.js";
 import { el, clear, icon, toast } from "./dom.js";
 import { state, set } from "./state.js";
 import { loadTickets } from "./tickets.js";
+import { loadEpics } from "./epics.js";
 
 const pane = () => document.getElementById("detail-pane");
 let seq = 0;
@@ -29,8 +30,8 @@ export async function renderDraft() {
   // "new" is a blank draft that exists only in this form until the first Save or Push.
   let id = state.draftId === "new" ? null : state.draftId;
   let d, meta;
-  const prefill = id ? null : state.epicPrefill; // one-shot seed for a new draft (No epic view)
-  if (prefill) state.epicPrefill = null;
+  const prefill = id ? null : state.draftSeed; // one-shot seed for a new draft (No epic view)
+  if (prefill) state.draftSeed = null;
   try {
     [d, meta] = await Promise.all([id ? api.get("/api/drafts/" + id) : prefill ? { ...prefill } : { EpicKey: state.epicKey }, api.get("/api/meta")]);
   } catch (e) {
@@ -62,7 +63,8 @@ export async function renderDraft() {
   desc.value = d.DescriptionMD || "";
   // A no-epic draft belongs to a project: pick it when the board has several.
   const projects = (meta && meta.projects) || [];
-  const noEpic = d.EpicKey === "";
+  const isEpic = d.Kind === "epic";
+  const noEpic = d.EpicKey === "" && !isEpic;
   let project = d.ProjectKey || projects[0] || "";
   let projectSel = null;
   if (noEpic && projects.length > 1) {
@@ -88,7 +90,7 @@ export async function renderDraft() {
 
   const save = async () => {
     const body = {
-      EpicKey: d.EpicKey, ProjectKey: noEpic ? project : d.ProjectKey || "", Kind: d.Kind || "", TicketKeys: d.TicketKeys || [], IssueTypeID: type.value, Summary: summary.value,
+      EpicKey: d.EpicKey, ProjectKey: noEpic ? project : d.ProjectKey || "", Kind: d.Kind || "", TicketKeys: d.TicketKeys || [], IssueTypeID: isEpic ? "" : type.value, Summary: summary.value,
       DescriptionMD: desc.value, Priority: prio.value, Size: size.value,
     };
     if (id) return api.put("/api/drafts/" + id, body);
@@ -110,7 +112,8 @@ export async function renderDraft() {
     });
     return b;
   };
-  const hintText = () => "Creates a new ticket in " + (noEpic ? project + " with no epic" : d.EpicKey) + ".";
+  const tkeys = d.TicketKeys || [];
+  const hintText = () => (isEpic ? "Creates the epic in " + d.ProjectKey + ", then adds " + tkeys.length + " tickets to it." : "Creates a new ticket in " + (noEpic ? project + " with no epic" : d.EpicKey) + ".");
   const hint = el("span", { class: "actions__hint", text: hintText() });
   const bar = el("div", { class: "formbar" }, [
     btn("", null, "Save", "draft-save", async () => {
@@ -120,8 +123,25 @@ export async function renderDraft() {
       loadTickets().catch(() => {});
     }),
     btn("btn--primary", "push", "Push to JIRA", "draft-push", async () => {
+      let left = 0;
+      if (isEpic) {
+        const open = new Set(state.noEpic.rows.filter((r) => r.DraftID == null || r.DraftID === 0).map((r) => r.Issue.Key));
+        left = tkeys.filter((k) => !open.has(k)).length;
+        let q = "Create this epic and add " + tkeys.length + " tickets to it?";
+        if (left) q += " " + left + " of these tickets are no longer without an epic and will be left out.";
+        if (!window.confirm(q)) return;
+      }
       await save();
       const r = await api.post("/api/drafts/" + id + "/push");
+      if (isEpic) {
+        const res = r.result;
+        const msg = res ? (res.added || []).length + " of " + ((res.added || []).length + Object.keys(res.failed || {}).length) + " added" : "";
+        toast("Created " + r.key + (msg ? ": " + msg : "") + (r.warning ? " (" + r.warning + ")" : ""), "draft", !!r.warning);
+        set({ draftId: null, ticketKey: null, view: "epics", epicKey: r.key });
+        loadEpics().catch(() => {});
+        loadTickets().catch(() => {});
+        return;
+      }
       toast("Created " + r.key + (r.warning ? " (" + r.warning + ")" : ""), "draft");
       set({ draftId: null, ticketKey: r.key });
       loadTickets().catch(() => {});
@@ -137,14 +157,35 @@ export async function renderDraft() {
     }),
   ]);
 
+  const epicTickets = () => {
+    const rows = new Map(state.noEpic.rows.filter((r) => r.Issue).map((r) => [r.Issue.Key, r.Issue.Summary]));
+    const ul = el("ul", { class: "dlg__list" });
+    for (const k of tkeys) ul.append(el("li", { class: "dlg__row" }, [el("span", { class: "key", text: k }), el("span", { class: "nrow__sum", text: rows.get(k) || "" })]));
+    const write = el("button", { class: "btn btn--sm", attrs: { type: "button", id: "draft-claude" } }, [icon("sparkle"), text("Write with Claude")]);
+    write.addEventListener("click", async () => {
+      write.disabled = true;
+      showErr("");
+      try {
+        const r = await api.post("/api/noepic/epic-text", { keys: tkeys });
+        summary.value = r.title || "";
+        desc.value = r.description_md || "";
+      } catch (e) {
+        if (e.code !== "jira_auth") showErr(e.message);
+      } finally {
+        write.disabled = false;
+      }
+    });
+    return el("div", { class: "field" }, [el("label", { class: "field__l", text: "Tickets (" + tkeys.length + ")" }), ul, el("div", {}, [write])]);
+  };
+
   const head = el("div", { class: "dhead" }, [
     el("div", { class: "dhead__top" }, [
       icon("pencil", "ty"),
       el("span", { class: "chip chip--draft", text: "DRAFT" }),
-      el("span", { class: "meta__l dhead__type", text: "New ticket in" }),
-      el("span", { class: "key key--accent", text: noEpic ? project + " \u00b7 no epic" : d.EpicKey }),
+      el("span", { class: "meta__l dhead__type", text: isEpic ? "New epic in" : "New ticket in" }),
+      el("span", { class: "key key--accent", text: isEpic ? d.ProjectKey : noEpic ? project + " \u00b7 no epic" : d.EpicKey }),
     ]),
-    el("h1", { class: "dtitle", text: d.Summary || "Draft ticket" }),
+    el("h1", { class: "dtitle", text: d.Summary || (isEpic ? "New epic" : "Draft ticket") }),
     el("div", { class: "meta" }, [el("span", { class: "meta__i" }, [icon("sparkle", "ic--sm tone-accent"), text("Not in JIRA yet.")])]),
   ]);
   const p = clear(pane());
@@ -153,7 +194,8 @@ export async function renderDraft() {
     head,
     el("div", { class: "dbody" }, [
       err,
-      el("div", { class: "draft-row draft-row--top" }, [field("d-type", "Type", type), field("d-sum", "Summary", summary)]),
+      el("div", { class: "draft-row draft-row--top" }, isEpic ? [field("d-sum", "Summary", summary)] : [field("d-type", "Type", type), field("d-sum", "Summary", summary)]),
+      isEpic ? epicTickets() : null,
       projectSel ? field("d-proj", "Project", projectSel) : null,
       field("d-desc", "Description", desc, "Markdown \u00b7 converted to JIRA format on push"),
       el("div", { class: "draft-row draft-row--bottom" }, [field("d-pri", "Priority", prio), field("d-size", "Size", size)]),

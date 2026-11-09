@@ -4,12 +4,15 @@ import { state, set } from "./state.js";
 import { PRIS, priorityPill, sizePill } from "./epics.js";
 import { typeIcon, flagChips, initials, empty } from "./tickets.js";
 import { ACTIVE } from "./assess.js";
+import { attachErrors, openEpicPicker, newEpicFromSelected } from "./attach.js";
 
 const NOEPIC = "_noepic";
 const BATCH = 20; // tickets per Claude call; the server batches the same way
 const pane = () => document.getElementById("tickets-pane");
 const toast = (msg, bad) => domToast(msg, "noepic", bad);
 let seq = 0;
+let epicTypeId = null; // from /api/meta; null until fetched
+const ticketProject = (r) => r.Issue.ProjectKey || String(r.Issue.Key).slice(0, String(r.Issue.Key).lastIndexOf("-"));
 
 const isDraft = (r) => r.DraftID !== 0 && r.DraftID != null;
 
@@ -46,7 +49,12 @@ export function shownRows() {
 }
 
 export function tick(keys, on) {
-  for (const k of keys) on ? state.ticked.add(k) : state.ticked.delete(k);
+  for (const k of keys) {
+    if (on) {
+      state.ticked.add(k);
+      attachErrors.delete(k);
+    } else state.ticked.delete(k);
+  }
   refreshList();
 }
 
@@ -103,6 +111,7 @@ function rowNode(r) {
   if (r.Stale) l2.append(el("span", { class: "chip chip--stale" }, [icon("clock"), document.createTextNode("stale")]));
   if (!draft && r.Issue.Status) l2.append(el("span", { class: "chip chip--flag", text: r.Issue.Status }));
   if (l2.children.length) b.append(l2);
+  if (!draft && attachErrors.has(r.Issue.Key)) b.append(el("span", { class: "nrow__err", text: attachErrors.get(r.Issue.Key) }));
   b.addEventListener("click", () => set(draft ? { draftId: r.DraftID, ticketKey: null } : { ticketKey: r.Issue.Key, draftId: null }));
   wrap.append(b);
   return wrap;
@@ -128,6 +137,14 @@ function refreshList() {
   const busy = ACTIVE.has(state.assess.epics[NOEPIC]?.state);
   ui.check.disabled = n === 0 || busy;
   ui.count.textContent = String(state.noEpic.rows.filter((r) => !isDraft(r)).length);
+  ui.add.disabled = n === 0;
+  const projects = new Set(state.noEpic.rows.filter((r) => !isDraft(r) && state.ticked.has(r.Issue.Key)).map(ticketProject));
+  const why = projects.size > 1 ? "All selected tickets must be in one project" : epicTypeId === "" ? "This project has no Epic issue type" : "";
+  ui.newEpic.disabled = n === 0 || !!why;
+  if (why) ui.newEpic.title = why;
+  else ui.newEpic.removeAttribute("title");
+  ui.add.textContent = "";
+  ui.add.append(icon("folder"), document.createTextNode(n ? "Add " + n + " to epic…" : "Add to epic…"));
 }
 
 async function checkSelected() {
@@ -150,7 +167,7 @@ async function newTicket() {
     toast(e.message, true);
     return;
   }
-  set({ epicPrefill: { EpicKey: "", ProjectKey: projects[0] || "" }, ticketKey: null, draftId: "new" });
+  set({ draftSeed: { EpicKey: "", ProjectKey: projects[0] || "" }, ticketKey: null, draftId: "new" });
 }
 
 export function renderNoEpic() {
@@ -199,14 +216,16 @@ export function renderNoEpic() {
     });
     tools.append(el("span", { class: "ntools__prog", text: "Checking " + prog.done + " / " + prog.total }), cancel);
   }
-  // Group suggestions and attaching arrive with Task 11.
-  for (const [ic, label] of [["sparkle", "Suggest groups"], ["folder", "Add to epic"]]) {
-    tools.append(el("button", { class: "btn btn--sm", attrs: { type: "button", disabled: "" } }, [icon(ic), document.createTextNode(label)]));
-  }
-  tools.append(check);
+  // Group suggestions arrive with Task 12.
+  tools.append(el("button", { class: "btn btn--sm", attrs: { type: "button", disabled: "" } }, [icon("sparkle"), document.createTextNode("Suggest groups")]));
+  const add = el("button", { class: "btn btn--sm", attrs: { type: "button", id: "noepic-attach" } }, [icon("folder"), document.createTextNode("Add to epic…")]);
+  add.addEventListener("click", openEpicPicker);
+  const newEpic = el("button", { class: "btn btn--sm", attrs: { type: "button", id: "noepic-newepic" } }, [icon("plus"), document.createTextNode("New epic from selected")]);
+  newEpic.addEventListener("click", newEpicFromSelected);
+  tools.append(add, newEpic, check);
 
   const body = el("div", { class: "col__body", attrs: { id: "ticket-scroll" } });
-  ui = { body, sel, check, count };
+  ui = { body, sel, check, count, add, newEpic };
   filter.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || !filter.value) return;
     e.stopPropagation();
@@ -220,6 +239,12 @@ export function renderNoEpic() {
   sort.addEventListener("change", () => set({ neSort: sort.value }));
   p.append(head, filterRow, tools, body);
   refreshList();
+  if (epicTypeId === null) {
+    api.get("/api/meta").then((m) => {
+      epicTypeId = (m && m.epic_type_id) || "";
+      refreshList();
+    }).catch(() => {});
+  }
   if (hadFocus) {
     filter.focus();
     filter.setSelectionRange(caret[0], caret[1]);

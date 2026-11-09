@@ -23,7 +23,8 @@ export const state = {
   neFilter: "",
   neSort: ["priority", "type"].includes(lsGet("neSort")) ? lsGet("neSort") : "created",
   attachTarget: null,
-  epicPrefill: null,
+  draftSeed: null, // one-shot seed for a new blank draft
+  epicPrefill: null, // {title, description_md} from an accepted suggestion
   epicKey: null,
   ticketKey: null,
   draftId: null,

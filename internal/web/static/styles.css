@@ -724,3 +724,8 @@ button.srow:focus-visible{outline:2px solid var(--accent-ring);outline-offset:1p
 .nrow__l1{display:flex;align-items:center;gap:8px;min-width:0}
 .nrow__sum{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .nrow__l2{display:flex;gap:6px;flex-wrap:wrap}
+.nrow__err{display:block;font-size:12px;color:var(--bad-fg)}
+.dlg__row--pick{cursor:pointer}
+.dlg__row--pick input{flex:none}
+.dlg__row--pick.is-sel{border-color:var(--accent-ring);background:var(--bg-hover)}
+.dlg__note{margin:0;font-size:12.5px;color:var(--text-3)}
