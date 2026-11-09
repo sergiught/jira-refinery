@@ -101,9 +101,12 @@ func (s *Service) attachLocked(ctx context.Context, keys []string, epicKey strin
 		}
 		is := det.Issue
 		is.ParentKey = epicKey
-		s.removeNoEpic(key)
 		s.mu.Lock()
-		s.c.children[epicKey] = append(s.c.children[epicKey], is)
+		if i := s.c.noEpicIndex(key); i >= 0 {
+			s.c.noEpic = slices.Delete(s.c.noEpic, i, i+1)
+			s.c.children[epicKey] = append(s.c.children[epicKey], is)
+		}
+		delete(s.c.tickets, key)
 		s.mu.Unlock()
 		changed = true
 		res.Added = append(res.Added, key)
