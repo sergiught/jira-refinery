@@ -945,7 +945,7 @@ func TestAssessNoEpicIgnoresUnknownKeys(t *testing.T) {
 }
 
 func TestAssessNoEpicBusy(t *testing.T) {
-	blocked := make(chan struct{})
+	blocked := make(chan struct{}, 1)
 	fr := &fakeRunner{fn: func(ctx context.Context, req claude.Request, on func(claude.Event)) (claude.Result, error) {
 		select {
 		case blocked <- struct{}{}:
@@ -978,6 +978,9 @@ func TestAssessAllSkipsNoEpic(t *testing.T) {
 	if a, _ := e.st.Assessments(NoEpicKey); len(a) != 0 {
 		t.Fatalf("assessments = %+v", a)
 	}
+	if p, ok := e.svc.AssessStatus().Epics[NoEpicKey]; ok {
+		t.Fatalf("progress for no-epic = %+v", p)
+	}
 }
 
 func TestAssessEpicRejectsNoEpicKey(t *testing.T) {
@@ -987,5 +990,17 @@ func TestAssessEpicRejectsNoEpicKey(t *testing.T) {
 	}
 	if _, err := e.svc.EpicRows(NoEpicKey); !errors.Is(err, ErrValidation) {
 		t.Fatalf("EpicRows err = %v", err)
+	}
+}
+
+func TestAssessNoEpicReportsLoadError(t *testing.T) {
+	e := setup(t)
+	e.fake.FailJQL = map[string]int{"parent is EMPTY": 400}
+	e.open(t)
+	e.svc.SetRunner(&fakeRunner{})
+	defer e.svc.Close()
+	err := e.svc.AssessNoEpic([]string{"PAY-17"})
+	if err == nil || !strings.Contains(err.Error(), "tickets with no epic unavailable") || errors.Is(err, ErrValidation) {
+		t.Fatalf("err = %v", err)
 	}
 }

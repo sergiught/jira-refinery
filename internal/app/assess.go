@@ -367,7 +367,10 @@ func (s *Service) AssessNoEpic(keys []string) error {
 	if err != nil {
 		return err
 	}
-	all, _ := s.NoEpicRows()
+	all, err := s.NoEpicRows()
+	if err != nil {
+		return err
+	}
 	byKey := map[string]board.Row{}
 	for _, row := range nonDraft(all) {
 		byKey[row.Issue.Key] = row
