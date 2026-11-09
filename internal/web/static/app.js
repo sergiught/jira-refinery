@@ -6,6 +6,7 @@ import { loadTickets, renderTickets, moveSelection } from "./tickets.js";
 import { renderDetail, onDetailEvent, resetStandup } from "./detail.js";
 import { initAssess, onAssessEvent, loadAssessStatus } from "./assess.js";
 import { initFolders, setHome, loadFolders } from "./folders.js";
+import { loadSuggestions, loadSuggestStatus, onSuggestEvent } from "./suggest.js";
 import { initChat, onChatEvent, resetRunning } from "./chat.js";
 
 const $ = (id) => document.getElementById(id);
@@ -137,6 +138,7 @@ async function reload() {
   await loadEpics();
   await loadTickets();
   loadNoEpic().catch((e) => console.warn("no-epic load failed:", e.message));
+  loadSuggestions().catch((e) => console.warn("suggestions load failed:", e.message));
   if (state.draftId || document.querySelector("dialog[open]")) return; // never rebuild an open draft editor or under a dialog
   // Keep the reader's place across the re-render, but only if the same ticket/epic is still selected.
   const pane = document.getElementById("detail-pane");
@@ -197,6 +199,7 @@ async function main() {
       }
       onDetailEvent(type, data);
       onAssessEvent(type, data);
+      onSuggestEvent(type, data);
       onChatEvent(type, data);
       hooks.onEvent(type, data);
     },
@@ -204,6 +207,7 @@ async function main() {
       resetRunning();
       resetStandup();
       loadAssessStatus().catch(() => {});
+      loadSuggestStatus().catch(() => {});
     },
   );
   await guarded(reload);

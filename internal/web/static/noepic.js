@@ -5,6 +5,7 @@ import { PRIS, priorityPill, sizePill } from "./epics.js";
 import { typeIcon, flagChips, initials, empty } from "./tickets.js";
 import { ACTIVE } from "./assess.js";
 import { attachErrors, openEpicPicker, newEpicFromSelected } from "./attach.js";
+import { renderSuggestions, startSuggest, suggestBusy } from "./suggest.js";
 
 const NOEPIC = "_noepic";
 const BATCH = 20; // tickets per Claude call; the server batches the same way
@@ -119,7 +120,7 @@ function rowNode(r) {
 
 let ui = null; // handles into the current toolbar so ticks update it in place
 
-function refreshList() {
+export function refreshList() {
   if (!ui || !ui.body.isConnected) return;
   const rows = shownRows();
   const top = ui.body.scrollTop;
@@ -143,6 +144,10 @@ function refreshList() {
   ui.newEpic.disabled = n === 0 || !!why;
   if (why) ui.newEpic.title = why;
   else ui.newEpic.removeAttribute("title");
+  const shown = rows.filter((r) => !isDraft(r)).length;
+  ui.suggest.disabled = shown === 0 || suggestBusy();
+  ui.suggest.textContent = "";
+  ui.suggest.append(icon("sparkle"), document.createTextNode("Suggest groups " + shown + " tickets"));
   ui.add.textContent = "";
   ui.add.append(icon("folder"), document.createTextNode(n ? "Add " + n + " to epic…" : "Add to epic…"));
 }
@@ -171,14 +176,7 @@ async function newTicket() {
 }
 
 export function renderNoEpic() {
-  // The epics rail has nothing to show here yet; later tasks fill it with suggestions.
-  const rail = clear(document.getElementById("epics-pane"));
-  rail.removeAttribute("aria-busy");
-  rail.append(
-    el("div", { class: "col__head" }, [el("span", { class: "col__title", text: "Suggestions" })]),
-    empty("sparkle", "Nothing suggested yet", "Claude's proposed groups for these tickets will appear here."),
-  );
-
+  renderSuggestions();
   const hadFocus = document.activeElement && document.activeElement.id === "noepic-filter";
   const caret = hadFocus ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
   const p = clear(pane());
@@ -216,8 +214,9 @@ export function renderNoEpic() {
     });
     tools.append(el("span", { class: "ntools__prog", text: "Checking " + prog.done + " / " + prog.total }), cancel);
   }
-  // Group suggestions arrive with Task 12.
-  tools.append(el("button", { class: "btn btn--sm", attrs: { type: "button", disabled: "" } }, [icon("sparkle"), document.createTextNode("Suggest groups")]));
+  const suggest = el("button", { class: "btn btn--sm", attrs: { type: "button", id: "noepic-suggest" } });
+  suggest.addEventListener("click", () => startSuggest(shownRows().filter((r) => !isDraft(r)).map((r) => r.Issue.Key)));
+  tools.append(suggest);
   const add = el("button", { class: "btn btn--sm", attrs: { type: "button", id: "noepic-attach" } }, [icon("folder"), document.createTextNode("Add to epic…")]);
   add.addEventListener("click", openEpicPicker);
   const newEpic = el("button", { class: "btn btn--sm", attrs: { type: "button", id: "noepic-newepic" } }, [icon("plus"), document.createTextNode("New epic from selected")]);
@@ -225,7 +224,7 @@ export function renderNoEpic() {
   tools.append(add, newEpic, check);
 
   const body = el("div", { class: "col__body", attrs: { id: "ticket-scroll" } });
-  ui = { body, sel, check, count, add, newEpic };
+  ui = { body, sel, check, count, add, newEpic, suggest };
   filter.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || !filter.value) return;
     e.stopPropagation();

@@ -729,3 +729,14 @@ button.srow:focus-visible{outline:2px solid var(--accent-ring);outline-offset:1p
 .dlg__row--pick input{flex:none}
 .dlg__row--pick.is-sel{border-color:var(--accent-ring);background:var(--bg-hover)}
 .dlg__note{margin:0;font-size:12.5px;color:var(--text-3)}
+.scards{display:flex;flex-direction:column;gap:10px;padding:10px 12px}
+.scard{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--bg-raised)}
+.scard__head{display:flex;align-items:center;gap:8px;min-width:0}
+.scard__title{flex:1;min-width:0;font:600 13px/18px var(--font-ui);color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scard__reason{margin:0;font-size:12px;line-height:17px;color:var(--text-2)}
+.scard__items{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px;font-size:12px}
+.scard__items li{display:flex;gap:8px;min-width:0}
+.scard__items .is-gone{opacity:.5}
+.scard__sum{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-2)}
+.scard__act{display:flex;gap:6px}
+.sprog{flex:none;display:flex;align-items:center;gap:8px;padding:8px 12px 8px 16px;border-bottom:1px solid var(--border)}
