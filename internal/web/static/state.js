@@ -17,6 +17,13 @@ function lsSet(k, v) {
 const ratio = parseFloat(lsGet("dividerRatio"));
 
 export const state = {
+  view: lsGet("view") === "noepic" ? "noepic" : "epics",
+  noEpic: { rows: [], loaded: false },
+  ticked: new Set(),
+  neFilter: "",
+  neSort: ["priority", "type"].includes(lsGet("neSort")) ? lsGet("neSort") : "created",
+  attachTarget: null,
+  epicPrefill: null,
   epicKey: null,
   ticketKey: null,
   draftId: null,
@@ -42,6 +49,8 @@ export function set(patch) {
   const changed = Object.keys(patch).filter((k) => state[k] !== patch[k]);
   if (!changed.length) return;
   Object.assign(state, patch);
+  if (changed.includes("view")) lsSet("view", state.view);
+  if (changed.includes("neSort")) lsSet("neSort", state.neSort);
   if (changed.includes("groupBy")) lsSet("groupBy", state.groupBy);
   if (changed.includes("summaryOpen")) lsSet("summaryOpen", state.summaryOpen ? "1" : "0");
   if (changed.includes("weakOnly")) lsSet("weakOnly", state.weakOnly ? "1" : "0");

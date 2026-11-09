@@ -269,6 +269,7 @@ function fillBody(body) {
 }
 
 export function renderTickets() {
+  if (state.view === "noepic") return;
   const prev = document.getElementById("ticket-scroll");
   const prevTop = prev ? prev.scrollTop : 0;
   const hadFocus = document.activeElement && document.activeElement.id === "ticket-search";
@@ -328,6 +329,7 @@ export function renderTickets() {
 }
 
 export function moveSelection(delta) {
+  if (state.view === "noepic") return;
   const keys = [];
   for (const g of filteredGroups()) for (const r of g.Rows || []) if (!r.DraftID) keys.push(r.Issue.Key);
   if (!keys.length) return;

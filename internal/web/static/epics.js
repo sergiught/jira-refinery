@@ -91,6 +91,7 @@ function skeleton() {
 }
 
 export function renderEpics() {
+  if (state.view === "noepic") return;
   const p = clear(pane());
   const real = state.epics.filter((e) => e.Epic.Key !== "_orphans");
   p.setAttribute("aria-busy", state.epicsLoaded ? "false" : "true");

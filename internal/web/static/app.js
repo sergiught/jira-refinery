@@ -1,6 +1,7 @@
 import { api, events } from "./api.js";
 import { state, set, subscribe, hooks } from "./state.js";
 import { loadEpics, renderEpics } from "./epics.js";
+import { loadNoEpic, renderNoEpic, renderViewSwitch } from "./noepic.js";
 import { loadTickets, renderTickets, moveSelection } from "./tickets.js";
 import { renderDetail, onDetailEvent, resetStandup } from "./detail.js";
 import { initAssess, onAssessEvent, loadAssessStatus } from "./assess.js";
@@ -106,9 +107,21 @@ subscribe((changed) => {
   if (changed.includes("epicKey") || changed.includes("groupBy") || changed.includes("weakOnly")) {
     guarded(loadTickets);
   }
+  if (changed.includes("view")) {
+    renderViewSwitch();
+    if (state.view === "noepic") renderNoEpic();
+    else {
+      renderEpics();
+      renderTickets();
+    }
+    guarded(renderDetail);
+  } else if (changed.includes("neSort") && state.view === "noepic") {
+    renderNoEpic();
+  }
   if (changed.includes("epicKey")) renderEpics();
   if (changed.includes("ticketKey") || changed.includes("draftId")) {
     renderTickets();
+    if (state.view === "noepic") renderNoEpic();
     guarded(renderDetail);
   } else if (changed.includes("epicKey")) {
     guarded(renderDetail);
@@ -123,6 +136,7 @@ async function reload() {
   loadFolders();
   await loadEpics();
   await loadTickets();
+  loadNoEpic().catch((e) => console.warn("no-epic load failed:", e.message));
   if (state.draftId || document.querySelector("dialog[open]")) return; // never rebuild an open draft editor or under a dialog
   // Keep the reader's place across the re-render, but only if the same ticket/epic is still selected.
   const pane = document.getElementById("detail-pane");
@@ -161,15 +175,26 @@ async function main() {
   $("refresh").addEventListener("click", () => guarded(() => api.post("/api/refresh")));
   setupDivider();
   setupKeys();
-  renderEpics();
-  renderTickets();
+  renderViewSwitch();
+  if (state.view === "noepic") renderNoEpic();
+  else {
+    renderEpics();
+    renderTickets();
+  }
   initAssess();
   initFolders();
   initChat();
   events(
     (type, data) => {
       if (type === "board.loaded") reload().catch((e) => console.warn("reload failed:", e.message));
-      if (type.startsWith("draft.")) guarded(loadTickets);
+      if (type.startsWith("draft.")) {
+        guarded(loadTickets);
+        loadNoEpic().catch(() => {});
+      }
+      if (type === "noepic.changed") {
+        loadNoEpic().catch(() => {});
+        loadEpics().catch(() => {});
+      }
       onDetailEvent(type, data);
       onAssessEvent(type, data);
       onChatEvent(type, data);

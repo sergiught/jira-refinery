@@ -3,6 +3,7 @@ import { toast as domToast } from "./dom.js";
 import { state, hooks } from "./state.js";
 import { loadEpics, renderEpics } from "./epics.js";
 import { loadTickets } from "./tickets.js";
+import { loadNoEpic, renderNoEpic } from "./noepic.js";
 import { renderDetail, syncAssessUI, openParentKey } from "./detail.js";
 
 export const ACTIVE = new Set(["queued", "running"]);
@@ -12,6 +13,7 @@ const toast = (msg, bad) => domToast(msg, "assess", bad);
 function setAssess(running, epics, resync = true) {
   state.assess = { running, epics };
   renderEpics();
+  if (state.view === "noepic") renderNoEpic();
   if (resync) syncAssessUI(false);
 }
 
@@ -30,6 +32,7 @@ function refreshSoon() {
     try {
       await loadEpics();
       await loadTickets();
+      await loadNoEpic();
       if (!state.ticketKey && !state.draftId) await renderDetail(); // epic overview visible; keep open draft editor
       else if (state.ticketKey && !state.draftId) await syncAssessUI(true); // refresh only the verdict, not the edit box
     } catch (_) {
