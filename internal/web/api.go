@@ -289,17 +289,20 @@ func (s *server) routes(mux *http.ServeMux) {
 
 	mux.HandleFunc("POST /api/assess", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
 		var in struct {
-			Keys               []string `json:"keys"`
-			Issue              string   `json:"issue"`
-			Epic               string   `json:"epic"`
-			OnlyMissingOrStale bool     `json:"only_missing_or_stale"`
+			Keys               *[]string `json:"keys"`
+			Issue              string    `json:"issue"`
+			Epic               string    `json:"epic"`
+			OnlyMissingOrStale bool      `json:"only_missing_or_stale"`
 		}
 		if err := decode(w, r, &in); err != nil {
 			return 0, nil, err
 		}
 		var err error
-		if len(in.Keys) > 0 {
-			err = s.svc.AssessNoEpic(in.Keys)
+		if in.Keys != nil && len(*in.Keys) == 0 {
+			return 0, nil, badRequestError{"no tickets selected"}
+		}
+		if in.Keys != nil {
+			err = s.svc.AssessNoEpic(*in.Keys)
 		} else if in.Issue != "" {
 			err = s.svc.AssessIssue(in.Issue)
 		} else if in.Epic != "" {
@@ -352,6 +355,9 @@ func (s *server) routes(mux *http.ServeMux) {
 		if err := decode(w, r, &in); err != nil {
 			return 0, nil, err
 		}
+		if len(in.Keys) == 0 {
+			return 0, nil, badRequestError{"no tickets selected"}
+		}
 		v, err := s.svc.DraftEpicText(r.Context(), in.Keys)
 		if err != nil {
 			return 0, nil, err
@@ -364,6 +370,9 @@ func (s *server) routes(mux *http.ServeMux) {
 		}
 		if err := decode(w, r, &in); err != nil {
 			return 0, nil, err
+		}
+		if len(in.Keys) == 0 {
+			return 0, nil, badRequestError{"no tickets selected"}
 		}
 		return 202, nil, s.svc.SuggestGroups(in.Keys)
 	}))

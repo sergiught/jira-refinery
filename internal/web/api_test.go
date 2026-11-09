@@ -808,3 +808,16 @@ func TestNoEpicWritesRejectCrossOrigin(t *testing.T) {
 		}
 	}
 }
+
+func TestEmptyKeyListsRejected(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	for _, p := range []string{"/api/assess", "/api/suggest", "/api/noepic/epic-text"} {
+		if resp, body := e.do(t, "POST", p, `{"keys":[]}`); resp.StatusCode != 400 {
+			t.Errorf("%s: %d %s", p, resp.StatusCode, body)
+		}
+	}
+	if st := e.svc.AssessStatus(); st.Running || len(st.Epics) != 0 {
+		t.Errorf("assessment started: %+v", st)
+	}
+}
