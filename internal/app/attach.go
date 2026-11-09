@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"slices"
 
+	"github.com/charmbracelet/log"
+
 	"github.com/sergiught/jira-refinery/internal/jira"
 )
 
@@ -82,6 +84,8 @@ func (s *Service) attachLocked(ctx context.Context, keys []string, epicKey strin
 		}
 		if det.ParentKey != "" {
 			res.Dropped[key] = "no longer without an epic"
+			s.removeNoEpic(key)
+			changed = true
 			continue
 		}
 		if det.StatusCategory == "done" {
@@ -95,18 +99,17 @@ func (s *Service) attachLocked(ctx context.Context, keys []string, epicKey strin
 			res.Failed[key] = err.Error()
 			continue
 		}
+		is := det.Issue
+		is.ParentKey = epicKey
+		s.removeNoEpic(key)
 		s.mu.Lock()
-		if i := s.c.noEpicIndex(key); i >= 0 {
-			is := s.c.noEpic[i]
-			is.ParentKey = epicKey
-			s.c.noEpic = slices.Delete(s.c.noEpic, i, i+1)
-			s.c.children[epicKey] = append(s.c.children[epicKey], is)
-		}
-		delete(s.c.tickets, key)
+		s.c.children[epicKey] = append(s.c.children[epicKey], is)
 		s.mu.Unlock()
 		changed = true
 		res.Added = append(res.Added, key)
-		_ = s.store.MoveAssessment(key, epicKey) // best effort: the attach already happened
+		if err := s.store.MoveAssessment(key, epicKey); err != nil { // best effort: the attach already happened
+			log.Warn("move assessment failed", "issue", key, "epic", epicKey, "err", err)
+		}
 	}
 	return res, nil
 }

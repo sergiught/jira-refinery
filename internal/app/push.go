@@ -119,6 +119,14 @@ func (s *Service) pushNoEpicDraft(ctx context.Context, id int64, d *store.Draft)
 	if !slices.Contains(s.Projects(), d.ProjectKey) {
 		return "", fmt.Errorf("%w: project %q is not on the loaded board", ErrOrphanedDraft, d.ProjectKey)
 	}
+	if d.Kind == "epic" {
+		// Serialise with AttachToEpic so two writers never PUT the same key.
+		releaseAttach, err := s.acquire("attach")
+		if err != nil {
+			return "", err
+		}
+		defer releaseAttach()
+	}
 	f := jira.IssueFields{
 		ProjectKey: &d.ProjectKey, IssueTypeID: nonEmpty(d.IssueTypeID),
 		Summary: &d.Summary, Priority: nonEmpty(d.Priority), Size: nonEmpty(d.Size),
@@ -174,7 +182,6 @@ func (s *Service) finishEpicPush(ctx context.Context, id int64, epicKey string, 
 	s.mu.Unlock()
 	res, err := s.attachLocked(ctx, d.TicketKeys, epicKey)
 	s.publish("draft.pushed", map[string]any{"id": id, "key": epicKey})
-	s.publish("noepic.changed", map[string]any{"epic": epicKey})
 	switch {
 	case err != nil:
 		return epicKey, err

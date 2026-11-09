@@ -171,6 +171,34 @@ func TestAttachAuthErrorStops(t *testing.T) {
 	if !slices.Contains(ne, "PAY-17") || !slices.Contains(ne, "PAY-18") {
 		t.Fatalf("noepic = %v", ne)
 	}
+	for _, r := range e.fake.Requests() {
+		if r.Method == "PUT" && strings.HasSuffix(r.Path, "/PAY-18") {
+			t.Fatal("PUT sent for PAY-18")
+		}
+	}
+}
+
+func TestPushEpicDraftWhileAttachBusy(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	id := epicDraft(t, e, "PAY-17")
+	release, err := e.svc.acquire("attach")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	e.fake.Lock()
+	before := len(e.fake.Issues)
+	e.fake.Unlock()
+	if _, err := e.svc.PushDraft(context.Background(), id); !errors.Is(err, ErrPushInProgress) {
+		t.Fatalf("err = %v", err)
+	}
+	e.fake.Lock()
+	after := len(e.fake.Issues)
+	e.fake.Unlock()
+	if after != before {
+		t.Fatal("epic created while attach busy")
+	}
 }
 
 func epicDraft(t *testing.T, e *env, keys ...string) int64 {
