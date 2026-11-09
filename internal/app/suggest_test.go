@@ -11,6 +11,7 @@ import (
 
 	"github.com/sergiught/jira-refinery/internal/claude"
 	"github.com/sergiught/jira-refinery/internal/jira/jiratest"
+	"github.com/sergiught/jira-refinery/internal/store"
 )
 
 var suggestKeyRE = regexp.MustCompile(`(?m)^(\S+) \[`)
@@ -263,4 +264,108 @@ func TestSuggestRestartThenCancel(t *testing.T) {
 	<-started
 	e.svc.CancelSuggest()
 	waitSuggest(t, e, "cancelled")
+}
+
+func TestSuggestionsFilterGoneTickets(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	defer e.svc.Close()
+	sg := []store.Suggestion{
+		{BoardID: 1, Kind: "existing", EpicKey: "PAY-1", Items: []store.SuggestionItem{{Key: "PAY-17"}, {Key: "PAY-18"}}},
+		{BoardID: 1, Kind: "new", Title: "N", Items: []store.SuggestionItem{{Key: "PAY-19"}}},
+		{BoardID: 1, Kind: "existing", EpicKey: "PAY-3", Items: []store.SuggestionItem{{Key: "PAY-20"}}},
+	}
+	if err := e.st.AddSuggestions(1, sg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.AttachToEpic(context.Background(), []string{"PAY-17"}, "PAY-2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.AttachToEpic(context.Background(), []string{"PAY-19"}, "PAY-2"); err != nil {
+		t.Fatal(err)
+	}
+	e.fake.Lock()
+	delete(e.fake.Issues, "PAY-3")
+	e.fake.Unlock()
+	if err := e.svc.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	got, err := e.svc.Suggestions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].EpicKey != "PAY-1" || got[0].EpicSummary == "" ||
+		len(got[0].Items) != 1 || got[0].Items[0].Key != "PAY-18" {
+		t.Fatalf("got = %+v", got)
+	}
+	if saved, _ := e.st.Suggestions(1); len(saved) != 3 {
+		t.Fatalf("store rows = %d, want 3 (read-only)", len(saved))
+	}
+}
+
+func TestDismissSuggestion(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	defer e.svc.Close()
+	if err := e.st.AddSuggestions(1, []store.Suggestion{{BoardID: 1, Kind: "new", Title: "N", Items: []store.SuggestionItem{{Key: "PAY-17"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := e.svc.Suggestions()
+	if len(got) != 1 {
+		t.Fatalf("got = %+v", got)
+	}
+	if err := e.svc.DismissSuggestion(got[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := e.svc.Suggestions(); len(got) != 0 {
+		t.Fatalf("after dismiss = %+v", got)
+	}
+	if err := e.svc.DismissSuggestion(9999); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func epicTextRunner(structured string) *fakeRunner {
+	return &fakeRunner{fn: func(ctx context.Context, req claude.Request, on func(claude.Event)) (claude.Result, error) {
+		return claude.Result{Structured: json.RawMessage(structured)}, nil
+	}}
+}
+
+func TestDraftEpicText(t *testing.T) {
+	fr := epicTextRunner(`{"title":"Login hardening","description_md":"Make login safer."}`)
+	e := withRunner(t, fr)
+	got, err := e.svc.DraftEpicText(context.Background(), []string{"PAY-17", "PAY-18", "PAY-17", "NOPE-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != (EpicText{Title: "Login hardening", DescriptionMD: "Make login safer."}) {
+		t.Fatalf("got = %+v", got)
+	}
+	rq := fr.requests()
+	if len(rq) != 1 {
+		t.Fatalf("requests = %d", len(rq))
+	}
+	e.fake.Lock()
+	s17, s18 := e.fake.Issues["PAY-17"].Summary, e.fake.Issues["PAY-18"].Summary
+	e.fake.Unlock()
+	if !strings.Contains(rq[0].Prompt, s17) || !strings.Contains(rq[0].Prompt, s18) {
+		t.Fatalf("prompt = %q", rq[0].Prompt)
+	}
+	if strings.Count(rq[0].Prompt, "PAY-17 [") != 1 {
+		t.Fatalf("duplicate key not dropped: %q", rq[0].Prompt)
+	}
+}
+
+func TestDraftEpicTextRejectsEmpty(t *testing.T) {
+	e := withRunner(t, epicTextRunner(`{"title":"  ","description_md":"x"}`))
+	if _, err := e.svc.DraftEpicText(context.Background(), []string{"PAY-17"}); !errors.Is(err, errUnusableEpicText) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestDraftEpicTextUnknownKeys(t *testing.T) {
+	e := withRunner(t, epicTextRunner(`{"title":"T","description_md":""}`))
+	if _, err := e.svc.DraftEpicText(context.Background(), []string{"NOPE-1", "PAY-1"}); !errors.Is(err, ErrValidation) {
+		t.Fatalf("err = %v", err)
+	}
 }
