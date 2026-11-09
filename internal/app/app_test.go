@@ -618,14 +618,29 @@ func TestNoEpicRowsDraftsFirst(t *testing.T) {
 func TestNoEpicRowsCarryAssessment(t *testing.T) {
 	e := setup(t)
 	e.open(t)
-	if err := e.st.SaveAssessment(store.Assessment{IssueKey: "PAY-17", EpicKey: NoEpicKey, Verdict: "ready"}); err != nil {
+	is, _ := e.svc.CachedIssue("PAY-17")
+	if err := e.st.SaveAssessment(store.Assessment{IssueKey: "PAY-17", EpicKey: NoEpicKey, Verdict: "ready", IssueUpdated: is.Updated}); err != nil {
 		t.Fatal(err)
 	}
-	rows, _ := e.svc.NoEpicRows()
+	rows, err := e.svc.NoEpicRows()
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
 	for _, r := range rows {
-		if r.Issue.Key == "PAY-17" && r.Assessment == nil {
+		if r.Issue.Key != "PAY-17" {
+			continue
+		}
+		found = true
+		if r.Assessment == nil {
 			t.Error("PAY-17 has no assessment")
 		}
+		if r.Stale {
+			t.Error("PAY-17 assessment is stale")
+		}
+	}
+	if !found {
+		t.Fatal("PAY-17 row missing")
 	}
 }
 
@@ -660,5 +675,30 @@ func TestEpicTypeID(t *testing.T) {
 	}
 	if p := e.svc.Projects(); len(p) == 0 {
 		t.Error("no projects")
+	}
+}
+
+func TestLoadSurvivesNoEpicFailure(t *testing.T) {
+	e := setup(t)
+	e.fake.FailJQL = map[string]int{"parent is EMPTY": 400}
+	e.open(t)
+	eps, err := e.svc.Epics()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(eps) != 3 {
+		t.Errorf("epics = %d, want 3", len(eps))
+	}
+	if _, err := e.svc.NoEpicRows(); err == nil || !strings.Contains(err.Error(), "tickets with no epic unavailable") {
+		t.Errorf("NoEpicRows err = %v", err)
+	}
+}
+
+func TestLoadFailsOnNoEpicUnauthorized(t *testing.T) {
+	e := setup(t)
+	e.fake.FailJQL = map[string]int{"parent is EMPTY": 401}
+	err := e.svc.OpenBoard(context.Background(), 1)
+	if !errors.Is(err, jira.ErrUnauthorized) {
+		t.Errorf("err = %v, want ErrUnauthorized", err)
 	}
 }

@@ -182,11 +182,15 @@ func (s *Service) load(ctx context.Context, boardID int) error {
 		return s.wrap(err)
 	}
 	ne := <-noEpicCh
-	if ne.err != nil {
+	if errors.Is(ne.err, jira.ErrUnauthorized) {
 		return s.wrap(ne.err)
 	}
+	if ne.err != nil {
+		log.Warn("tickets with no epic unavailable", "err", ne.err)
+		ne.issues = nil
+	}
 	s.mu.Lock()
-	s.c = cache{boardID: boardID, projects: projects, epics: epics, children: children, noEpic: ne.issues, meta: meta, timings: timings, tickets: map[string]ticketEntry{}}
+	s.c = cache{boardID: boardID, projects: projects, epics: epics, children: children, noEpic: ne.issues, noEpicErr: ne.err, meta: meta, timings: timings, tickets: map[string]ticketEntry{}}
 	s.mu.Unlock()
 	return nil
 }
@@ -386,7 +390,11 @@ func (s *Service) NoEpicRows() ([]board.Row, error) {
 	s.mu.Lock()
 	tickets := append([]jira.Issue(nil), s.c.noEpic...)
 	projects := append([]string(nil), s.c.projects...)
+	noEpicErr := s.c.noEpicErr
 	s.mu.Unlock()
+	if noEpicErr != nil {
+		return nil, fmt.Errorf("tickets with no epic unavailable: %w", noEpicErr)
+	}
 	assess, err := s.store.Assessments(NoEpicKey)
 	if err != nil {
 		return nil, err

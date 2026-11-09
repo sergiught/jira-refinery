@@ -16,14 +16,15 @@ type ticketEntry struct {
 
 // cache is the board snapshot; Service.mu guards it.
 type cache struct {
-	boardID  int
-	projects []string
-	epics    []jira.Issue
-	children map[string][]jira.Issue
-	noEpic   []jira.Issue // tickets with no parent, newest first
-	meta     jira.CreateMeta
-	timings  map[string]board.Timing // by issue key; empty when history is unavailable
-	tickets  map[string]ticketEntry
+	boardID   int
+	projects  []string
+	epics     []jira.Issue
+	children  map[string][]jira.Issue
+	noEpic    []jira.Issue // tickets with no parent, newest first
+	noEpicErr error        // set when the no-epic search failed; the board still loads
+	meta      jira.CreateMeta
+	timings   map[string]board.Timing // by issue key; empty when history is unavailable
+	tickets   map[string]ticketEntry
 }
 
 func (c *cache) hasEpic(key string) (jira.Issue, bool) {

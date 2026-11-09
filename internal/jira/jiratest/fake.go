@@ -104,6 +104,8 @@ type Fake struct {
 	BulkEpochMillis bool
 	// ChangelogPageSize caps values per per-issue changelog page (0 = request's maxResults).
 	ChangelogPageSize int
+	// FailJQL makes searches whose JQL contains a key fail with that HTTP status.
+	FailJQL map[string]int
 
 	requests   []RecordedRequest
 	failAll    int
@@ -411,6 +413,12 @@ func (f *Fake) handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	for sub, status := range f.FailJQL {
+		if strings.Contains(req.JQL, sub) {
+			writeJSON(w, status, map[string]any{"errorMessages": []string{"forced failure"}})
+			return
+		}
+	}
 	matched, ok := f.matchJQL(req.JQL)
 	if !ok {
 		writeJSON(w, 400, map[string]any{"errorMessages": []string{"unsupported JQL: " + req.JQL}})
