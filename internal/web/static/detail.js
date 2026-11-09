@@ -6,6 +6,7 @@ import { loadEpics, priorityPill, sizePill } from "./epics.js";
 import { renderDraft } from "./drafts.js";
 import { ACTIVE } from "./assess.js";
 import { openSplit } from "./split.js";
+import { loadNoEpic } from "./noepic.js";
 
 const pane = () => document.getElementById("detail-pane");
 let seq = 0;
@@ -80,7 +81,7 @@ function sectionHead(title, extra, ic) {
 }
 
 function renderOverview() {
-  const ev = state.epics.find((e) => e.Epic.Key === state.epicKey);
+  const ev = state.view === "noepic" ? null : state.epics.find((e) => e.Epic.Key === state.epicKey);
   if (!ev) {
     showEmpty("file", "Nothing selected", "Epic summaries, ticket assessments and proposed edits appear here.");
     return;
@@ -501,6 +502,7 @@ function editBox(tv) {
       await renderDetail();
       loadTickets().catch(() => {});
       loadEpics().catch(() => {});
+      if (state.view === "noepic" || !d.ParentKey) loadNoEpic().catch(() => {});
     }
   }, true));
   disc.addEventListener("click", run(async () => {

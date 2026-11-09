@@ -716,6 +716,7 @@ button.srow:focus-visible{outline:2px solid var(--accent-ring);outline-offset:1p
 .ntools__sel,.ntools__prog{font:550 12px/1 var(--font-ui);color:var(--text-3);white-space:nowrap}
 .sel--sm{width:auto;height:30px;font-size:12px}
 .nrow{display:flex;align-items:flex-start;gap:8px;padding:2px 4px 2px 8px;border:1px solid transparent;border-radius:var(--r-md)}
+#tickets-pane .nrow{grid-column:1 / -1}
 .nrow:hover{background:var(--bg-hover)}
 .nrow input[type=checkbox],.nrow__cb{flex:none;width:14px;margin:14px 0 0}
 .nrow--sel,.nrow--sel:hover{background:var(--bg-raised);border-color:var(--accent-ring);box-shadow:var(--shadow-lift)}

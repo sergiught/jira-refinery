@@ -26,18 +26,22 @@ export async function loadAssessStatus() {
 }
 
 let timer = null;
-function refreshSoon() {
+let noEpicToo = false;
+function refreshSoon(noEpic) {
+  noEpicToo = noEpicToo || noEpic;
   clearTimeout(timer);
   timer = setTimeout(async () => {
+    const withNoEpic = noEpicToo || state.view === "noepic";
+    noEpicToo = false;
     try {
       await loadEpics();
       await loadTickets();
-      await loadNoEpic();
       if (!state.ticketKey && !state.draftId) await renderDetail(); // epic overview visible; keep open draft editor
       else if (state.ticketKey && !state.draftId) await syncAssessUI(true); // refresh only the verdict, not the edit box
     } catch (_) {
       /* surfaced by next user action */
     }
+    if (withNoEpic) loadNoEpic().catch(() => {});
   }, 300);
 }
 
@@ -48,9 +52,9 @@ export function onAssessEvent(type, d) {
     const wasBusy = ACTIVE.has(state.assess.epics[d.epic]?.state);
     const relevant = d.epic === state.epicKey || d.epic === openParentKey() || (d.epic === "_noepic" && state.view === "noepic");
     setAssess(Object.values(epics).some((p) => ACTIVE.has(p.state)), epics, relevant && wasBusy !== ACTIVE.has(d.state));
-    if (d.state === "failed" && d.message) toast(d.epic + ": assessment failed. " + d.message, true);
+    if (d.state === "failed" && d.message) toast((d.epic === "_noepic" ? "No epic" : d.epic) + ": assessment failed. " + d.message, true);
   } else if (type === "assessment.saved" || type === "epic.summary") {
-    refreshSoon();
+    refreshSoon(d && d.epic_key === "_noepic");
   }
 }
 

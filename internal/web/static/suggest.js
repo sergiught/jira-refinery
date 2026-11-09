@@ -57,7 +57,10 @@ export async function startSuggest(keys) {
 function use(s) {
   const listed = new Set(state.noEpic.rows.map((r) => r.Issue.Key));
   const keys = s.items.map((i) => i.key).filter((k) => listed.has(k));
-  if (keys.length) tick(keys, true);
+  if (keys.length) {
+    state.ticked.clear();
+    tick(keys, true);
+  }
   if (s.kind === "existing") set({ attachTarget: s.epic_key, epicPrefill: null });
   else set({ attachTarget: null, epicPrefill: { title: s.title || "", description_md: s.description_md || "" } });
   if (!keys.length) {
@@ -101,7 +104,10 @@ function card(s) {
 }
 
 export function renderSuggestions() {
-  const rail = clear(document.getElementById("epics-pane"));
+  const rail = document.getElementById("epics-pane");
+  const prev = rail.querySelector(".scards");
+  const prevTop = prev ? prev.scrollTop : 0;
+  clear(rail);
   rail.removeAttribute("aria-busy");
   const head = el("div", { class: "col__head" }, [el("span", { class: "col__title", text: "Suggestions" })]);
   rail.append(head);
@@ -123,5 +129,7 @@ export function renderSuggestions() {
     rail.append(empty("sparkle", "Nothing suggested yet", "Suggest groups asks Claude to propose existing epics to add the listed tickets to, or new epics to create. Nothing is written to JIRA until you add them."));
     return;
   }
-  rail.append(el("div", { class: "col__body scards" }, suggestions.map(card)));
+  const cards = el("div", { class: "col__body scards" }, suggestions.map(card));
+  rail.append(cards);
+  cards.scrollTop = prevTop;
 }

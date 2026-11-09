@@ -149,6 +149,7 @@ export async function renderDraft() {
           if (dropped.length) msg += "; skipped " + dropped.map(([k, m]) => k + " (" + m + ")").join(", ");
           bad = bad || failed.length > 0;
         }
+        if (!res && !r.warning) msg = tkeys.length + " of " + tkeys.length + " added";
         toast("Created " + r.key + (msg ? ": " + msg : "") + (r.warning ? " (" + r.warning + ")" : ""), "draft", bad);
         set({ draftId: null, ticketKey: null, view: "epics", epicKey: r.key });
         loadEpics().catch(() => {});

@@ -19,7 +19,16 @@ const isDraft = (r) => r.DraftID !== 0 && r.DraftID != null;
 
 export async function loadNoEpic() {
   const my = ++seq;
-  const g = await api.get("/api/noepic");
+  let g;
+  try {
+    g = await api.get("/api/noepic");
+  } catch (e) {
+    if (my !== seq) return;
+    state.noEpic = { ...state.noEpic, loaded: true, error: e.message };
+    renderViewSwitch();
+    if (state.view === "noepic") renderNoEpic();
+    return;
+  }
   if (my !== seq) return; // a newer request superseded this one
   const rows = (g && g.rows) || [];
   // Rows don't carry an epic draft's ticket count; fetch it from the draft itself (best effort).
@@ -28,7 +37,7 @@ export async function loadNoEpic() {
   if (my !== seq) return;
   const keys = new Set(rows.filter((r) => !isDraft(r)).map((r) => r.Issue.Key));
   for (const k of [...state.ticked]) if (!keys.has(k)) state.ticked.delete(k);
-  state.noEpic = { rows, loaded: true };
+  state.noEpic = { rows, loaded: true, error: "" };
   renderViewSwitch();
   if (state.view === "noepic") renderNoEpic();
 }
@@ -65,7 +74,7 @@ export function renderViewSwitch() {
   if (!host) return;
   clear(host);
   const n = state.noEpic.rows.filter((r) => !isDraft(r)).length;
-  for (const [v, label] of [["epics", "Epics"], ["noepic", "No epic (" + n + ")"]]) {
+  for (const [v, label] of [["epics", "Epics"], ["noepic", state.noEpic.error ? "No epic" : "No epic (" + n + ")"]]) {
     const b = el("button", { text: label, attrs: { type: "button", "aria-pressed": String(state.view === v) } });
     b.addEventListener("click", () => set({ view: v, ticketKey: null, draftId: null }));
     host.append(b);
@@ -130,7 +139,9 @@ export function refreshList() {
   if (!rows.length) {
     ui.body.append(state.neFilter.trim()
       ? empty("search", "No tickets match", "Nothing matches “" + state.neFilter.trim() + "”.")
-      : empty("file", "No tickets without an epic", state.noEpic.loaded ? "" : "Loading…"));
+      : state.noEpic.error
+        ? empty("alert-circle", "Couldn't load tickets with no epic", state.noEpic.error + ". Try Refresh.")
+        : empty("file", "No tickets without an epic", state.noEpic.loaded ? "" : "Loading…"));
   }
   ui.body.scrollTop = top;
   const n = state.ticked.size;
@@ -179,6 +190,7 @@ export function renderNoEpic() {
   renderSuggestions();
   const hadFocus = document.activeElement && document.activeElement.id === "noepic-filter";
   const caret = hadFocus ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
+  const prevTop = ui && ui.body.isConnected ? ui.body.scrollTop : 0;
   const p = clear(pane());
   const count = el("span", { class: "col__count" });
   const head = el("div", { class: "col__head" }, [el("span", { class: "col__title", text: "No epic" }), count, el("span", { class: "col__sp" })]);
@@ -238,6 +250,7 @@ export function renderNoEpic() {
   sort.addEventListener("change", () => set({ neSort: sort.value }));
   p.append(head, filterRow, tools, body);
   refreshList();
+  ui.body.scrollTop = prevTop;
   if (epicTypeId === null) {
     api.get("/api/meta").then((m) => {
       epicTypeId = (m && m.epic_type_id) || "";

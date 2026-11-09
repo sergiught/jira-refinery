@@ -91,7 +91,7 @@ async function attach(keys, epic) {
   const added = res.added || [];
   const failed = res.failed || {};
   const dropped = res.dropped || {};
-  const total = added.length + Object.keys(failed).length;
+  const total = added.length + Object.keys(failed).length + Object.keys(dropped).length;
   for (const k of [...added, ...Object.keys(dropped)]) attachErrors.delete(k);
   for (const [k, m] of Object.entries(failed)) attachErrors.set(k, m);
   let msg = added.length + " of " + total + " added to " + epic;
