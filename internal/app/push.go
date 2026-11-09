@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/charmbracelet/log"
 
@@ -69,6 +70,9 @@ func (s *Service) PushDraft(ctx context.Context, id int64) (string, error) {
 	if d == nil {
 		return "", fmt.Errorf("draft %d: %w", id, store.ErrNotFound)
 	}
+	if d.EpicKey == "" {
+		return s.pushNoEpicDraft(ctx, id, d)
+	}
 	s.mu.Lock()
 	epic, ok := s.c.hasEpic(d.EpicKey)
 	s.mu.Unlock()
@@ -107,6 +111,49 @@ func (s *Service) PushDraft(ctx context.Context, id int64) (string, error) {
 		return key, delErr
 	}
 	return key, s.wrap(refreshErr)
+}
+
+// pushNoEpicDraft creates a no-epic draft in JIRA with no parent and adds the
+// new ticket to the top of the no-epic list. It does not reassess.
+func (s *Service) pushNoEpicDraft(ctx context.Context, id int64, d *store.Draft) (string, error) {
+	if !slices.Contains(s.Projects(), d.ProjectKey) {
+		return "", fmt.Errorf("%w: project %q is not on the loaded board", ErrOrphanedDraft, d.ProjectKey)
+	}
+	if d.Kind == "epic" {
+		return "", fmt.Errorf("%w: pushing epic drafts is not supported yet", ErrValidation)
+	}
+	f := jira.IssueFields{
+		ProjectKey: &d.ProjectKey, IssueTypeID: nonEmpty(d.IssueTypeID),
+		Summary: &d.Summary, Priority: nonEmpty(d.Priority), Size: nonEmpty(d.Size),
+	}
+	if d.DescriptionMD != "" {
+		var err error
+		if f.DescriptionADF, err = adf.FromMarkdown(d.DescriptionMD); err != nil {
+			return "", err
+		}
+	}
+	key, err := s.jira.CreateIssue(ctx, f)
+	if err != nil {
+		return "", s.wrap(err)
+	}
+	var delErr error
+	if err := s.store.DeleteDraft(id); err != nil {
+		delErr = fmt.Errorf("issue %s created but draft %d not deleted: %w", key, id, err)
+	}
+	det, fetchErr := s.jira.Issue(ctx, key)
+	if fetchErr == nil {
+		s.mu.Lock()
+		if s.c.noEpicIndex(key) < 0 {
+			s.c.noEpic = append([]jira.Issue{det.Issue}, s.c.noEpic...)
+		}
+		s.mu.Unlock()
+	}
+	s.publish("draft.pushed", map[string]any{"id": id, "key": key})
+	s.publish("noepic.changed", map[string]any{})
+	if delErr != nil {
+		return key, delErr
+	}
+	return key, s.wrap(fetchErr)
 }
 
 func (s *Service) PushEdit(ctx context.Context, key string, opts PushOpts) error {

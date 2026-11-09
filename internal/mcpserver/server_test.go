@@ -179,6 +179,18 @@ func TestCreateDraftViaTool(t *testing.T) {
 	}
 }
 
+func TestCreateDraftToolNoEpic(t *testing.T) {
+	e := setupOpen(t)
+	res := e.call(t, "create_draft", map[string]any{"summary": "Loose", "description_md": "y"})
+	if res.IsError {
+		t.Fatal(text(res))
+	}
+	ds, err := e.st.Drafts()
+	if err != nil || len(ds) != 1 || ds[0].EpicKey != "" || ds[0].ProjectKey != "PAY" {
+		t.Fatalf("drafts = %+v %v", ds, err)
+	}
+}
+
 func TestCreateDraftBadSizeIsToolError(t *testing.T) {
 	e := setupOpen(t)
 	res := e.call(t, "create_draft", map[string]any{"epic_key": "PAY-3", "summary": "x", "description_md": "y", "size": "HUGE"})

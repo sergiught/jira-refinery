@@ -328,7 +328,11 @@ func (s *Service) orphanDrafts() ([]store.Draft, error) {
 	defer s.mu.Unlock()
 	var out []store.Draft
 	for _, d := range drafts {
-		if _, ok := s.c.hasEpic(d.EpicKey); !ok {
+		if d.EpicKey == "" {
+			if !slices.Contains(s.c.projects, d.ProjectKey) {
+				out = append(out, d)
+			}
+		} else if _, ok := s.c.hasEpic(d.EpicKey); !ok {
 			out = append(out, d)
 		}
 	}

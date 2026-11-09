@@ -40,11 +40,36 @@ func (s *Service) validateDraft(d *store.Draft) error {
 	if strings.TrimSpace(d.Summary) == "" {
 		return errSummaryRequired
 	}
-	s.mu.Lock()
-	_, ok := s.c.hasEpic(d.EpicKey)
-	s.mu.Unlock()
-	if !ok {
-		return fmt.Errorf("%w: unknown epic %q", ErrValidation, d.EpicKey)
+	if d.EpicKey != "" {
+		s.mu.Lock()
+		_, ok := s.c.hasEpic(d.EpicKey)
+		s.mu.Unlock()
+		if !ok {
+			return fmt.Errorf("%w: unknown epic %q", ErrValidation, d.EpicKey)
+		}
+		if d.Kind != "" || len(d.TicketKeys) > 0 {
+			return fmt.Errorf("%w: a draft under an epic cannot be an epic or carry ticket keys", ErrValidation)
+		}
+		d.ProjectKey = ""
+	} else {
+		projects := s.Projects()
+		if d.ProjectKey == "" && len(projects) > 0 {
+			d.ProjectKey = projects[0]
+		}
+		if !slices.Contains(projects, d.ProjectKey) {
+			return fmt.Errorf("%w: unknown project %q", ErrValidation, d.ProjectKey)
+		}
+		if d.Kind != "" && d.Kind != "epic" {
+			return fmt.Errorf("%w: invalid kind %q (allowed: epic)", ErrValidation, d.Kind)
+		}
+		if d.Kind == "" && len(d.TicketKeys) > 0 {
+			return fmt.Errorf("%w: only epic drafts can carry ticket keys", ErrValidation)
+		}
+		if d.Kind == "epic" {
+			if d.IssueTypeID = s.EpicTypeID(); d.IssueTypeID == "" {
+				return fmt.Errorf("%w: no Epic issue type in create metadata", ErrValidation)
+			}
+		}
 	}
 	if err := s.validateFields(d.Priority, d.Size); err != nil {
 		return err

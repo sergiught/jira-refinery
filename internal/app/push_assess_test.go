@@ -209,3 +209,145 @@ func TestAssessIssueNoVerdictFails(t *testing.T) {
 		t.Fatalf("message = %q", p.Message)
 	}
 }
+
+func TestCreateNoEpicDraftDefaultsProject(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	id, err := e.svc.CreateDraft(store.Draft{Summary: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, _ := e.st.Draft(id)
+	if d.ProjectKey != "PAY" || d.EpicKey != "" {
+		t.Fatalf("draft = %+v", d)
+	}
+}
+
+func TestCreateNoEpicDraftUnknownProject(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	_, err := e.svc.CreateDraft(store.Draft{Summary: "x", ProjectKey: "ZZZ"})
+	if !errors.Is(err, ErrValidation) {
+		t.Fatalf("err = %v", err)
+	}
+	_, err = e.svc.CreateDraft(store.Draft{Summary: "x", Kind: "bogus"})
+	if !errors.Is(err, ErrValidation) {
+		t.Fatalf("kind err = %v", err)
+	}
+	_, err = e.svc.CreateDraft(store.Draft{Summary: "x", TicketKeys: []string{"PAY-17"}})
+	if !errors.Is(err, ErrValidation) {
+		t.Fatalf("ticket keys err = %v", err)
+	}
+}
+
+func TestEpicChildDraftRejectsTicketKeys(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	_, err := e.svc.CreateDraft(store.Draft{EpicKey: "PAY-1", Summary: "x", TicketKeys: []string{"PAY-17"}})
+	if !errors.Is(err, ErrValidation) {
+		t.Fatalf("err = %v", err)
+	}
+	_, err = e.svc.CreateDraft(store.Draft{EpicKey: "PAY-1", Summary: "x", Kind: "epic"})
+	if !errors.Is(err, ErrValidation) {
+		t.Fatalf("kind err = %v", err)
+	}
+}
+
+func TestEpicDraftForcesEpicType(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	id, err := e.svc.CreateDraft(store.Draft{Summary: "x", Kind: "epic", TicketKeys: []string{"PAY-17"}, IssueTypeID: "10001"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, _ := e.st.Draft(id)
+	if d.IssueTypeID != "10000" {
+		t.Fatalf("draft = %+v", d)
+	}
+	if _, err := e.svc.PushDraft(context.Background(), id); !errors.Is(err, ErrValidation) {
+		t.Fatalf("epic push err = %v", err)
+	}
+}
+
+func TestPushNoEpicDraft(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	ch, cancel := e.hub.Subscribe()
+	defer cancel()
+	id, err := e.svc.CreateDraft(store.Draft{Summary: "Loose", DescriptionMD: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := e.svc.PushDraft(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.fake.Lock()
+	is := e.fake.Issues[key]
+	e.fake.Unlock()
+	if is == nil || is.ParentKey != "" || is.Summary != "Loose" {
+		t.Fatalf("issue = %+v", is)
+	}
+	if d, _ := e.st.Draft(id); d != nil {
+		t.Fatal("draft not deleted")
+	}
+	waitEvent(t, ch, "draft.pushed")
+	waitEvent(t, ch, "noepic.changed")
+	rows, err := e.svc.NoEpicRows()
+	if err != nil || len(rows) == 0 || rows[0].Issue.Key != key {
+		t.Fatalf("rows[0] = %+v, err = %v", rows, err)
+	}
+	if st := e.svc.AssessStatus(); st.Running {
+		t.Fatalf("push reassessed: %+v", st)
+	}
+}
+
+func TestNoEpicDraftOtherProjectIsOrphan(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	id, err := e.st.CreateDraft(store.Draft{ProjectKey: "OTHER", Summary: "lost", CreatedAt: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := e.svc.EpicRows(OrphansKey)
+	if err != nil || len(rows) != 1 || rows[0].DraftID != id {
+		t.Fatalf("orphans = %+v, %v", rows, err)
+	}
+	nr, _ := e.svc.NoEpicRows()
+	for _, r := range nr {
+		if r.DraftID == id {
+			t.Fatal("orphan listed in no-epic rows")
+		}
+	}
+	if _, err := e.svc.PushDraft(context.Background(), id); !errors.Is(err, ErrOrphanedDraft) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestOnBoardNoEpicDraftIsNotOrphan(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	if _, err := e.svc.CreateDraft(store.Draft{Summary: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	eps, _ := e.svc.Epics()
+	for _, ev := range eps {
+		if ev.Epic.Key == OrphansKey {
+			t.Fatal("unexpected orphans entry")
+		}
+	}
+}
+
+func TestChatNoEpicTicket(t *testing.T) {
+	fr := &fakeRunner{}
+	e := withRunner(t, fr)
+	ch, cancel := e.hub.Subscribe()
+	defer cancel()
+	if _, err := e.svc.Chat("ticket:PAY-17", "hi"); err != nil {
+		t.Fatal(err)
+	}
+	waitEvent(t, ch, "chat.done")
+	if rs := fr.requests(); len(rs) != 1 || !strings.Contains(rs[0].Prompt, "PAY-17") {
+		t.Fatalf("reqs = %+v", rs)
+	}
+}

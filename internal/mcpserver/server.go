@@ -80,7 +80,7 @@ type metaOut struct {
 }
 
 type draftIn struct {
-	EpicKey       string  `json:"epic_key"`
+	EpicKey       string  `json:"epic_key,omitempty"`
 	Summary       string  `json:"summary"`
 	DescriptionMD string  `json:"description_md"`
 	Priority      *string `json:"priority,omitempty"`
@@ -175,7 +175,7 @@ func newServer(svc *app.Service) *mcp.Server {
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "create_draft",
-		Description: "Create a local draft ticket under an epic for the user to review and push. Does not write to JIRA. " + tmpl + vals,
+		Description: "Create a local draft ticket under an epic (or, with epic_key omitted, a ticket with no epic) for the user to review and push. Does not write to JIRA. " + tmpl + vals,
 	},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in draftIn) (*mcp.CallToolResult, draftOut, error) {
 			id, err := svc.CreateDraft(store.Draft{

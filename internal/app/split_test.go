@@ -50,11 +50,11 @@ func TestSplitTicketOK(t *testing.T) {
 	}
 }
 
-func TestSplitTicketNoParent(t *testing.T) {
+func TestSplitNoEpicTicket(t *testing.T) {
 	e := withRunner(t, splitRunner(splitJSON(piece("A", "S"), piece("B", "M"))))
-	_, err := e.svc.SplitTicket(context.Background(), "PAY-1")
-	if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "ticket has no parent epic") {
-		t.Fatalf("err = %v", err)
+	p, err := e.svc.SplitTicket(context.Background(), "PAY-17")
+	if err != nil || len(p.Pieces) != 2 {
+		t.Fatalf("p = %+v, err = %v", p, err)
 	}
 }
 
