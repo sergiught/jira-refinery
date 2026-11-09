@@ -57,9 +57,13 @@ export async function startSuggest(keys) {
 function use(s) {
   const listed = new Set(state.noEpic.rows.map((r) => r.Issue.Key));
   const keys = s.items.map((i) => i.key).filter((k) => listed.has(k));
-  tick(keys, true);
+  if (keys.length) tick(keys, true);
   if (s.kind === "existing") set({ attachTarget: s.epic_key, epicPrefill: null });
   else set({ attachTarget: null, epicPrefill: { title: s.title || "", description_md: s.description_md || "" } });
+  if (!keys.length) {
+    toast("None of these tickets are still without an epic", true);
+    return;
+  }
   toast(keys.length + " tickets ticked. Use " + (s.kind === "existing" ? "Add to epic" : "New epic from selected") + ".");
 }
 
@@ -77,13 +81,14 @@ function card(s) {
   const isNew = s.kind !== "existing";
   const head = el("div", { class: "scard__head" }, [
     el("span", { class: "chip chip--flag", text: isNew ? "NEW EPIC" : s.epic_key }),
-    el("span", { class: "scard__title", text: isNew ? s.title || "Untitled" : s.epic_summary || "" }),
+    el("span", { class: "scard__title", text: isNew ? "New epic: " + (s.title || "Untitled") : s.epic_summary || "" }),
   ]);
   const list = el("ul", { class: "scard__items" });
   for (const it of s.items) {
     const li = el("li", { class: summaries.has(it.key) ? "" : "is-gone", attrs: { title: it.reason || "" } }, [
       el("span", { class: "key", text: it.key }),
       el("span", { class: "scard__sum", text: summaries.get(it.key) || "no longer in list" }),
+      it.reason ? el("span", { class: "scard__why", text: it.reason }) : null,
     ]);
     list.append(li);
   }
@@ -91,7 +96,8 @@ function card(s) {
   useBtn.addEventListener("click", () => use(s));
   const dis = el("button", { class: "btn btn--sm", text: "Dismiss", attrs: { type: "button" } });
   dis.addEventListener("click", () => dismiss(s));
-  return el("div", { class: "scard" }, [head, s.reason ? el("p", { class: "scard__reason", text: s.reason }) : null, list, el("div", { class: "scard__act" }, [useBtn, dis])]);
+  const n = s.items.length;
+  return el("div", { class: "scard" }, [head, isNew && s.description_md ? el("p", { class: "scard__desc", text: s.description_md }) : null, s.reason ? el("p", { class: "scard__reason", text: s.reason }) : null, el("span", { class: "scard__n", text: n + (n === 1 ? " ticket" : " tickets") }), list, el("div", { class: "scard__act" }, [useBtn, dis])]);
 }
 
 export function renderSuggestions() {
@@ -112,6 +118,7 @@ export function renderSuggestions() {
     const bar = el("span", { class: "prog__bar" }, [el("i", { attrs: { style: "width:" + pct + "%" } })]);
     rail.append(el("div", { class: "sprog" }, [el("span", { class: "ntools__prog", text: "Suggesting " + prog.done + " / " + prog.total }), bar, cancel]));
   }
+  if (prog.state === "failed" && prog.message) rail.append(el("div", { class: "sprog sprog--bad", text: "Suggesting groups failed. " + prog.message }));
   if (!suggestions.length) {
     rail.append(empty("sparkle", "Nothing suggested yet", "Suggest groups asks Claude to propose existing epics to add the listed tickets to, or new epics to create. Nothing is written to JIRA until you add them."));
     return;

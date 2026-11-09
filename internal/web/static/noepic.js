@@ -147,7 +147,7 @@ export function refreshList() {
   const shown = rows.filter((r) => !isDraft(r)).length;
   ui.suggest.disabled = shown === 0 || suggestBusy();
   ui.suggest.textContent = "";
-  ui.suggest.append(icon("sparkle"), document.createTextNode("Suggest groups " + shown + " tickets"));
+  ui.suggest.append(icon("sparkle"), document.createTextNode("Suggest groups for " + shown + " tickets"));
   ui.add.textContent = "";
   ui.add.append(icon("folder"), document.createTextNode(n ? "Add " + n + " to epic…" : "Add to epic…"));
 }

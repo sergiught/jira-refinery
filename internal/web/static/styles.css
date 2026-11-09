@@ -740,3 +740,8 @@ button.srow:focus-visible{outline:2px solid var(--accent-ring);outline-offset:1p
 .scard__sum{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-2)}
 .scard__act{display:flex;gap:6px}
 .sprog{flex:none;display:flex;align-items:center;gap:8px;padding:8px 12px 8px 16px;border-bottom:1px solid var(--border)}
+.scard__desc{margin:0;font-size:12px;line-height:17px;color:var(--text);white-space:pre-wrap}
+.scard__n{font:600 11px/1 var(--font-ui);color:var(--text-3)}
+.scard__items li{flex-wrap:wrap}
+.scard__why{flex-basis:100%;color:var(--text-3);font-size:11.5px;line-height:16px}
+.sprog--bad{color:var(--bad-fg);font-size:12px;line-height:17px}
