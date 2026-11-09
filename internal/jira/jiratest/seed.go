@@ -211,4 +211,31 @@ func (f *Fake) Seed() {
 		Key: "PAY-16", Summary: "Write 3DS2 test cases", IssueType: "Subtask", Status: "To Do",
 		StatusCategory: "new", Priority: "Low", ParentKey: "PAY-4", ProjectKey: "PAY", Updated: now, Rank: len(f.Issues),
 	}
+	// Tickets with no epic, newest first by Created: PAY-22 down to PAY-17.
+	noEpic := []struct {
+		key, summary, typ, desc string
+		labels                  []string
+	}{
+		{"PAY-17", "Login page rejects valid passwords", "Bug", "Users with a + in their password cannot sign in.", []string{"auth", "security"}},
+		{"PAY-18", "Add SSO login for enterprise accounts", "Story", "Support SAML sign-in so enterprise admins can enforce auth policy.", []string{"auth", "security"}},
+		{"PAY-19", "Lock accounts after repeated failed logins", "Story", "Throttle and lock after five failed attempts.", []string{"auth", "security"}},
+		{"PAY-20", "Export payouts to CSV", "Task", "Add a CSV download to the payouts list.", []string{"export"}},
+		{"PAY-21", "Include refunds in the CSV export", "Task", "Refund rows are missing from the CSV export.", []string{"export"}},
+		{"PAY-22", "Improve the dashboard", "Story", "", nil},
+	}
+	for n, t := range noEpic {
+		is := &FakeIssue{
+			Key: t.key, Summary: t.summary, IssueType: t.typ, Status: "To Do", StatusCategory: "new",
+			Priority: "Medium", ProjectKey: "PAY", Labels: t.labels, Updated: now, Rank: len(f.Issues),
+			Created: now.Add(-time.Duration(30-n) * 24 * time.Hour),
+		}
+		if t.desc != "" {
+			is.Description = adf(para(t.desc))
+		}
+		f.Issues[t.key] = is
+	}
+	f.Issues["PAY-23"] = &FakeIssue{
+		Key: "PAY-23", Summary: "Remove legacy payout report", IssueType: "Task", Status: "Done", StatusCategory: "done",
+		Priority: "Low", ProjectKey: "PAY", Updated: now, Created: now.Add(-40 * 24 * time.Hour), Rank: len(f.Issues),
+	}
 }

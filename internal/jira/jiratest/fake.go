@@ -31,6 +31,7 @@ type FakeIssue struct {
 	StatusCategory                  string // category key: "new", "indeterminate" or "done"
 	Assignee, Priority, Size        string
 	ParentKey, ProjectKey           string
+	Labels                          []string
 	Updated                         time.Time
 	Created                         time.Time
 	History                         []FakeStatusChange
@@ -331,6 +332,7 @@ func (f *Fake) handleFields(w http.ResponseWriter, r *http.Request) {
 
 var (
 	epicsJQL    = regexp.MustCompile(`^project in \(([^)]*)\) AND issuetype = Epic AND statusCategory != Done ORDER BY rank$`)
+	noEpicJQL   = regexp.MustCompile(`^project in \(([^)]*)\) AND parent is EMPTY AND issuetype != Epic AND issuetype not in subTaskIssueTypes\(\) AND statusCategory != Done ORDER BY created DESC$`)
 	childrenJQL = regexp.MustCompile(`^parent in \(([^)]*)\) AND issuetype not in subTaskIssueTypes\(\) ORDER BY rank$`)
 )
 
@@ -360,6 +362,24 @@ func (f *Fake) matchJQL(jql string) ([]*FakeIssue, bool) {
 			}
 		}
 		keep = func(i *FakeIssue) bool { return parents[i.ParentKey] && !subtasks[i.IssueType] }
+	} else if m := noEpicJQL.FindStringSubmatch(jql); m != nil {
+		projects := keySet(m[1])
+		keep = func(i *FakeIssue) bool {
+			return projects[i.ProjectKey] && i.ParentKey == "" && i.IssueType != "Epic" && !f.isSubtask(i.IssueType) && i.StatusCategory != "done"
+		}
+		var out []*FakeIssue
+		for _, i := range f.Issues {
+			if keep(i) {
+				out = append(out, i)
+			}
+		}
+		sort.Slice(out, func(a, b int) bool {
+			if !out[a].Created.Equal(out[b].Created) {
+				return out[a].Created.After(out[b].Created)
+			}
+			return out[a].Key > out[b].Key
+		})
+		return out, true
 	} else {
 		return nil, false
 	}
@@ -450,6 +470,10 @@ func (f *Fake) fieldsJSON(i *FakeIssue, want map[string]bool) map[string]any {
 	if len(i.Description) > 0 {
 		desc = i.Description
 	}
+	labels := i.Labels
+	if labels == nil {
+		labels = []string{}
+	}
 	subtask := false
 	for _, t := range f.IssueTypes {
 		if t.Name == i.IssueType {
@@ -470,6 +494,7 @@ func (f *Fake) fieldsJSON(i *FakeIssue, want map[string]bool) map[string]any {
 		"created":      i.Created.Format(TimeLayout),
 		"issuelinks":   f.linksJSON(i),
 		"description":  desc,
+		"labels":       labels,
 		f.SizeField.ID: size,
 	}
 	if len(want) == 0 {

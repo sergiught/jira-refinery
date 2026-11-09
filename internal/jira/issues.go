@@ -36,7 +36,7 @@ type IssueDetail struct {
 
 // IssueFields holds fields to write; nil pointer / empty ADF means not set.
 type IssueFields struct {
-	ProjectKey, IssueTypeID, ParentKey *string // create only
+	ProjectKey, IssueTypeID, ParentKey *string // ParentKey is also set by SetParent; project and type are create only
 	Summary, Priority, Size            *string
 	DescriptionADF                     json.RawMessage
 }
@@ -216,4 +216,9 @@ func (c *Client) UpdateIssue(ctx context.Context, key string, f IssueFields) err
 		return err
 	}
 	return c.do(ctx, http.MethodPut, "/rest/api/3/issue/"+url.PathEscape(key), map[string]any{"fields": fields}, nil)
+}
+
+// SetParent makes parentKey the parent of the issue key.
+func (c *Client) SetParent(ctx context.Context, key, parentKey string) error {
+	return c.UpdateIssue(ctx, key, IssueFields{ParentKey: &parentKey})
 }

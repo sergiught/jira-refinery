@@ -35,7 +35,7 @@ type rawIssue struct {
 }
 
 func (c *Client) searchFields() []string {
-	f := []string{"summary", "issuetype", "status", "assignee", "priority", "parent", "project", "updated", "created", "issuelinks", "description"}
+	f := []string{"summary", "issuetype", "status", "assignee", "priority", "parent", "project", "updated", "created", "issuelinks", "description", "labels"}
 	if c.size.ID != "" {
 		f = append(f, c.size.ID)
 	}
@@ -71,6 +71,24 @@ func (c *Client) Epics(ctx context.Context, projectKeys []string) ([]Issue, erro
 		return nil, nil
 	}
 	return c.Search(ctx, fmt.Sprintf("project in (%s) AND issuetype = Epic AND statusCategory != Done ORDER BY rank", strings.Join(projectKeys, ",")))
+}
+
+// NoEpic lists open, non-epic, non-subtask issues that have no parent.
+func (c *Client) NoEpic(ctx context.Context, projectKeys []string) ([]Issue, error) {
+	if len(projectKeys) == 0 {
+		return nil, nil
+	}
+	got, err := c.Search(ctx, fmt.Sprintf("project in (%s) AND parent is EMPTY AND issuetype != Epic AND issuetype not in subTaskIssueTypes() AND statusCategory != Done ORDER BY created DESC", strings.Join(projectKeys, ",")))
+	if err != nil {
+		return nil, err
+	}
+	out := got[:0]
+	for _, is := range got {
+		if is.ParentKey == "" {
+			out = append(out, is)
+		}
+	}
+	return out, nil
 }
 
 func (c *Client) Children(ctx context.Context, epicKeys []string) ([]Issue, error) {
@@ -129,11 +147,13 @@ func (c *Client) parseIssue(ri rawIssue) (Issue, error) {
 			} `json:"inwardIssue"`
 		} `json:"issuelinks"`
 		Description json.RawMessage `json:"description"`
+		Labels      []string        `json:"labels"`
 	}
 	if err := json.Unmarshal(ri.Fields, &s); err != nil {
 		return Issue{}, fmt.Errorf("jira: parse issue %s: %w", ri.Key, err)
 	}
 	is.Summary = s.Summary
+	is.Labels = s.Labels
 	if s.IssueType != nil {
 		is.IssueType = s.IssueType.Name
 	}

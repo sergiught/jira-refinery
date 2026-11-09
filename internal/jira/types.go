@@ -17,6 +17,7 @@ type Board struct {
 type Issue struct {
 	ID, Key, Summary, IssueType, Status, StatusCategory, Assignee, Priority, Size, ParentKey, ProjectKey string
 	Created                                                                                              time.Time
+	Labels                                                                                               []string
 	BlockedBy                                                                                            []string // keys of open issues blocking this one
 	Updated                                                                                              time.Time
 	DescriptionADF                                                                                       json.RawMessage // nil when empty

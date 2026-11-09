@@ -4,6 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -251,4 +255,84 @@ func TestSearchParsesIDCreatedBlockedBy(t *testing.T) {
 		return
 	}
 	t.Fatal("PAY-8 not found")
+}
+
+func TestNoEpicListsOpenParentlessNonEpics(t *testing.T) {
+	c, _ := seeded(t)
+	got, err := c.NoEpic(context.Background(), []string{"PAY"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys []string
+	var labelled bool
+	for _, is := range got {
+		keys = append(keys, is.Key)
+		if reflect.DeepEqual(is.Labels, []string{"auth", "security"}) {
+			labelled = true
+		}
+	}
+	want := []string{"PAY-22", "PAY-21", "PAY-20", "PAY-19", "PAY-18", "PAY-17"}
+	if !reflect.DeepEqual(keys, want) {
+		t.Fatalf("keys = %v, want %v", keys, want)
+	}
+	if !labelled {
+		t.Fatalf("no issue has labels [auth security]: %+v", got)
+	}
+}
+
+func TestNoEpicEmptyProjects(t *testing.T) {
+	c, fake := seeded(t)
+	fake.ResetRequests()
+	got, err := c.NoEpic(context.Background(), nil)
+	if err != nil || got != nil {
+		t.Fatalf("got %v, %v", got, err)
+	}
+	if n := len(fake.Requests()); n != 0 {
+		t.Fatalf("%d requests made", n)
+	}
+}
+
+func TestSetParentSendsParentOnly(t *testing.T) {
+	var method, path string
+	var body []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method, path = r.Method, r.URL.Path
+		body, _ = io.ReadAll(r.Body)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	c := New(srv.URL, testEmail, testToken, srv.Client())
+	if err := c.SetParent(context.Background(), "PAY-17", "PAY-1"); err != nil {
+		t.Fatal(err)
+	}
+	if method != "PUT" || path != "/rest/api/3/issue/PAY-17" {
+		t.Fatalf("%s %s", method, path)
+	}
+	if string(body) != `{"fields":{"parent":{"key":"PAY-1"}}}` {
+		t.Fatalf("body = %s", body)
+	}
+}
+
+func TestSetParentOnFakeMovesIssue(t *testing.T) {
+	c, _ := seeded(t)
+	ctx := context.Background()
+	if err := c.SetParent(ctx, "PAY-17", "PAY-1"); err != nil {
+		t.Fatal(err)
+	}
+	has := func(list []Issue, key string) bool {
+		for _, is := range list {
+			if is.Key == key {
+				return true
+			}
+		}
+		return false
+	}
+	kids, err := c.Children(ctx, []string{"PAY-1"})
+	if err != nil || !has(kids, "PAY-17") {
+		t.Fatalf("children = %+v, %v", kids, err)
+	}
+	ne, err := c.NoEpic(ctx, []string{"PAY"})
+	if err != nil || has(ne, "PAY-17") {
+		t.Fatalf("noepic = %+v, %v", ne, err)
+	}
 }
