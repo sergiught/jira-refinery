@@ -340,6 +340,9 @@ func draftRow(d store.Draft) board.Row {
 }
 
 func (s *Service) EpicRows(epicKey string) ([]board.Row, error) {
+	if epicKey == NoEpicKey {
+		return nil, fmt.Errorf("%w: use NoEpicRows for tickets with no epic", ErrValidation)
+	}
 	if epicKey == OrphansKey {
 		orphans, err := s.orphanDrafts()
 		if err != nil {

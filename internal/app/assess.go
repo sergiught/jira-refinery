@@ -73,6 +73,9 @@ func (s *Service) AssessEpic(epicKey string, onlyMissingOrStale bool) error {
 	if err != nil {
 		return err
 	}
+	if epicKey == NoEpicKey {
+		return fmt.Errorf("%w: use AssessNoEpic for tickets with no epic", ErrValidation)
+	}
 	s.asyncMu.Lock()
 	if _, busy := s.active[epicKey]; busy {
 		s.asyncMu.Unlock()
@@ -109,6 +112,11 @@ func (s *Service) AssessIssue(key string) error {
 					issue, epicKey = k, ek
 					break find
 				}
+			}
+		}
+		if epicKey == "" {
+			if i := s.c.noEpicIndex(key); i >= 0 {
+				issue, epicKey = s.c.noEpic[i], NoEpicKey
 			}
 		}
 	}
@@ -309,37 +317,94 @@ func (s *Service) runEpic(ctx context.Context, r ClaudeRunner, epic string, only
 			return
 		}
 	}
+	if !s.runRows(ctx, r, epic, todo) {
+		return
+	}
+	p := EpicProgress{Done: len(todo), Total: len(todo)}
+	if err := s.summarize(ctx, r, epic); err != nil {
+		s.failRun(ctx, epic, p, err)
+		return
+	}
+	p.State = stateDone
+	s.setProgress(epic, p)
+}
+
+// failRun records a failed or, if ctx is done, cancelled run.
+func (s *Service) failRun(ctx context.Context, epic string, p EpicProgress, err error) {
+	if ctx.Err() != nil {
+		s.setProgress(epic, EpicProgress{Done: p.Done, Total: p.Total, State: stateCancelled})
+		return
+	}
+	log.Error("assess failed", "epic", epic, "err", err)
+	s.setProgress(epic, EpicProgress{Done: p.Done, Total: p.Total, State: stateFailed, Message: s.chatErrMessage(err)})
+}
+
+// runRows assesses todo in batches, publishing progress under epic. It returns
+// false if it already set a failed or cancelled state.
+func (s *Service) runRows(ctx context.Context, r ClaudeRunner, epic string, todo []board.Row) bool {
 	p := EpicProgress{Total: len(todo), State: stateRunning}
 	s.setProgress(epic, p)
-
-	fail := func(err error) {
-		if ctx.Err() != nil {
-			s.setProgress(epic, EpicProgress{Done: p.Done, Total: p.Total, State: stateCancelled})
-			return
-		}
-		log.Error("assess failed", "epic", epic, "err", err)
-		s.setProgress(epic, EpicProgress{Done: p.Done, Total: p.Total, State: stateFailed, Message: s.chatErrMessage(err)})
-	}
-
 	for start := 0; start < len(todo); start += assessBatchSize {
 		end := min(start+assessBatchSize, len(todo))
 		if _, err := s.assessBatch(ctx, r, epic, todo[start:end]); err != nil {
-			fail(err)
-			return
+			s.failRun(ctx, epic, p, err)
+			return false
 		}
 		p.Done = end
 		s.setProgress(epic, p)
 	}
 	if ctx.Err() != nil {
 		s.setProgress(epic, EpicProgress{Done: p.Done, Total: p.Total, State: stateCancelled})
-		return
+		return false
 	}
-	if err := s.summarize(ctx, r, epic); err != nil {
-		fail(err)
-		return
+	return true
+}
+
+// AssessNoEpic checks the given cached no-epic tickets, in the order given.
+// Unknown and duplicate keys are dropped.
+func (s *Service) AssessNoEpic(keys []string) error {
+	r, err := s.getRunner()
+	if err != nil {
+		return err
 	}
-	p.State = stateDone
-	s.setProgress(epic, p)
+	all, _ := s.NoEpicRows()
+	byKey := map[string]board.Row{}
+	for _, row := range nonDraft(all) {
+		byKey[row.Issue.Key] = row
+	}
+	var todo []board.Row
+	for _, k := range keys {
+		if row, ok := byKey[k]; ok {
+			todo = append(todo, row)
+			delete(byKey, k)
+		}
+	}
+	if len(todo) == 0 {
+		return fmt.Errorf("%w: no cached no-epic tickets in selection", ErrValidation)
+	}
+	s.asyncMu.Lock()
+	if _, busy := s.active[NoEpicKey]; busy {
+		s.asyncMu.Unlock()
+		return ErrBusy
+	}
+	ctx := s.claimEpic(s.rootCtx, NoEpicKey)
+	s.asyncMu.Unlock()
+	s.publish("assess.progress", map[string]any{"epic": NoEpicKey, "done": 0, "total": 0, "state": stateQueued})
+	if !s.spawn(func() {
+		defer s.finishEpic(NoEpicKey)
+		if ctx.Err() != nil {
+			s.setProgress(NoEpicKey, EpicProgress{State: stateCancelled})
+			return
+		}
+		if s.runRows(ctx, r, NoEpicKey, todo) {
+			s.setProgress(NoEpicKey, EpicProgress{Done: len(todo), Total: len(todo), State: stateDone})
+		}
+	}) {
+		s.finishEpic(NoEpicKey)
+		s.setProgress(NoEpicKey, EpicProgress{State: stateCancelled})
+		return errClosed
+	}
+	return nil
 }
 
 // epicSelfRow is the epic itself as a row, so an epic run also judges the

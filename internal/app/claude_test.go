@@ -879,3 +879,113 @@ func TestGenerateStandupEmpty(t *testing.T) {
 		t.Fatalf("saved = %+v %v", s, err)
 	}
 }
+
+func addNoEpicIssues(e *env, n int) {
+	e.fake.Mutate(func() {
+		for i := 0; i < n; i++ {
+			k := fmt.Sprintf("PAY-%d", 300+i)
+			e.fake.Issues[k] = &jiratest.FakeIssue{
+				Key: k, Summary: "Loose " + k, IssueType: "Story", Status: "To Do",
+				StatusCategory: "new", ProjectKey: "PAY", Updated: time.Now().Add(-time.Hour), Rank: 300 + i,
+			}
+		}
+	})
+}
+
+func TestAssessIssueNoEpic(t *testing.T) {
+	e := withRunner(t, &fakeRunner{})
+	if err := e.svc.AssessIssue("PAY-17"); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, e, NoEpicKey, "done")
+	if a, _ := e.st.Assessments(NoEpicKey); a["PAY-17"].Verdict != "ready" {
+		t.Fatalf("assessments = %+v", a)
+	}
+}
+
+func TestAssessNoEpicBatches(t *testing.T) {
+	fr := &fakeRunner{}
+	e := setup(t)
+	addNoEpicIssues(e, 19) // 6 seeded open + 19 = 25
+	e.open(t)
+	e.svc.SetRunner(fr)
+	defer e.svc.Close()
+	rows, err := e.svc.NoEpicRows()
+	if err != nil || len(rows) != 25 {
+		t.Fatalf("rows = %d, %v", len(rows), err)
+	}
+	keys := make([]string, 0, len(rows))
+	for _, r := range rows {
+		keys = append(keys, r.Issue.Key)
+	}
+	if err := e.svc.AssessNoEpic(keys); err != nil {
+		t.Fatal(err)
+	}
+	p := waitState(t, e, NoEpicKey, "done")
+	if p.Done != 25 || p.Total != 25 {
+		t.Fatalf("progress = %+v", p)
+	}
+	if n := fr.assessReqs(); n != 2 || len(fr.requests()) != 2 {
+		t.Fatalf("assess = %d, total = %d", n, len(fr.requests()))
+	}
+	if a, _ := e.st.Assessments(NoEpicKey); len(a) != 25 {
+		t.Fatalf("saved = %d", len(a))
+	}
+}
+
+func TestAssessNoEpicIgnoresUnknownKeys(t *testing.T) {
+	fr := &fakeRunner{}
+	e := withRunner(t, fr)
+	if err := e.svc.AssessNoEpic([]string{"PAY-4", "NOPE-1"}); !errors.Is(err, ErrValidation) {
+		t.Fatalf("err = %v", err)
+	}
+	if len(fr.requests()) != 0 {
+		t.Fatal("runner called")
+	}
+}
+
+func TestAssessNoEpicBusy(t *testing.T) {
+	blocked := make(chan struct{})
+	fr := &fakeRunner{fn: func(ctx context.Context, req claude.Request, on func(claude.Event)) (claude.Result, error) {
+		select {
+		case blocked <- struct{}{}:
+		default:
+		}
+		<-ctx.Done()
+		return claude.Result{}, ctx.Err()
+	}}
+	e := withRunner(t, fr)
+	if err := e.svc.AssessNoEpic([]string{"PAY-17"}); err != nil {
+		t.Fatal(err)
+	}
+	<-blocked
+	if err := e.svc.AssessNoEpic([]string{"PAY-18"}); !errors.Is(err, ErrBusy) {
+		t.Fatalf("second AssessNoEpic = %v", err)
+	}
+	if err := e.svc.AssessIssue("PAY-18"); !errors.Is(err, ErrBusy) {
+		t.Fatalf("AssessIssue = %v", err)
+	}
+	e.svc.CancelAssess()
+	waitIdle(t, e)
+}
+
+func TestAssessAllSkipsNoEpic(t *testing.T) {
+	e := withRunner(t, &fakeRunner{})
+	if err := e.svc.AssessAll(); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, e)
+	if a, _ := e.st.Assessments(NoEpicKey); len(a) != 0 {
+		t.Fatalf("assessments = %+v", a)
+	}
+}
+
+func TestAssessEpicRejectsNoEpicKey(t *testing.T) {
+	e := withRunner(t, &fakeRunner{})
+	if err := e.svc.AssessEpic(NoEpicKey, false); !errors.Is(err, ErrValidation) {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := e.svc.EpicRows(NoEpicKey); !errors.Is(err, ErrValidation) {
+		t.Fatalf("EpicRows err = %v", err)
+	}
+}
