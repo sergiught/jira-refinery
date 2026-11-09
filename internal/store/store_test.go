@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -289,5 +290,197 @@ func TestChatFolders(t *testing.T) {
 	}
 	if got, _ = s.ChatFolders(""); len(got) != 1 {
 		t.Fatalf("other selection: %v", got)
+	}
+}
+
+func TestDraftRoundTripNewFields(t *testing.T) {
+	s := open(t)
+	t0 := time.Now().UTC()
+	id, err := s.CreateDraft(Draft{ProjectKey: "PAY", Kind: "epic", Summary: "e", TicketKeys: []string{"PAY-17", "PAY-18"}, CreatedAt: t0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"PAY-17", "PAY-18"}
+	d, _ := s.Draft(id)
+	if d == nil || d.EpicKey != "" || d.ProjectKey != "PAY" || d.Kind != "epic" || !reflect.DeepEqual(d.TicketKeys, want) {
+		t.Fatalf("%+v", d)
+	}
+	list, _ := s.Drafts()
+	if len(list) != 1 || !reflect.DeepEqual(list[0], *d) {
+		t.Fatalf("%+v", list)
+	}
+	d.TicketKeys = []string{"PAY-17"}
+	if err := s.UpdateDraft(*d); err != nil {
+		t.Fatal(err)
+	}
+	d, _ = s.Draft(id)
+	if !reflect.DeepEqual(d.TicketKeys, []string{"PAY-17"}) {
+		t.Fatalf("%+v", d)
+	}
+}
+
+func TestDraftNilTicketKeys(t *testing.T) {
+	s := open(t)
+	id, err := s.CreateDraft(Draft{EpicKey: "E", CreatedAt: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, _ := s.Draft(id)
+	if d == nil || len(d.TicketKeys) != 0 {
+		t.Fatalf("%+v", d)
+	}
+}
+
+const schemaV1 = `
+CREATE TABLE IF NOT EXISTS assessments (
+  issue_key TEXT PRIMARY KEY,
+  epic_key TEXT NOT NULL,
+  verdict TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  missing TEXT NOT NULL,
+  assessed_at TEXT NOT NULL,
+  issue_updated TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_assessments_epic ON assessments(epic_key);
+CREATE TABLE IF NOT EXISTS epic_summaries (
+  epic_key TEXT PRIMARY KEY,
+  summary TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS drafts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  epic_key TEXT NOT NULL,
+  issue_type_id TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  description_md TEXT NOT NULL,
+  priority TEXT NOT NULL,
+  size TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS edits (
+  issue_key TEXT PRIMARY KEY,
+  proposed TEXT NOT NULL,
+  base TEXT NOT NULL,
+  base_updated TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  folder TEXT NOT NULL,
+  selection TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  PRIMARY KEY (folder, selection)
+);
+CREATE TABLE IF NOT EXISTS kv (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS board_folders (
+  board_id INTEGER NOT NULL,
+  path TEXT NOT NULL,
+  added_at TEXT NOT NULL,
+  PRIMARY KEY (board_id, path)
+);
+CREATE TABLE IF NOT EXISTS chat_folders (
+  selection TEXT NOT NULL,
+  path TEXT NOT NULL,
+  added_at TEXT NOT NULL,
+  PRIMARY KEY (selection, path)
+);
+CREATE TABLE IF NOT EXISTS epic_standups(epic_key TEXT PRIMARY KEY, text TEXT NOT NULL, created_at TEXT NOT NULL);
+PRAGMA user_version = 1;
+`
+
+func TestMigrateV1Database(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(schemaV1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO drafts(epic_key,issue_type_id,summary,description_md,priority,size,created_at) VALUES('E','1','old','d','High','M',?)`, ts(time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+
+	for i := 0; i < 2; i++ {
+		s, err := Open(path)
+		if err != nil {
+			t.Fatalf("open %d: %v", i, err)
+		}
+		list, err := s.Drafts()
+		if err != nil || len(list) != 1 {
+			t.Fatalf("%v %+v", err, list)
+		}
+		if d := list[0]; d.Summary != "old" || d.ProjectKey != "" || d.Kind != "" || len(d.TicketKeys) != 0 {
+			t.Fatalf("%+v", d)
+		}
+		var v int
+		if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != 2 {
+			t.Fatalf("version %d %v", v, err)
+		}
+		_ = s.Close()
+	}
+}
+
+func TestMoveAssessment(t *testing.T) {
+	s := open(t)
+	now := time.Now().UTC()
+	if err := s.SaveAssessment(Assessment{IssueKey: "PAY-5", EpicKey: "_noepic", Verdict: "ready", AssessedAt: now, IssueUpdated: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MoveAssessment("PAY-5", "PAY-1"); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := s.Assessments("PAY-1"); len(m) != 1 || m["PAY-5"].IssueKey != "PAY-5" {
+		t.Fatalf("%+v", m)
+	}
+	if m, _ := s.Assessments("_noepic"); len(m) != 0 {
+		t.Fatalf("%+v", m)
+	}
+	if err := s.MoveAssessment("NOPE-1", "PAY-1"); err != nil {
+		t.Fatalf("missing: %v", err)
+	}
+}
+
+func TestSuggestionsPerBoard(t *testing.T) {
+	s := open(t)
+	t0 := time.Now().UTC()
+	two := []Suggestion{
+		{Kind: "existing", EpicKey: "PAY-1", Reason: "r1", Items: []SuggestionItem{{Key: "PAY-5", Reason: "x"}}, CreatedAt: t0},
+		{Kind: "new", Title: "T", DescriptionMD: "d", Reason: "r2", Items: []SuggestionItem{{Key: "PAY-6", Reason: "y"}, {Key: "PAY-7", Reason: "z"}}, CreatedAt: t0.Add(time.Second)},
+	}
+	if err := s.AddSuggestions(1, two); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddSuggestions(2, []Suggestion{{Kind: "new", Title: "O", Items: nil, CreatedAt: t0}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Suggestions(1)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("%v %+v", err, got)
+	}
+	if got[0].EpicKey != "PAY-1" || got[1].Title != "T" || got[0].BoardID != 1 || got[0].ID == 0 ||
+		!reflect.DeepEqual(got[1].Items, two[1].Items) || !reflect.DeepEqual(got[0].Items, two[0].Items) {
+		t.Fatalf("%+v", got)
+	}
+	if err := s.DeleteSuggestion(1, got[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteSuggestion(2, got[1].ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("wrong board: %v", err)
+	}
+	if g, _ := s.Suggestions(1); len(g) != 1 {
+		t.Fatalf("%+v", g)
+	}
+	if err := s.ClearSuggestions(1); err != nil {
+		t.Fatal(err)
+	}
+	if g, _ := s.Suggestions(1); len(g) != 0 {
+		t.Fatalf("%+v", g)
+	}
+	if g, _ := s.Suggestions(2); len(g) != 1 {
+		t.Fatalf("%+v", g)
 	}
 }

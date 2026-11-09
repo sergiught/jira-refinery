@@ -42,6 +42,9 @@ type EpicStandup struct {
 type Draft struct {
 	ID                                                           int64
 	EpicKey, IssueTypeID, Summary, DescriptionMD, Priority, Size string
+	ProjectKey                                                   string   // no-epic drafts only; "" for epic-child drafts
+	Kind                                                         string   // "" = ticket, "epic" = epic draft
+	TicketKeys                                                   []string // epic drafts only: tickets to attach on push
 	CreatedAt                                                    time.Time
 }
 
@@ -98,7 +101,41 @@ func Open(path string) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("store: migrate: %w", err)
 	}
+	if err := migrate(db); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("store: migrate: %w", err)
+	}
 	return &Store{db: db}, nil
+}
+
+const schemaV2 = `
+ALTER TABLE drafts ADD COLUMN project_key TEXT NOT NULL DEFAULT '';
+ALTER TABLE drafts ADD COLUMN kind TEXT NOT NULL DEFAULT '';
+ALTER TABLE drafts ADD COLUMN ticket_keys TEXT NOT NULL DEFAULT '[]';
+CREATE TABLE suggestions (id INTEGER PRIMARY KEY AUTOINCREMENT, board_id INTEGER NOT NULL, kind TEXT NOT NULL,
+  epic_key TEXT NOT NULL, title TEXT NOT NULL, description_md TEXT NOT NULL, reason TEXT NOT NULL,
+  items TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE INDEX idx_suggestions_board ON suggestions(board_id);
+PRAGMA user_version = 2;`
+
+// migrate upgrades a v1 database (schema.sql tables) to v2 in one transaction.
+func migrate(db *sql.DB) error {
+	var v int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
+		return err
+	}
+	if v >= 2 {
+		return nil
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(schemaV2); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -207,8 +244,12 @@ func (s *Store) Standup(epicKey string) (*EpicStandup, error) {
 }
 
 func (s *Store) CreateDraft(d Draft) (int64, error) {
-	r, err := s.db.Exec(`INSERT INTO drafts(epic_key,issue_type_id,summary,description_md,priority,size,created_at)
-VALUES(?,?,?,?,?,?,?)`, d.EpicKey, d.IssueTypeID, d.Summary, d.DescriptionMD, d.Priority, d.Size, ts(d.CreatedAt))
+	tk, err := json.Marshal(nonNil(d.TicketKeys))
+	if err != nil {
+		return 0, err
+	}
+	r, err := s.db.Exec(`INSERT INTO drafts(epic_key,issue_type_id,summary,description_md,priority,size,project_key,kind,ticket_keys,created_at)
+VALUES(?,?,?,?,?,?,?,?,?,?)`, d.EpicKey, d.IssueTypeID, d.Summary, d.DescriptionMD, d.Priority, d.Size, d.ProjectKey, d.Kind, string(tk), ts(d.CreatedAt))
 	if err != nil {
 		return 0, err
 	}
@@ -228,8 +269,12 @@ func rowsAffected(r sql.Result, what string, id any) error {
 
 // UpdateDraft updates every field except CreatedAt; a missing id wraps ErrNotFound.
 func (s *Store) UpdateDraft(d Draft) error {
-	r, err := s.db.Exec(`UPDATE drafts SET epic_key=?,issue_type_id=?,summary=?,description_md=?,priority=?,size=? WHERE id=?`,
-		d.EpicKey, d.IssueTypeID, d.Summary, d.DescriptionMD, d.Priority, d.Size, d.ID)
+	tk, err := json.Marshal(nonNil(d.TicketKeys))
+	if err != nil {
+		return err
+	}
+	r, err := s.db.Exec(`UPDATE drafts SET epic_key=?,issue_type_id=?,summary=?,description_md=?,priority=?,size=?,project_key=?,kind=?,ticket_keys=? WHERE id=?`,
+		d.EpicKey, d.IssueTypeID, d.Summary, d.DescriptionMD, d.Priority, d.Size, d.ProjectKey, d.Kind, string(tk), d.ID)
 	if err != nil {
 		return err
 	}
@@ -244,14 +289,17 @@ func (s *Store) DeleteDraft(id int64) error {
 	return rowsAffected(r, "draft", id)
 }
 
-const draftCols = `id,epic_key,issue_type_id,summary,description_md,priority,size,created_at`
+const draftCols = `id,epic_key,issue_type_id,summary,description_md,priority,size,project_key,kind,ticket_keys,created_at`
 
 type scanner interface{ Scan(...any) error }
 
 func scanDraft(r scanner) (Draft, error) {
 	var d Draft
-	var c string
-	if err := r.Scan(&d.ID, &d.EpicKey, &d.IssueTypeID, &d.Summary, &d.DescriptionMD, &d.Priority, &d.Size, &c); err != nil {
+	var c, tk string
+	if err := r.Scan(&d.ID, &d.EpicKey, &d.IssueTypeID, &d.Summary, &d.DescriptionMD, &d.Priority, &d.Size, &d.ProjectKey, &d.Kind, &tk, &c); err != nil {
+		return d, err
+	}
+	if err := json.Unmarshal([]byte(tk), &d.TicketKeys); err != nil {
 		return d, err
 	}
 	var err error
@@ -420,4 +468,98 @@ func (s *Store) Get(key string) (string, error) {
 func (s *Store) Set(key, value string) error {
 	_, err := s.db.Exec(`INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value)
 	return err
+}
+
+func nonNil(v []string) []string {
+	if v == nil {
+		return []string{}
+	}
+	return v
+}
+
+// MoveAssessment re-files an issue's assessment under another epic key.
+// A missing row is not an error.
+func (s *Store) MoveAssessment(issueKey, epicKey string) error {
+	_, err := s.db.Exec(`UPDATE assessments SET epic_key=? WHERE issue_key=?`, epicKey, issueKey)
+	return err
+}
+
+type SuggestionItem struct {
+	Key    string `json:"key"`
+	Reason string `json:"reason"`
+}
+
+// Suggestion is a proposed grouping of no-epic tickets: Kind "existing" (attach to
+// EpicKey) or "new" (create an epic from Title/DescriptionMD).
+type Suggestion struct {
+	ID                                    int64
+	BoardID                               int
+	Kind                                  string
+	EpicKey, Title, DescriptionMD, Reason string
+	Items                                 []SuggestionItem
+	CreatedAt                             time.Time
+}
+
+func (s *Store) ClearSuggestions(boardID int) error {
+	_, err := s.db.Exec(`DELETE FROM suggestions WHERE board_id=?`, boardID)
+	return err
+}
+
+// AddSuggestions inserts all suggestions for a board in one transaction.
+func (s *Store) AddSuggestions(boardID int, sg []Suggestion) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, x := range sg {
+		items := x.Items
+		if items == nil {
+			items = []SuggestionItem{}
+		}
+		ij, err := json.Marshal(items)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO suggestions(board_id,kind,epic_key,title,description_md,reason,items,created_at)
+VALUES(?,?,?,?,?,?,?,?)`, boardID, x.Kind, x.EpicKey, x.Title, x.DescriptionMD, x.Reason, string(ij), ts(x.CreatedAt)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// Suggestions returns a board's suggestions, oldest first.
+func (s *Store) Suggestions(boardID int) ([]Suggestion, error) {
+	rows, err := s.db.Query(`SELECT id,board_id,kind,epic_key,title,description_md,reason,items,created_at
+FROM suggestions WHERE board_id=? ORDER BY created_at, id`, boardID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Suggestion
+	for rows.Next() {
+		var x Suggestion
+		var ij, c string
+		if err := rows.Scan(&x.ID, &x.BoardID, &x.Kind, &x.EpicKey, &x.Title, &x.DescriptionMD, &x.Reason, &ij, &c); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(ij), &x.Items); err != nil {
+			return nil, err
+		}
+		if x.CreatedAt, err = parseTS(c); err != nil {
+			return nil, err
+		}
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+
+// DeleteSuggestion removes one suggestion of a board; a missing one wraps ErrNotFound.
+func (s *Store) DeleteSuggestion(boardID int, id int64) error {
+	r, err := s.db.Exec(`DELETE FROM suggestions WHERE board_id=? AND id=?`, boardID, id)
+	if err != nil {
+		return err
+	}
+	return rowsAffected(r, "suggestion", id)
 }
