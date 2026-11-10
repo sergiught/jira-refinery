@@ -18,7 +18,6 @@ export function getFolders() {
 
 export function setHome(h) {
   home = h || "";
-  renderHeader();
 }
 
 // tilde shows a path with the home prefix replaced by ~.
@@ -54,14 +53,8 @@ export async function loadFolders(sel) {
   } catch (_) {
     return; // keep the last known set
   }
-  renderHeader();
   if (dlg && dlg.open && view === "list") renderList();
   listeners.forEach((f) => f());
-}
-
-function renderHeader() {
-  const n = document.getElementById("folders-count");
-  if (n) n.textContent = String((data.launch.ok ? 1 : 0) + data.board.filter((f) => f.ok).length);
 }
 
 let dlg = null;
@@ -241,16 +234,13 @@ function renderBrowse() {
 
 export function initFolders() {
   dlg = document.getElementById("folders-dialog");
-  document.getElementById("folders-btn").addEventListener("click", openFolders);
   dlg.addEventListener("click", (e) => {
     if (e.target === dlg) dlg.close();
   });
   dlg.addEventListener("close", () => {
     const o = opener;
     opener = null;
-    const btn = document.getElementById("folders-btn");
-    // The chat-header link is rebuilt on every render, so it never survives; fall back to the header button.
-    const t = o && o !== document.body && o.isConnected && !o.closest(".chat__dirs") ? o : btn;
-    if (t) t.focus();
+    // The chat-header link is rebuilt on every render, so it never survives; nothing to refocus then.
+    if (o && o !== document.body && o.isConnected && !o.closest(".chat__dirs")) o.focus();
   });
 }

@@ -161,9 +161,6 @@ button { cursor: pointer; }
 .hdr__mark{width:28px;height:28px;border-radius:9px;background:var(--bg-rail);color:#F3F0E6;display:grid;place-items:center;
   box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 2px 6px -2px rgba(23,63,53,.5)}
 .hdr__mark .ic{width:14px;height:14px}
-.hdr__folder{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 12px;border-radius:var(--r-full);
-  background:var(--bg-raised);border:1px solid var(--border);color:var(--text-2);font:500 12px/1 var(--font-mono);box-shadow:var(--shadow-1)}
-.hdr__folder .ic{color:var(--text-3)}
 .hdr__sp{flex:1}
 .hdr__sync{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-3)}
 .hdr__sync::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--ok-solid);box-shadow:0 0 0 3px var(--ok-bg)}

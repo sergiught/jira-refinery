@@ -103,9 +103,6 @@ function renderControls() {
 }
 
 function renderDirs() {
-  const cur = currentSelection();
-  ui.dirs.hidden = !cur;
-  if (!cur) return;
   clear(ui.dirs);
   const list = effective();
   if (!list.length) {

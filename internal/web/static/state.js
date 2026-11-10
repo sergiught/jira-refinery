@@ -1,5 +1,5 @@
 // Tiny observable state. localStorage access is always guarded.
-function lsGet(k) {
+export function lsGet(k) {
   try {
     return localStorage.getItem(k);
   } catch (_) {
@@ -50,6 +50,7 @@ export function set(patch) {
   const changed = Object.keys(patch).filter((k) => state[k] !== patch[k]);
   if (!changed.length) return;
   Object.assign(state, patch);
+  if (changed.includes("epicKey")) lsSet("epicKey", state.epicKey || "");
   if (changed.includes("view")) lsSet("view", state.view);
   if (changed.includes("neSort")) lsSet("neSort", state.neSort);
   if (changed.includes("groupBy")) lsSet("groupBy", state.groupBy);

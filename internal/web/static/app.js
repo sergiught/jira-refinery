@@ -1,5 +1,5 @@
 import { api, events } from "./api.js";
-import { state, set, subscribe, hooks } from "./state.js";
+import { state, set, subscribe, hooks, lsGet } from "./state.js";
 import { loadEpics, renderEpics } from "./epics.js";
 import { loadNoEpic, renderNoEpic, renderViewSwitch } from "./noepic.js";
 import { loadTickets, renderTickets, moveSelection } from "./tickets.js";
@@ -136,6 +136,10 @@ async function reload() {
   await loadInfo();
   loadFolders();
   await loadEpics();
+  if (state.view === "epics" && !state.epicKey) {
+    const real = state.epics.filter((e) => e.Epic.Key !== "_orphans");
+    if (real.length) set({ epicKey: real.some((e) => e.Epic.Key === lsGet("epicKey")) ? lsGet("epicKey") : real[0].Epic.Key });
+  }
   await loadTickets();
   loadNoEpic().catch((e) => console.warn("no-epic load failed:", e.message));
   loadSuggestions().catch((e) => console.warn("suggestions load failed:", e.message));
