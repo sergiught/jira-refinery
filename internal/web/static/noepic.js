@@ -213,7 +213,7 @@ export function renderNoEpic() {
   const none = el("button", { class: "btn btn--sm", text: "Clear", attrs: { type: "button" } });
   none.addEventListener("click", () => tick([...state.ticked], false));
   const sel = el("span", { class: "ntools__sel" });
-  const check = el("button", { class: "btn btn--sm btn--primary", attrs: { type: "button", id: "noepic-check" } }, [icon("sparkle"), document.createTextNode("Check selected")]);
+  const check = el("button", { class: "btn btn--sm btn--primary", attrs: { type: "button", id: "noepic-check" } }, [icon("sparkle"), document.createTextNode("Assess selected")]);
   check.addEventListener("click", checkSelected);
   const tools = el("div", { class: "ntools" }, [all, none, sel, el("span", { class: "col__sp" })]);
   const prog = state.assess.epics[NOEPIC];
@@ -226,7 +226,7 @@ export function renderNoEpic() {
         toast(e.message, true);
       }
     });
-    tools.append(el("span", { class: "ntools__prog", text: "Checking " + prog.done + " / " + prog.total }), cancel);
+    tools.append(el("span", { class: "ntools__prog", text: "Assessing " + prog.done + " / " + prog.total }), cancel);
   }
   const suggest = el("button", { class: "btn btn--sm", attrs: { type: "button", id: "noepic-suggest" } });
   suggest.addEventListener("click", () => startSuggest(shownRows().filter((r) => !isDraft(r)).map((r) => r.Issue.Key)));

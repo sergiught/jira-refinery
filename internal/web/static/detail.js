@@ -113,7 +113,7 @@ function renderOverview() {
     body.append(el("p", { class: "none", text: "These drafts are not linked to an epic on the loaded board." }));
   } else {
     const actions = el("div", { class: "actions" });
-    const b = el("button", { class: "btn", attrs: { type: "button", id: "assess-epic" } }, [icon(assessing(e.Key) ? "spin" : "sparkle"), text(assessing(e.Key) ? "Assessing\u2026" : "Assess tickets")]);
+    const b = el("button", { class: "btn btn--primary", attrs: { type: "button", id: "assess-epic" } }, [icon(assessing(e.Key) ? "spin" : "sparkle"), text(assessing(e.Key) ? "Assessing\u2026" : h.Assessed === 0 ? "Assess" : "Re-assess")]);
     if (assessing(e.Key)) b.disabled = true;
     else b.addEventListener("click", () => hooks.assessEpic && hooks.assessEpic(e.Key));
     actions.append(b);
@@ -125,7 +125,7 @@ function renderOverview() {
     }
     body.append(actions);
     body.append(sectionHead("Epic description"));
-    body.append(verdictCard(ev.Assessment, ev.Stale, e.Key, e.Key));
+    body.append(verdictCard(ev.Assessment, ev.Stale, e.Key, e.Key, false));
     const when = ev.Summary ? relTime(ev.Summary.CreatedAt) : "";
     body.append(sectionHead("Claude\u2019s summary", when ? "\u00b7 " + when : "", "sparkle"));
     if (ev.Summary && ev.Summary.Summary) {
@@ -546,13 +546,13 @@ function splitButton(key, epicKey) {
 }
 
 // verdictCard shows an issue's verdict, or a neutral not-assessed card; null when nothing can be done.
-function verdictCard(a, stale, key, epicKey) {
+function verdictCard(a, stale, key, epicKey, withActions = true) {
   if (!a) {
     if (!epicKey && !inNoEpic(key)) return null;
     return el("div", { class: "vcard" }, [
       el("div", { class: "vcard__head" }, [
         el("span", { class: "vcard__v" }, [icon("circle"), text("Not assessed")]),
-        el("span", { class: "vcard__when" }, [assessButton("Assess", "sparkle", key, epicKey), splitButton(key, epicKey)]),
+        ...(withActions ? [el("span", { class: "vcard__when" }, [assessButton("Assess", "sparkle", key, epicKey), splitButton(key, epicKey)])] : []),
       ]),
     ]);
   }
@@ -567,7 +567,7 @@ function verdictCard(a, stale, key, epicKey) {
   const ago = relTime(a.AssessedAt);
   if (ago) when.append(text("assessed " + ago));
   if (stale) when.append(el("span", { class: "chip chip--stale" }, [icon("clock"), text("changed since assessed")]));
-  if (epicKey || inNoEpic(key)) when.append(assessButton("Re-assess", "refresh", key, epicKey), splitButton(key, epicKey) || "");
+  if (withActions && (epicKey || inNoEpic(key))) when.append(assessButton("Re-assess", "refresh", key, epicKey), splitButton(key, epicKey) || "");
   const c = el("div", { class: "vcard " + (ok ? "vcard--ok" : "vcard--bad") }, [
     el("div", { class: "vcard__head" }, [
       el("span", { class: "vcard__v" }, [icon(ok ? "check-circle" : "x-circle"), text(ok ? "Ready" : "Not ready")]),

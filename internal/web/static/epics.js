@@ -1,7 +1,6 @@
 import { api } from "./api.js";
 import { el, clear, icon } from "./dom.js";
 import { state, set, hooks } from "./state.js";
-import { ACTIVE } from "./assess.js";
 import { renderViewSwitch } from "./noepic.js";
 
 const pane = () => document.getElementById("epics-pane");
@@ -131,11 +130,7 @@ export function renderEpics() {
     const pr = state.assess.epics[key];
     if (pr) b.append(progressNode(pr));
     b.addEventListener("click", () => select(key));
-    const busy = ACTIVE.has(pr?.state);
-    const as = el("button", { class: "btn btn--sm btn--icon epic__assess", attrs: { type: "button", "aria-label": "Assess tickets in " + key } }, [icon(busy ? "spin" : "sparkle")]);
-    if (busy) as.disabled = true;
-    else as.addEventListener("click", () => hooks.assessEpic && hooks.assessEpic(key));
-    list.append(el("div", { class: "epic-item" }, [b, as]));
+    list.append(b);
   }
   if (state.epicsLoaded && !real.length) list.append(el("p", { class: "epic__tail", text: "No epics on this board." }));
   const orph = state.epics.find((e) => e.Epic.Key === "_orphans");

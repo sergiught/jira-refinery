@@ -623,10 +623,6 @@ body { background: var(--bg-app); }
 .html .panel--warning{--pn-fg:var(--warn-fg);--pn-bg:var(--warn-bg);--pn-bd:var(--warn-solid);--pn-m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2.2l6 10.6H2z'/%3E%3Cpath d='M8 6.6v2.9M8 11.4v.1'/%3E%3C/svg%3E")}
 .html .panel--error{--pn-fg:var(--bad-fg);--pn-bg:var(--bad-bg);--pn-bd:var(--bad-solid);--pn-m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4'/%3E%3C/svg%3E")}
 .html .mention{color:var(--accent-text);font-weight:550}
-.epic-item{position:relative}
-.epic__assess{position:absolute;right:8px;bottom:8px;opacity:0;transition:opacity .12s;background:var(--bg-raised)}
-.epic-item:hover .epic__assess,.epic-item:focus-within .epic__assess,.epic-item:has(.epic--sel) .epic__assess,.epic__assess:disabled{opacity:1}
-@media (hover: none){.epic__assess{opacity:1}}
 
 /* code folders: header button, chat chips, dialog */
 .chat__dirs { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 8px 18px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--text-3); }
