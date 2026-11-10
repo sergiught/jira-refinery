@@ -123,3 +123,29 @@ func TestDiffLines(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 }
+
+func TestNeedsAttention(t *testing.T) {
+	blocked := prow("High")
+	blocked.Issue.BlockedBy = []string{"PAY-1"}
+	stuck := prow("High")
+	stuck.Stuck = true
+	nr := prow("High")
+	nr.Assessment = &store.Assessment{Verdict: "not_ready"}
+	stale := prow("High")
+	stale.Assessment = &store.Assessment{Verdict: "ready"}
+	stale.Stale = true
+	flagsOnly := prow("High")
+	flagsOnly.Flags = []string{"no_size", "empty_description"}
+	draft := Row{Issue: jira.Issue{Priority: "Low"}, DraftID: 3, Stuck: true}
+	for _, c := range []struct {
+		r    Row
+		want bool
+		rank int
+	}{
+		{blocked, true, 0}, {stuck, true, 1}, {nr, true, 2}, {stale, true, 3}, {flagsOnly, false, 4}, {prow("x"), false, 4}, {draft, false, 4},
+	} {
+		if c.r.NeedsAttention() != c.want || c.r.AttentionRank() != c.rank {
+			t.Fatalf("%+v: got %v/%d", c.r, c.r.NeedsAttention(), c.r.AttentionRank())
+		}
+	}
+}

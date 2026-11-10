@@ -330,6 +330,13 @@ func (s *server) routes(mux *http.ServeMux) {
 		}
 		return 200, map[string]any{"rows": rows}, nil
 	}))
+	mux.HandleFunc("GET /api/attention", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		rows, err := s.svc.Attention()
+		if err != nil {
+			return 0, nil, err
+		}
+		return 200, map[string]any{"rows": rows}, nil
+	}))
 	mux.HandleFunc("POST /api/noepic/attach", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
 		var in struct {
 			Keys []string `json:"keys"`

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sort"
 	"strconv"
 	"sync"
 	"time"
@@ -435,6 +436,52 @@ func (s *Service) NoEpicRows() ([]board.Row, error) {
 		rows = append(rows, r)
 	}
 	return rows, nil
+}
+
+// AttentionRow is a ticket needing attention plus the epic it belongs to.
+type AttentionRow struct {
+	Row         board.Row
+	EpicKey     string
+	EpicSummary string
+}
+
+// Attention lists blocked, stuck, not-ready and stale tickets across every epic
+// and the no-epic bucket, most urgent first.
+func (s *Service) Attention() ([]AttentionRow, error) {
+	s.mu.Lock()
+	epics := append([]jira.Issue(nil), s.c.epics...)
+	s.mu.Unlock()
+	out := []AttentionRow{}
+	add := func(rows []board.Row, key, summary string) {
+		for _, r := range rows {
+			if r.NeedsAttention() {
+				out = append(out, AttentionRow{Row: r, EpicKey: key, EpicSummary: summary})
+			}
+		}
+	}
+	for _, e := range epics {
+		if e.Key == OrphansKey {
+			continue
+		}
+		rows, err := s.EpicRows(e.Key)
+		if err != nil {
+			return nil, err
+		}
+		add(rows, e.Key, e.Summary)
+	}
+	if rows, err := s.NoEpicRows(); err != nil {
+		log.Warn("attention: no-epic rows", "err", err)
+	} else {
+		add(rows, "", "No epic")
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		ri, rj := out[i].Row.AttentionRank(), out[j].Row.AttentionRank()
+		if ri != rj {
+			return ri < rj
+		}
+		return out[i].Row.Issue.Key < out[j].Row.Issue.Key
+	})
+	return out, nil
 }
 
 // EpicStats summarises an epic's children. The orphans pseudo-epic has none.

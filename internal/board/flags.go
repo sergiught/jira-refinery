@@ -81,6 +81,29 @@ func (r Row) Weak() bool {
 	return len(r.Flags) > 0 || (r.Assessment != nil && r.Assessment.Verdict == "not_ready")
 }
 
+// AttentionRank orders rows by urgency: 0 blocked, 1 stuck, 2 not ready,
+// 3 stale, 4 none. Drafts never need attention.
+func (r Row) AttentionRank() int {
+	switch {
+	case r.DraftID != 0:
+		return 4
+	case len(r.Issue.BlockedBy) > 0:
+		return 0
+	case r.Stuck:
+		return 1
+	case r.Assessment != nil && r.Assessment.Verdict == "not_ready":
+		return 2
+	case r.Stale:
+		return 3
+	}
+	return 4
+}
+
+// NeedsAttention is true for blocked, stuck, not-ready or stale tickets.
+func (r Row) NeedsAttention() bool {
+	return r.DraftID == 0 && r.AttentionRank() < 4
+}
+
 type Health struct {
 	Total, NotReady, Flagged, Assessed int
 	Stale                              bool
