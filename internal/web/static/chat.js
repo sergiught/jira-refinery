@@ -136,8 +136,8 @@ export function resetRunning() {
 // syncLayout opens the chat pane when the selection has a transcript or the input has focus, else collapses it to the strip.
 function syncLayout() {
   const cur = currentSelection();
-  const open = (cur ? items(cur.sel).length > 0 : false) || document.activeElement === ui.input;
   const right = document.getElementById("right-pane");
+  const open = (cur ? items(cur.sel).length > 0 : false) || ui.input.value.trim() !== "" || pane().contains(document.activeElement);
   const was = right.classList.contains("right--chat-open");
   right.classList.toggle("right--chat-open", open);
   if (open && !was) applyDivider();
@@ -154,7 +154,6 @@ function render() {
   renderControls();
   renderDirs();
   renderLog();
-  syncLayout();
 }
 
 function append(sel, kind, text) {
@@ -238,7 +237,7 @@ export function initChat() {
     }
   });
   input.addEventListener("focus", syncLayout);
-  input.addEventListener("blur", () => setTimeout(syncLayout, 0)); // a click on Send keeps it open
+  input.addEventListener("blur", () => setTimeout(syncLayout, 0)); // re-check after focus settles; typed text or focus on Send/Reset keeps it open
   const sendBtn = el("button", { class: "btn btn--accent btn--sm", attrs: { type: "button" } }, [document.createTextNode("Send"), icon("enter")]);
   sendBtn.addEventListener("click", send);
   const kbd = (t) => el("span", { class: "kbd", text: t });
