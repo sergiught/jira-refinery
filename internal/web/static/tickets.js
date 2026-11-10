@@ -84,7 +84,6 @@ function rowNode(r) {
   for (const c of flagChips(r)) l2.append(el("span", { class: "chip chip--flag" }, [icon("alert-circle"), document.createTextNode(c)]));
   if (r.Stale) l2.append(el("span", { class: "chip chip--stale" }, [icon("clock"), document.createTextNode("stale")]));
   if (!isDraft) {
-    if (r.Issue.StatusCategory === "done" && r.Issue.Status) l2.append(el("span", { class: "chip", text: r.Issue.Status }));
     if (r.Stuck && r.Issue.StatusCategory === "indeterminate" && r.StatusSince) {
       l2.append(el("span", { class: "chip chip--bad", text: r.DaysInStatus + "d in " + r.Issue.Status, attrs: { title: "In " + r.Issue.Status + " for " + r.DaysInStatus + " working days (limit 5)" } }));
     }
@@ -92,6 +91,7 @@ function rowNode(r) {
     if (blockers.length) {
       l2.append(el("span", { class: "chip chip--bad", attrs: { title: "Blocked by " + blockers.join(", ") } }, [icon("alert-circle"), document.createTextNode("Blocked")]));
     }
+    if (r.Issue.StatusCategory === "done" && r.Issue.Status) l2.append(el("span", { class: "chip", text: r.Issue.Status }));
   }
   if (l2.children.length) b.append(l2);
   if (isDraft) b.addEventListener("click", () => set({ draftId: r.DraftID, ticketKey: null }));
