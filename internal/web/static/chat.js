@@ -2,6 +2,7 @@ import { api } from "./api.js";
 import { el, clear, icon, toast } from "./dom.js";
 import { effective, loadFolders, onFolders, openFolders, tilde } from "./folders.js";
 import { state, hooks } from "./state.js";
+import { applyDivider } from "./app.js";
 
 const pane = () => document.getElementById("claude-pane");
 const transcripts = new Map(); // selection -> [{kind: "user"|"text"|"tool"|"error", text}]
@@ -80,6 +81,7 @@ function renderLog() {
     if (busy) ui.log.append(el("div", { class: "thinking", attrs: { role: "status" } }, [el("span", { class: "dots", attrs: { "aria-hidden": "true" } }, [el("i"), el("i"), el("i")]), document.createTextNode("Claude working\u2026")]));
   }
   ui.log.scrollTop = ui.log.scrollHeight;
+  syncLayout();
 }
 
 function renderControls() {
@@ -131,6 +133,16 @@ export function resetRunning() {
   if (ui) renderControls();
 }
 
+// syncLayout opens the chat pane when the selection has a transcript or the input has focus, else collapses it to the strip.
+function syncLayout() {
+  const cur = currentSelection();
+  const open = (cur ? items(cur.sel).length > 0 : false) || document.activeElement === ui.input;
+  const right = document.getElementById("right-pane");
+  const was = right.classList.contains("right--chat-open");
+  right.classList.toggle("right--chat-open", open);
+  if (open && !was) applyDivider();
+}
+
 function render() {
   const cur = currentSelection();
   const sel = cur ? cur.sel : null;
@@ -142,6 +154,7 @@ function render() {
   renderControls();
   renderDirs();
   renderLog();
+  syncLayout();
 }
 
 function append(sel, kind, text) {
@@ -224,6 +237,8 @@ export function initChat() {
       send();
     }
   });
+  input.addEventListener("focus", syncLayout);
+  input.addEventListener("blur", () => setTimeout(syncLayout, 0)); // a click on Send keeps it open
   const sendBtn = el("button", { class: "btn btn--accent btn--sm", attrs: { type: "button" } }, [document.createTextNode("Send"), icon("enter")]);
   sendBtn.addEventListener("click", send);
   const kbd = (t) => el("span", { class: "kbd", text: t });

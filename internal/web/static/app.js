@@ -40,12 +40,16 @@ async function loadInfo() {
   if (cur != null) sel.value = String(cur);
 }
 
+// applyDivider sets the detail/chat split; a no-op while the chat is collapsed to its strip.
+export function applyDivider(r = state.dividerRatio) {
+  if (!$("right-pane").classList.contains("right--chat-open")) return;
+  $("detail-pane").style.flex = r + " 1 0";
+  $("claude-pane").style.flex = 1 - r + " 1 0";
+}
+
 function setupDivider() {
   const right = $("right-pane");
-  const apply = (r) => {
-    $("detail-pane").style.flex = r + " 1 0";
-    $("claude-pane").style.flex = 1 - r + " 1 0";
-  };
+  const apply = applyDivider;
   apply(state.dividerRatio);
   const div = $("divider");
   div.addEventListener("pointerdown", (e) => {

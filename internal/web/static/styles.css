@@ -449,7 +449,7 @@ button { cursor: pointer; }
 .divider{flex:none;height:12px;border:0;border-top:1px solid var(--border);background:var(--bg-subtle);display:flex;align-items:center;justify-content:center;cursor:row-resize;padding:0}
 .divider::before{content:"";width:40px;height:4px;border-radius:var(--r-full);background:var(--border-strong);transition:background .12s,width .12s}
 .divider:hover::before{background:var(--accent);width:56px}
-.chat{display:flex;flex-direction:column;min-height:0;background:var(--bg-pane)}
+.right:not(.right--chat-open) .divider,.right:not(.right--chat-open) .chat__log{display:none}.right:not(.right--chat-open) .detail{flex:1 1 0!important}.right:not(.right--chat-open) .chat{flex:none!important}.chat{display:flex;flex-direction:column;min-height:0;background:var(--bg-pane)}
 .chat__head{flex:none;display:flex;align-items:center;gap:8px;height:44px;padding:0 12px 0 18px;border-bottom:1px solid var(--border)}
 .chat__ctx{display:flex;align-items:center;gap:7px;min-width:0;font-size:12.5px;color:var(--text-3);white-space:nowrap;overflow:hidden}
 .chat__ctx b{color:var(--text);font-weight:600;overflow:hidden;text-overflow:ellipsis}
