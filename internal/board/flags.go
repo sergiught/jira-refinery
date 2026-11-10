@@ -82,10 +82,12 @@ func (r Row) Weak() bool {
 }
 
 // AttentionRank orders rows by urgency: 0 blocked, 1 stuck, 2 not ready,
-// 3 stale, 4 none. Drafts never need attention.
+// 3 stale, 4 none. Drafts and done tickets never need attention.
 func (r Row) AttentionRank() int {
 	switch {
 	case r.DraftID != 0:
+		return 4
+	case r.Issue.StatusCategory == "done":
 		return 4
 	case len(r.Issue.BlockedBy) > 0:
 		return 0

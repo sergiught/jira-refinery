@@ -838,9 +838,9 @@ func TestAttentionRoute(t *testing.T) {
 	if resp.StatusCode != 200 || json.Unmarshal([]byte(body), &out) != nil {
 		t.Fatalf("attention: %d %s", resp.StatusCode, body)
 	}
-	// The seeded fake has PAY-5 blocked (and stuck), then PAY-11 and PAY-8 stuck (key order).
+	// The seeded fake has PAY-5 blocked (and stuck), then PAY-8 and PAY-11 stuck (numeric key order).
 	if len(out.Rows) < 3 || out.Rows[0].Row.Issue.Key != "PAY-5" || out.Rows[0].EpicKey != "PAY-1" ||
-		out.Rows[1].Row.Issue.Key != "PAY-11" || out.Rows[1].EpicKey != "PAY-2" || out.Rows[2].Row.Issue.Key != "PAY-8" {
+		out.Rows[1].Row.Issue.Key != "PAY-8" || out.Rows[1].EpicKey != "PAY-1" || out.Rows[2].Row.Issue.Key != "PAY-11" || out.Rows[2].EpicKey != "PAY-2" {
 		t.Fatalf("rows: %s", body)
 	}
 }

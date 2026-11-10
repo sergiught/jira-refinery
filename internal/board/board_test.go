@@ -137,12 +137,16 @@ func TestNeedsAttention(t *testing.T) {
 	flagsOnly := prow("High")
 	flagsOnly.Flags = []string{"no_size", "empty_description"}
 	draft := Row{Issue: jira.Issue{Priority: "Low"}, DraftID: 3, Stuck: true}
+	done := prow("High")
+	done.Issue.StatusCategory = "done"
+	done.Stale = true
+	done.Assessment = &store.Assessment{Verdict: "not_ready"}
 	for _, c := range []struct {
 		r    Row
 		want bool
 		rank int
 	}{
-		{blocked, true, 0}, {stuck, true, 1}, {nr, true, 2}, {stale, true, 3}, {flagsOnly, false, 4}, {prow("x"), false, 4}, {draft, false, 4},
+		{blocked, true, 0}, {stuck, true, 1}, {nr, true, 2}, {stale, true, 3}, {flagsOnly, false, 4}, {prow("x"), false, 4}, {draft, false, 4}, {done, false, 4},
 	} {
 		if c.r.NeedsAttention() != c.want || c.r.AttentionRank() != c.rank {
 			t.Fatalf("%+v: got %v/%d", c.r, c.r.NeedsAttention(), c.r.AttentionRank())

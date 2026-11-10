@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -479,9 +480,31 @@ func (s *Service) Attention() ([]AttentionRow, error) {
 		if ri != rj {
 			return ri < rj
 		}
-		return out[i].Row.Issue.Key < out[j].Row.Issue.Key
+		return keyLess(out[i].Row.Issue.Key, out[j].Row.Issue.Key)
 	})
 	return out, nil
+}
+
+// keyLess orders issue keys by project prefix, then numerically (PAY-8 before PAY-11).
+func keyLess(a, b string) bool {
+	pa, na, oka := splitKey(a)
+	pb, nb, okb := splitKey(b)
+	if !oka || !okb {
+		return a < b
+	}
+	if pa != pb {
+		return pa < pb
+	}
+	return na < nb
+}
+
+func splitKey(k string) (string, int, bool) {
+	i := strings.LastIndex(k, "-")
+	if i < 0 {
+		return "", 0, false
+	}
+	n, err := strconv.Atoi(k[i+1:])
+	return k[:i], n, err == nil
 }
 
 // EpicStats summarises an epic's children. The orphans pseudo-epic has none.
