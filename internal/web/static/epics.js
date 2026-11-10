@@ -2,6 +2,7 @@ import { api } from "./api.js";
 import { el, clear, icon } from "./dom.js";
 import { state, set, hooks } from "./state.js";
 import { ACTIVE } from "./assess.js";
+import { renderViewSwitch } from "./noepic.js";
 
 const pane = () => document.getElementById("epics-pane");
 
@@ -26,6 +27,7 @@ export function epicHealth(ev) {
 export async function loadEpics() {
   state.epics = (await api.get("/api/epics")) || [];
   state.epicsLoaded = true;
+  renderViewSwitch();
   if (hooks.onData) hooks.onData();
   if (state.epicKey && !state.epics.some((e) => e.Epic.Key === state.epicKey)) {
     set({ epicKey: null, ticketKey: null, draftId: null });
