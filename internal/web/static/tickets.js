@@ -30,9 +30,6 @@ export async function loadTickets() {
 export function flagChips(row) {
   const chips = [];
   const a = row.Assessment;
-  for (const f of row.Flags || []) {
-    chips.push({ no_size: "no size", no_priority: "no priority", empty_description: "empty" }[f] || f);
-  }
   if (a && a.Missing) {
     for (const m of a.Missing) {
       const t = { acceptance_criteria: "no AC", context: "no context", clear_ask: "unclear ask" }[m] || m;
@@ -87,9 +84,9 @@ function rowNode(r) {
   for (const c of flagChips(r)) l2.append(el("span", { class: "chip chip--flag" }, [icon("alert-circle"), document.createTextNode(c)]));
   if (r.Stale) l2.append(el("span", { class: "chip chip--stale" }, [icon("clock"), document.createTextNode("stale")]));
   if (!isDraft) {
-    if (state.groupBy !== "status" && r.Issue.Status) l2.append(el("span", { class: "chip chip--flag", text: r.Issue.Status }));
-    if (r.Issue.StatusCategory === "indeterminate" && r.StatusSince) {
-      l2.append(el("span", { class: "chip " + (r.Stuck ? "chip--bad" : "chip--flag"), text: r.DaysInStatus + "d in " + r.Issue.Status, attrs: { title: "In " + r.Issue.Status + " for " + r.DaysInStatus + " working days (limit 5)" } }));
+    if (r.Issue.StatusCategory === "done" && r.Issue.Status) l2.append(el("span", { class: "chip", text: r.Issue.Status }));
+    if (r.Stuck && r.Issue.StatusCategory === "indeterminate" && r.StatusSince) {
+      l2.append(el("span", { class: "chip chip--bad", text: r.DaysInStatus + "d in " + r.Issue.Status, attrs: { title: "In " + r.Issue.Status + " for " + r.DaysInStatus + " working days (limit 5)" } }));
     }
     const blockers = r.Issue.BlockedBy || [];
     if (blockers.length) {

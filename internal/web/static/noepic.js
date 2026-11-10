@@ -121,7 +121,7 @@ function rowNode(r) {
   const l2 = el("span", { class: "nrow__l2" });
   for (const c of flagChips(r)) l2.append(el("span", { class: "chip chip--flag" }, [icon("alert-circle"), document.createTextNode(c)]));
   if (r.Stale) l2.append(el("span", { class: "chip chip--stale" }, [icon("clock"), document.createTextNode("stale")]));
-  if (!draft && r.Issue.Status) l2.append(el("span", { class: "chip chip--flag", text: r.Issue.Status }));
+  if (!draft && r.Issue.StatusCategory === "done" && r.Issue.Status) l2.append(el("span", { class: "chip", text: r.Issue.Status }));
   if (l2.children.length) b.append(l2);
   if (!draft && attachErrors.has(r.Issue.Key)) b.append(el("span", { class: "nrow__err", text: attachErrors.get(r.Issue.Key) }));
   b.addEventListener("click", () => set(draft ? { draftId: r.DraftID, ticketKey: null } : { ticketKey: r.Issue.Key, draftId: null }));

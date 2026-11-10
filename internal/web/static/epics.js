@@ -122,7 +122,7 @@ export function renderEpics() {
     const sel = key === state.epicKey;
     const b = el("button", { class: "epic" + (sel ? " epic--sel" : ""), attrs: { type: "button" } });
     if (sel) b.setAttribute("aria-current", "true");
-    const pills = el("span", { class: "pills" }, [ev.Epic.Priority ? priorityPill(ev.Epic.Priority) : null, sizePill(ev.Epic.Size)]);
+    const pills = el("span", { class: "pills" }, [sizePill(ev.Epic.Size)]);
     b.append(
       el("span", { class: "epic__top" }, [el("span", { class: "key", text: key }), pills]),
       el("span", { class: "epic__title", text: ev.Epic.Summary }),
