@@ -5,7 +5,7 @@ import { PRIS, priorityPill, sizePill } from "./epics.js";
 import { typeIcon, flagChips, initials, empty } from "./tickets.js";
 import { ACTIVE } from "./assess.js";
 import { attachErrors, openEpicPicker, newEpicFromSelected } from "./attach.js";
-import { renderSuggestions, startSuggest, suggestBusy } from "./suggest.js";
+import { renderSuggestions } from "./suggest.js";
 
 const NOEPIC = "_noepic";
 const BATCH = 20; // tickets per Claude call; the server batches the same way
@@ -15,7 +15,7 @@ let seq = 0;
 let epicTypeId = null; // from /api/meta; null until fetched
 const ticketProject = (r) => r.Issue.ProjectKey || String(r.Issue.Key).slice(0, String(r.Issue.Key).lastIndexOf("-"));
 
-const isDraft = (r) => r.DraftID !== 0 && r.DraftID != null;
+export const isDraft = (r) => r.DraftID !== 0 && r.DraftID != null;
 
 export async function loadNoEpic() {
   const my = ++seq;
@@ -157,12 +157,9 @@ export function refreshList() {
   ui.newEpic.disabled = n === 0 || !!why;
   if (why) ui.newEpic.title = why;
   else ui.newEpic.removeAttribute("title");
-  const shown = rows.filter((r) => !isDraft(r)).length;
-  ui.suggest.disabled = shown === 0 || suggestBusy();
-  ui.suggest.textContent = "";
-  ui.suggest.append(icon("sparkle"), document.createTextNode("Suggest groups for " + shown + " tickets"));
   ui.add.textContent = "";
   ui.add.append(icon("folder"), document.createTextNode(n ? "Add " + n + " to epic…" : "Add to epic…"));
+  ui.layoutTools();
 }
 
 async function checkSelected() {
@@ -215,30 +212,30 @@ export function renderNoEpic() {
   const sel = el("span", { class: "ntools__sel" });
   const check = el("button", { class: "btn btn--sm btn--primary", attrs: { type: "button", id: "noepic-check" } }, [icon("sparkle"), document.createTextNode("Assess selected")]);
   check.addEventListener("click", checkSelected);
-  const tools = el("div", { class: "ntools" }, [all, none, sel, el("span", { class: "col__sp" })]);
-  const prog = state.assess.epics[NOEPIC];
-  if (prog && ACTIVE.has(prog.state)) {
-    const cancel = el("button", { class: "btn btn--sm btn--danger", attrs: { type: "button", id: "assess-cancel" } }, [icon("x"), document.createTextNode("Cancel")]);
-    cancel.addEventListener("click", async () => {
-      try {
-        await api.post("/api/assess/cancel");
-      } catch (e) {
-        toast(e.message, true);
-      }
-    });
-    tools.append(el("span", { class: "ntools__prog", text: "Assessing " + prog.done + " / " + prog.total }), cancel);
-  }
-  const suggest = el("button", { class: "btn btn--sm", attrs: { type: "button", id: "noepic-suggest" } });
-  suggest.addEventListener("click", () => startSuggest(shownRows().filter((r) => !isDraft(r)).map((r) => r.Issue.Key)));
-  tools.append(suggest);
+  const tools = el("div", { class: "ntools" });
+  const cancel = el("button", { class: "btn btn--sm btn--danger", attrs: { type: "button", id: "assess-cancel" } }, [icon("x"), document.createTextNode("Cancel")]);
+  cancel.addEventListener("click", async () => {
+    try {
+      await api.post("/api/assess/cancel");
+    } catch (e) {
+      toast(e.message, true);
+    }
+  });
   const add = el("button", { class: "btn btn--sm", attrs: { type: "button", id: "noepic-attach" } }, [icon("folder"), document.createTextNode("Add to epic…")]);
   add.addEventListener("click", openEpicPicker);
   const newEpic = el("button", { class: "btn btn--sm", attrs: { type: "button", id: "noepic-newepic" } }, [icon("plus"), document.createTextNode("New epic from selected")]);
   newEpic.addEventListener("click", newEpicFromSelected);
-  tools.append(add, newEpic, check);
+  // layoutTools rebuilds the tool row for the current tick / assess state; refreshList calls it.
+  const layoutTools = () => {
+    const prog = state.assess.epics[NOEPIC];
+    const assessing = prog && ACTIVE.has(prog.state);
+    const spacer = el("span", { class: "col__sp" });
+    if (!state.ticked.size) tools.replaceChildren(spacer, all);
+    else tools.replaceChildren(sel, none, spacer, add, newEpic, ...(assessing ? [el("span", { class: "ntools__prog", text: "Assessing " + prog.done + " / " + prog.total }), cancel] : [check]));
+  };
 
   const body = el("div", { class: "col__body", attrs: { id: "ticket-scroll" } });
-  ui = { body, sel, check, count, add, newEpic, suggest };
+  ui = { body, sel, check, count, add, newEpic, layoutTools };
   filter.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || !filter.value) return;
     e.stopPropagation();
@@ -248,6 +245,7 @@ export function renderNoEpic() {
   filter.addEventListener("input", () => {
     state.neFilter = filter.value;
     refreshList();
+    renderSuggestions(); // keeps the "Suggest groups for N tickets" label current
   });
   sort.addEventListener("change", () => set({ neSort: sort.value }));
   p.append(head, filterRow, tools, body);

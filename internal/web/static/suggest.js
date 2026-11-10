@@ -2,7 +2,7 @@ import { api } from "./api.js";
 import { el, clear, icon, toast as domToast } from "./dom.js";
 import { state, set } from "./state.js";
 import { empty } from "./tickets.js";
-import { tick, refreshList } from "./noepic.js";
+import { tick, refreshList, shownRows, isDraft } from "./noepic.js";
 
 const toast = (msg, bad) => domToast(msg, "suggest", bad);
 const ACTIVE = new Set(["queued", "running"]);
@@ -103,6 +103,8 @@ function card(s) {
   return el("div", { class: "scard" }, [head, isNew && s.description_md ? el("p", { class: "scard__desc", text: s.description_md }) : null, s.reason ? el("p", { class: "scard__reason", text: s.reason }) : null, el("span", { class: "scard__n", text: n + (n === 1 ? " ticket" : " tickets") }), list, el("div", { class: "scard__act" }, [useBtn, dis])]);
 }
 
+const listedKeys = () => shownRows().filter((r) => !isDraft(r)).map((r) => r.Issue.Key);
+
 export function renderSuggestions() {
   const rail = document.getElementById("epics-pane");
   const prev = rail.querySelector(".scards");
@@ -110,6 +112,12 @@ export function renderSuggestions() {
   clear(rail);
   rail.removeAttribute("aria-busy");
   const head = el("div", { class: "col__head" }, [el("span", { class: "col__title", text: "Suggestions" })]);
+  if (suggestions.length) {
+    const again = el("button", { class: "btn btn--sm btn--ghost", text: "Suggest again", attrs: { type: "button", id: "suggest-again" } });
+    again.disabled = suggestBusy();
+    again.addEventListener("click", () => startSuggest(listedKeys()));
+    head.append(el("span", { class: "col__sp" }), again);
+  }
   rail.append(head);
   if (suggestBusy()) {
     const cancel = el("button", { class: "btn btn--sm btn--danger", attrs: { type: "button", id: "suggest-cancel" } }, [icon("x"), document.createTextNode("Cancel")]);
@@ -126,7 +134,13 @@ export function renderSuggestions() {
   }
   if (prog.state === "failed" && prog.message) rail.append(el("div", { class: "sprog sprog--bad", text: "Suggesting groups failed. " + prog.message }));
   if (!suggestions.length) {
-    rail.append(empty("sparkle", "Nothing suggested yet", "Suggest groups asks Claude to propose existing epics to add the listed tickets to, or new epics to create. Nothing is written to JIRA until you add them."));
+    const keys = listedKeys();
+    const go = el("button", { class: "btn btn--sm", attrs: { type: "button", id: "noepic-suggest" } }, [icon("sparkle"), document.createTextNode("Suggest groups for " + keys.length + " tickets")]);
+    go.disabled = !keys.length || suggestBusy();
+    go.addEventListener("click", () => startSuggest(listedKeys()));
+    const card = empty("sparkle", "Nothing suggested yet", "Suggest groups asks Claude to propose existing epics to add the listed tickets to, or new epics to create. Nothing is written to JIRA until you add them.");
+    card.append(go);
+    rail.append(card);
     return;
   }
   const cards = el("div", { class: "col__body scards" }, suggestions.map(card));
