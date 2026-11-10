@@ -137,7 +137,7 @@ subscribe((changed) => {
   } else if (changed.includes("epicKey")) {
     guarded(renderDetail);
   }
-  if (hooks.onSelection && (changed.includes("epicKey") || changed.includes("ticketKey"))) {
+  if (hooks.onSelection && (changed.includes("epicKey") || changed.includes("ticketKey") || changed.includes("view"))) {
     hooks.onSelection({ epicKey: state.epicKey, ticketKey: state.ticketKey });
   }
 });

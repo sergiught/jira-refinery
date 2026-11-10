@@ -33,15 +33,15 @@ export function renderAttention() {
       : empty("file", "Loading…"));
     return;
   }
-  let list = null;
-  let cur = null;
+  const lists = new Map(); // EpicKey -> its list, in order of first appearance
   for (const r of state.attention) {
-    if (r.EpicKey !== cur || !list) {
-      cur = r.EpicKey;
-      body.append(el("div", { class: "grp" }, cur
-        ? [el("span", { class: "key", text: cur }), document.createTextNode(r.EpicSummary || "")]
+    let list = lists.get(r.EpicKey);
+    if (!list) {
+      body.append(el("div", { class: "grp" }, r.EpicKey
+        ? [el("span", { class: "key", text: r.EpicKey }), document.createTextNode(r.EpicSummary || "")]
         : [document.createTextNode("No epic")]));
       list = el("div", { class: "col__list" });
+      lists.set(r.EpicKey, list);
       body.append(list);
     }
     list.append(rowNode(r.Row));
