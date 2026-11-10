@@ -230,8 +230,9 @@ export function renderNoEpic() {
     const prog = state.assess.epics[NOEPIC];
     const assessing = prog && ACTIVE.has(prog.state);
     const spacer = el("span", { class: "col__sp" });
-    if (!state.ticked.size) tools.replaceChildren(spacer, all);
-    else tools.replaceChildren(sel, none, spacer, add, newEpic, ...(assessing ? [el("span", { class: "ntools__prog", text: "Assessing " + prog.done + " / " + prog.total }), cancel] : [check]));
+    const progress = assessing ? [el("span", { class: "ntools__prog", text: "Assessing " + prog.done + " / " + prog.total }), cancel] : [];
+    if (!state.ticked.size) tools.replaceChildren(spacer, all, ...progress);
+    else tools.replaceChildren(sel, none, spacer, add, newEpic, ...(assessing ? progress : [check]));
   };
 
   const body = el("div", { class: "col__body", attrs: { id: "ticket-scroll" } });
