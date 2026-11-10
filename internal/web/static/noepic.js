@@ -165,7 +165,7 @@ export function refreshList() {
 async function checkSelected() {
   const keys = [...state.ticked];
   if (!keys.length) return;
-  if (keys.length > BATCH && !window.confirm("Check " + keys.length + " tickets with Claude? This runs about " + Math.ceil(keys.length / BATCH) + " Claude calls.")) return;
+  if (keys.length > BATCH && !window.confirm("Assess " + keys.length + " tickets with Claude? This runs about " + Math.ceil(keys.length / BATCH) + " Claude calls.")) return;
   try {
     toast("");
     await api.post("/api/assess", { keys });

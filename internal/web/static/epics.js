@@ -118,7 +118,7 @@ export function renderEpics() {
   const select = (key) => set({ view: "epics", epicKey: key, ticketKey: null, draftId: null });
   for (const ev of real) {
     const key = ev.Epic.Key;
-    const sel = key === state.epicKey;
+    const sel = state.view === "epics" && key === state.epicKey;
     const b = el("button", { class: "epic" + (sel ? " epic--sel" : ""), attrs: { type: "button" } });
     if (sel) b.setAttribute("aria-current", "true");
     const pills = el("span", { class: "pills" }, [sizePill(ev.Epic.Size)]);
@@ -135,7 +135,7 @@ export function renderEpics() {
   if (state.epicsLoaded && !real.length) list.append(el("p", { class: "epic__tail", text: "No epics on this board." }));
   const orph = state.epics.find((e) => e.Epic.Key === "_orphans");
   if (orph) {
-    const sel = state.epicKey === "_orphans";
+    const sel = state.view === "epics" && state.epicKey === "_orphans";
     list.append(el("div", { class: "sect", text: "Drafts" }));
     const b = el("button", { class: "epic epic--orphan" + (sel ? " epic--sel" : ""), attrs: { type: "button" } }, [
       el("span", { class: "epic__top" }, [el("span", { class: "chip chip--draft" }, [icon("pencil"), document.createTextNode("DRAFT")])]),

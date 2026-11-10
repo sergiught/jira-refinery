@@ -11,7 +11,7 @@ let suggestions = [];
 let prog = { done: 0, total: 0, state: "" };
 let seq = 0;
 
-export const suggestBusy = () => ACTIVE.has(prog.state);
+const suggestBusy = () => ACTIVE.has(prog.state);
 
 function redraw() {
   if (state.view === "noepic") renderSuggestions();
@@ -43,7 +43,7 @@ export function onSuggestEvent(type, d) {
 }
 
 // startSuggest asks Claude to group the given (non-draft) ticket keys.
-export async function startSuggest(keys) {
+async function startSuggest(keys) {
   if (!keys.length) return;
   try {
     toast("");

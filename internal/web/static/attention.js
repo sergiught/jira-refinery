@@ -6,8 +6,20 @@ import { renderViewSwitch } from "./noepic.js";
 
 const pane = () => document.getElementById("tickets-pane");
 
+let seq = 0;
+let attentionError = "";
+
 export async function loadAttention() {
-  state.attention = ((await api.get("/api/attention")) || {}).rows || [];
+  const my = ++seq;
+  try {
+    const g = await api.get("/api/attention");
+    if (my !== seq) return; // a newer request superseded this one
+    state.attention = (g && g.rows) || [];
+    attentionError = "";
+  } catch (e) {
+    if (my !== seq) return;
+    attentionError = e.message;
+  }
   state.attentionLoaded = true;
   renderViewSwitch();
   if (state.view === "attention") renderAttention();
@@ -28,7 +40,9 @@ export function renderAttention() {
   const body = el("div", { class: "col__body", attrs: { id: "ticket-scroll" } });
   p.append(head, body);
   if (!state.attention.length) {
-    body.append(state.attentionLoaded
+    body.append(attentionError
+      ? empty("alert-circle", "Couldn’t load attention list", attentionError)
+      : state.attentionLoaded
       ? empty("check-circle", "Nothing needs attention", "No ticket is blocked, stuck, not ready or changed since it was assessed.")
       : empty("file", "Loading…"));
     return;
@@ -38,8 +52,8 @@ export function renderAttention() {
     let list = lists.get(r.EpicKey);
     if (!list) {
       body.append(el("div", { class: "grp" }, r.EpicKey
-        ? [el("span", { class: "key", text: r.EpicKey }), document.createTextNode(r.EpicSummary || "")]
-        : [document.createTextNode("No epic")]));
+        ? [el("span", { class: "key", text: r.EpicKey }), el("span", { class: "grp__t", text: r.EpicSummary || "" })]
+        : [el("span", { class: "grp__t", text: "No epic" })]));
       list = el("div", { class: "col__list" });
       lists.set(r.EpicKey, list);
       body.append(list);

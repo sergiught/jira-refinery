@@ -20,6 +20,8 @@ function items(sel) {
   return transcripts.get(sel);
 }
 
+let refocus = false; // set by send(); refocus the input once the reply finishes (disabling it dropped focus)
+
 // titleOf returns the known summary for the selection, or "".
 function titleOf(cur) {
   if (cur.sel.startsWith("epic:")) {
@@ -27,6 +29,8 @@ function titleOf(cur) {
     return ev ? ev.Epic.Summary : "";
   }
   for (const g of state.groups) for (const r of g.Rows || []) if (r.Issue && r.Issue.Key === cur.key) return r.Issue.Summary;
+  for (const a of state.attention) if (a.Row.Issue.Key === cur.key) return a.Row.Issue.Summary;
+  for (const r of state.noEpic.rows) if (r.Issue && r.Issue.Key === cur.key) return r.Issue.Summary;
   return "";
 }
 
@@ -101,7 +105,10 @@ function renderControls() {
   ui.send.classList.toggle("is-disabled", busy);
   ui.reset.hidden = !cur;
   ui.input.placeholder = cur ? (running.has(cur.sel) ? "Claude is working\u2026" : "Message " + cur.key + "\u2026") : "";
-  if (wasDisabled && !busy && document.activeElement === ui.input) ui.input.focus();
+  if (wasDisabled && !busy && refocus) {
+    refocus = false;
+    ui.input.focus();
+  }
 }
 
 function renderDirs() {
@@ -172,6 +179,7 @@ async function send() {
   const sel = cur.sel;
   ui.input.value = "";
   append(sel, "user", message);
+  refocus = true;
   running.add(sel);
   renderControls();
   renderLog(); // show the thinking line right away
@@ -204,6 +212,8 @@ async function resetChat() {
   transcripts.delete(cur.sel);
   renderLog();
   loadFolders();
+  ui.reset.blur();
+  syncLayout();
 }
 
 export function onChatEvent(type, d) {

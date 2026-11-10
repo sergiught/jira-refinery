@@ -61,8 +61,9 @@ export function rowNode(r) {
   if (sel) b.setAttribute("aria-current", "true");
   if (!isDraft) b.dataset.key = r.Issue.Key;
   // The group header already says one of priority/size, so the pill shows the other; ungrouped rows show both.
-  const pill = state.groupBy === "priority" ? sizePill(r.Issue.Size) : r.Issue.Priority ? priorityPill(r.Issue.Priority) : null;
-  const pill2 = state.groupBy === "none" ? sizePill(r.Issue.Size) : null;
+  const grouped = state.view === "epics" ? state.groupBy : "none";
+  const pill = grouped === "priority" ? sizePill(r.Issue.Size) : r.Issue.Priority ? priorityPill(r.Issue.Priority) : null;
+  const pill2 = grouped === "none" ? sizePill(r.Issue.Size) : null;
   const l1 = el("span", { class: "trow__l1" });
   const lead = el("span", { class: "trow__lead" });
   if (isDraft) lead.append(el("span", { class: "chip chip--draft" }, [icon("pencil"), document.createTextNode("DRAFT")]));

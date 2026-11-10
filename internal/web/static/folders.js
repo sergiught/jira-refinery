@@ -1,7 +1,7 @@
 import { api } from "./api.js";
 import { el, icon, clear } from "./dom.js";
 
-// Code folders: shared state (/api/folders), the header button, and the dialog.
+// Code folders: shared state (/api/folders) and the dialog.
 let home = "";
 let selection = "";
 let data = { launch: { path: "", ok: false }, board: [], chat: [] };

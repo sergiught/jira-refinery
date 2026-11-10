@@ -116,8 +116,10 @@ subscribe((changed) => {
   if (changed.includes("view")) {
     renderViewSwitch();
     if (state.view === "epics") autoSelectEpic();
-    if (state.view === "noepic") renderNoEpic();
-    else if (state.view === "attention") {
+    if (state.view === "noepic") {
+      renderEpics();
+      renderNoEpic();
+    } else if (state.view === "attention") {
       renderEpics();
       renderAttention();
     } else {
@@ -149,14 +151,26 @@ function autoSelectEpic() {
   if (real.length) set({ epicKey: real.some((e) => e.Epic.Key === lsGet("epicKey")) ? lsGet("epicKey") : real[0].Epic.Key });
 }
 
+// clearStaleTicket drops a selected ticket that no loaded epic, no-epic or attention row contains (e.g. after a board switch).
+function clearStaleTicket() {
+  const k = state.ticketKey;
+  if (!k) return;
+  const has = (rows) => (rows || []).some((r) => r.Issue && r.Issue.Key === k);
+  if (state.groups.some((g) => has(g.Rows)) || has(state.noEpic.rows) || state.attention.some((a) => a.Row.Issue.Key === k)) return;
+  set({ ticketKey: null });
+}
+
 async function reload() {
   await loadInfo();
   loadFolders();
   await loadEpics();
   autoSelectEpic();
   await loadTickets();
-  loadNoEpic().catch((e) => console.warn("no-epic load failed:", e.message));
-  loadAttention().catch((e) => console.warn("attention load failed:", e.message));
+  await Promise.all([
+    loadNoEpic().catch((e) => console.warn("no-epic load failed:", e.message)),
+    loadAttention().catch((e) => console.warn("attention load failed:", e.message)),
+  ]);
+  clearStaleTicket();
   loadSuggestions().catch((e) => console.warn("suggestions load failed:", e.message));
   if (state.draftId || document.querySelector("dialog[open]")) return; // never rebuild an open draft editor or under a dialog
   // Keep the reader's place across the re-render, but only if the same ticket/epic is still selected.
