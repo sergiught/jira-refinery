@@ -18,7 +18,6 @@ import (
 	"github.com/charmbracelet/log"
 
 	"github.com/sergiught/jira-refinery/internal/app"
-	"github.com/sergiught/jira-refinery/internal/build"
 	"github.com/sergiught/jira-refinery/internal/claude"
 	"github.com/sergiught/jira-refinery/internal/config"
 	"github.com/sergiught/jira-refinery/internal/credentials"
@@ -178,7 +177,7 @@ func serve(ctx context.Context, configPath string, port int, noOpen bool) error 
 		}
 	}
 	addr, showKey := startupAddr(actualPort, uiToken, opened)
-	writeStartup(os.Stdout, startupInfo{Version: build.String(), Addr: addr, ShowKey: showKey})
+	writeStartup(os.Stdout, startupInfo{Version: shortVersion(), Addr: addr, ShowKey: showKey})
 
 	go func() {
 		id := pickBoard(st, cfg.DefaultBoard)

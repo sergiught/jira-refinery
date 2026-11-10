@@ -58,7 +58,7 @@ func launchFolder(wd, home string, protected []string) (string, string) {
 	p, err := folders.Validate(wd, home, protected)
 	if err != nil {
 		reason := strings.TrimPrefix(err.Error(), folders.ErrNotAllowed.Error()+": ")
-		return "", fmt.Sprintf("refinery: not using %s as a code folder: %s", wd, reason)
+		return "", fmt.Sprintf("not using %s as a code folder: %s", wd, reason)
 	}
 	return p, ""
 }

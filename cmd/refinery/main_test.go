@@ -99,7 +99,7 @@ func TestLaunchFolder(t *testing.T) {
 	}
 	for name, wd := range map[string]string{"home": home, "data dir": data, "root": "/"} {
 		got, note := launchFolder(wd, home, protected)
-		if got != "" || !strings.HasPrefix(note, "refinery: not using "+wd+" as a code folder: ") {
+		if got != "" || !strings.HasPrefix(note, "not using "+wd+" as a code folder: ") {
 			t.Fatalf("%s: got %q, %q", name, got, note)
 		}
 	}

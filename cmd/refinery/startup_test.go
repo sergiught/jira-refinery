@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+
+	"github.com/sergiught/jira-refinery/internal/build"
 )
 
 func TestWriteStartupNoKey(t *testing.T) {
@@ -47,5 +49,18 @@ func TestStartupAddr(t *testing.T) {
 	addr, show = startupAddr(7812, "tok", false)
 	if addr != "http://127.0.0.1:7812/?key=tok" || !show {
 		t.Errorf("not opened: got %q %v", addr, show)
+	}
+}
+
+func TestShortVersion(t *testing.T) {
+	oldV, oldC := build.Version, build.Commit
+	t.Cleanup(func() { build.Version, build.Commit = oldV, oldC })
+	build.Version, build.Commit = "v1.2.3", "abcdef0"
+	if got := shortVersion(); got != "v1.2.3" {
+		t.Fatalf("release: got %q", got)
+	}
+	build.Version, build.Commit = "dev", "50bd8ce6d8dc"
+	if got := shortVersion(); got != "dev 50bd8ce" {
+		t.Fatalf("dev: got %q", got)
 	}
 }

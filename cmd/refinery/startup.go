@@ -3,8 +3,11 @@ package main
 import (
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+
+	"github.com/sergiught/jira-refinery/internal/build"
 )
 
 type startupInfo struct {
@@ -34,4 +37,19 @@ func writeStartup(w io.Writer, s startupInfo) {
 		_, _ = fmt.Fprintf(w, "  %s\n", dim.Render("This link signs you in — don't share it."))
 	}
 	_, _ = fmt.Fprintf(w, "\n  %s\n\n", dim.Render("Press Ctrl-C to stop."))
+}
+
+// shortVersion is the release version, or the short commit for dev builds.
+func shortVersion() string {
+	v, commit, _ := build.Info()
+	if v == "" || v == "dev" || strings.HasPrefix(v, "v0.0.0-") {
+		if len(commit) > 7 {
+			commit = commit[:7]
+		}
+		if commit != "" {
+			return "dev " + commit
+		}
+		return "dev"
+	}
+	return v
 }
