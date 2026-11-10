@@ -29,7 +29,7 @@ export function renderAttention() {
   p.append(head, body);
   if (!state.attention.length) {
     body.append(state.attentionLoaded
-      ? empty("check-circle", "Nothing needs attention", "No blocked, stuck, not ready or stale tickets.")
+      ? empty("check-circle", "Nothing needs attention", "No ticket is blocked, stuck, not ready or changed since it was assessed.")
       : empty("file", "Loading…"));
     return;
   }
