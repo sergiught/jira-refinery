@@ -101,7 +101,7 @@ function renderControls() {
   ui.send.classList.toggle("is-disabled", busy);
   ui.reset.hidden = !cur;
   ui.input.placeholder = cur ? (running.has(cur.sel) ? "Claude is working\u2026" : "Message " + cur.key + "\u2026") : "";
-  if (wasDisabled && !busy && (document.activeElement === document.body || document.activeElement === ui.input)) ui.input.focus();
+  if (wasDisabled && !busy && document.activeElement === ui.input) ui.input.focus();
 }
 
 function renderDirs() {
