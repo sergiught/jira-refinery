@@ -20,7 +20,7 @@ function items(sel) {
   return transcripts.get(sel);
 }
 
-let refocus = false; // set by send(); refocus the input once the reply finishes (disabling it dropped focus)
+let refocusSel = null; // selection that sent last; its input is refocused once the reply finishes (disabling it dropped focus)
 
 // titleOf returns the known summary for the selection, or "".
 function titleOf(cur) {
@@ -105,8 +105,8 @@ function renderControls() {
   ui.send.classList.toggle("is-disabled", busy);
   ui.reset.hidden = !cur;
   ui.input.placeholder = cur ? (running.has(cur.sel) ? "Claude is working\u2026" : "Message " + cur.key + "\u2026") : "";
-  if (wasDisabled && !busy && refocus) {
-    refocus = false;
+  if (wasDisabled && !busy && cur && cur.sel === refocusSel) {
+    refocusSel = null;
     ui.input.focus();
   }
 }
@@ -179,7 +179,7 @@ async function send() {
   const sel = cur.sel;
   ui.input.value = "";
   append(sel, "user", message);
-  refocus = true;
+  refocusSel = sel;
   running.add(sel);
   renderControls();
   renderLog(); // show the thinking line right away
