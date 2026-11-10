@@ -81,6 +81,10 @@ function sectionHead(title, extra, ic) {
 }
 
 function renderOverview() {
+  if (state.view === "attention") {
+    showEmpty("file", "Nothing selected", "Pick a ticket that needs attention.");
+    return;
+  }
   const ev = state.view === "noepic" ? null : state.epics.find((e) => e.Epic.Key === state.epicKey);
   if (!ev) {
     showEmpty("file", "Nothing selected", "Epic summaries, ticket assessments and proposed edits appear here.");

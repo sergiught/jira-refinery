@@ -17,8 +17,8 @@ function lsSet(k, v) {
 const ratio = parseFloat(lsGet("dividerRatio"));
 
 export const state = {
-  view: lsGet("view") === "noepic" ? "noepic" : "epics",
-  noEpic: { rows: [], loaded: false },
+  view: ["noepic", "attention"].includes(lsGet("view")) ? lsGet("view") : "epics",
+  noEpic: { rows: [], loaded: false }, attention: [], attentionLoaded: false,
   ticked: new Set(),
   neFilter: "",
   neSort: ["priority", "type"].includes(lsGet("neSort")) ? lsGet("neSort") : "created",
@@ -30,7 +30,6 @@ export const state = {
   draftId: null,
   groupBy: ["none", "priority", "size", "status", "assignee"].includes(lsGet("groupBy")) ? lsGet("groupBy") : "none",
   search: "",
-  weakOnly: lsGet("weakOnly") === "1",
   summaryOpen: lsGet("summaryOpen") === "1",
   dividerRatio: ratio > 0.1 && ratio < 0.9 ? ratio : 0.6,
   epics: [],
@@ -55,7 +54,6 @@ export function set(patch) {
   if (changed.includes("neSort")) lsSet("neSort", state.neSort);
   if (changed.includes("groupBy")) lsSet("groupBy", state.groupBy);
   if (changed.includes("summaryOpen")) lsSet("summaryOpen", state.summaryOpen ? "1" : "0");
-  if (changed.includes("weakOnly")) lsSet("weakOnly", state.weakOnly ? "1" : "0");
   if (changed.includes("dividerRatio")) lsSet("dividerRatio", String(state.dividerRatio));
   subs.forEach((f) => f(changed));
 }

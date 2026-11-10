@@ -115,7 +115,7 @@ export function renderEpics() {
     for (const s of skeleton()) list.append(s);
     list.append(el("p", { class: "epic__tail", text: "Loading board…" }));
   }
-  const select = (key) => set({ epicKey: key, ticketKey: null, draftId: null });
+  const select = (key) => set({ view: "epics", epicKey: key, ticketKey: null, draftId: null });
   for (const ev of real) {
     const key = ev.Epic.Key;
     const sel = key === state.epicKey;

@@ -1,6 +1,7 @@
 import { api, events } from "./api.js";
 import { state, set, subscribe, hooks, lsGet } from "./state.js";
 import { loadEpics, renderEpics } from "./epics.js";
+import { loadAttention, renderAttention } from "./attention.js";
 import { loadNoEpic, renderNoEpic, renderViewSwitch } from "./noepic.js";
 import { loadTickets, renderTickets, moveSelection } from "./tickets.js";
 import { renderDetail, onDetailEvent, resetStandup } from "./detail.js";
@@ -109,13 +110,17 @@ function setupKeys() {
 }
 
 subscribe((changed) => {
-  if (changed.includes("epicKey") || changed.includes("groupBy") || changed.includes("weakOnly")) {
+  if (changed.includes("epicKey") || changed.includes("groupBy")) {
     guarded(loadTickets);
   }
   if (changed.includes("view")) {
     renderViewSwitch();
+    if (state.view === "epics") autoSelectEpic();
     if (state.view === "noepic") renderNoEpic();
-    else {
+    else if (state.view === "attention") {
+      renderEpics();
+      renderAttention();
+    } else {
       renderEpics();
       renderTickets();
     }
@@ -127,6 +132,7 @@ subscribe((changed) => {
   if (changed.includes("ticketKey") || changed.includes("draftId")) {
     renderTickets();
     if (state.view === "noepic") renderNoEpic();
+    if (state.view === "attention") renderAttention();
     guarded(renderDetail);
   } else if (changed.includes("epicKey")) {
     guarded(renderDetail);
@@ -136,16 +142,21 @@ subscribe((changed) => {
   }
 });
 
+// autoSelectEpic picks the stored epic (if still on the board) or the first real one when the epics view has none.
+function autoSelectEpic() {
+  if (state.view !== "epics" || state.epicKey) return;
+  const real = state.epics.filter((e) => e.Epic.Key !== "_orphans");
+  if (real.length) set({ epicKey: real.some((e) => e.Epic.Key === lsGet("epicKey")) ? lsGet("epicKey") : real[0].Epic.Key });
+}
+
 async function reload() {
   await loadInfo();
   loadFolders();
   await loadEpics();
-  if (state.view === "epics" && !state.epicKey) {
-    const real = state.epics.filter((e) => e.Epic.Key !== "_orphans");
-    if (real.length) set({ epicKey: real.some((e) => e.Epic.Key === lsGet("epicKey")) ? lsGet("epicKey") : real[0].Epic.Key });
-  }
+  autoSelectEpic();
   await loadTickets();
   loadNoEpic().catch((e) => console.warn("no-epic load failed:", e.message));
+  loadAttention().catch((e) => console.warn("attention load failed:", e.message));
   loadSuggestions().catch((e) => console.warn("suggestions load failed:", e.message));
   if (state.draftId || document.querySelector("dialog[open]")) return; // never rebuild an open draft editor or under a dialog
   // Keep the reader's place across the re-render, but only if the same ticket/epic is still selected.
@@ -187,7 +198,10 @@ async function main() {
   setupKeys();
   renderViewSwitch();
   if (state.view === "noepic") renderNoEpic();
-  else {
+  else if (state.view === "attention") {
+    renderEpics();
+    renderAttention();
+  } else {
     renderEpics();
     renderTickets();
   }
@@ -200,9 +214,12 @@ async function main() {
       if (type.startsWith("draft.")) {
         guarded(loadTickets);
         loadNoEpic().catch(() => {});
+        if (type === "draft.pushed") loadAttention().catch(() => {});
       }
+      if (type === "edit.pushed" || (type === "assess.progress" && data.state === "done")) loadAttention().catch(() => {});
       if (type === "noepic.changed") {
         loadNoEpic().catch(() => {});
+        loadAttention().catch(() => {});
         loadEpics().catch(() => {});
       }
       onDetailEvent(type, data);

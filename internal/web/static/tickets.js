@@ -16,7 +16,7 @@ export async function loadTickets() {
   }
   const my = ++seq;
   const key = state.epicKey;
-  const q = "group=" + encodeURIComponent(state.groupBy) + (state.weakOnly ? "&weak=1" : "");
+  const q = "group=" + encodeURIComponent(state.groupBy);
   // Stats are best-effort: a failure only hides the numbers, never the list.
   const statsReq = key === "_orphans" ? Promise.resolve(null) : api.get("/api/epics/" + encodeURIComponent(key) + "/stats").catch((e) => (console.warn("epic stats failed:", e.message), null));
   const [g, st] = await Promise.all([api.get("/api/epics/" + encodeURIComponent(key) + "/tickets?" + q), statsReq]);
@@ -54,7 +54,7 @@ export function typeIcon(issueType, extra) {
   return icon(TYPE_ICONS.includes(slug) ? slug : "task", "ty" + (extra ? " " + extra : ""), issueType || "Task");
 }
 
-function rowNode(r) {
+export function rowNode(r) {
   const isDraft = r.DraftID !== 0 && r.DraftID != null;
   const sel = isDraft ? r.DraftID === state.draftId : r.Issue.Key === state.ticketKey;
   const b = el("button", { class: "trow" + (isDraft ? " trow--draft" : "") + (sel ? " trow--sel" : ""), attrs: { type: "button" } });
@@ -261,12 +261,12 @@ function fillBody(body) {
   }
   if (body.children.length === (sum ? 1 : 0)) {
     if (state.search.trim()) body.append(empty("search", "No tickets match", "Nothing matches \u201c" + state.search.trim() + "\u201d."));
-    else body.append(empty("file", "No tickets", state.weakOnly ? "Nothing is weak in this epic." : ""));
+    else body.append(empty("file", "No tickets", ""));
   }
 }
 
 export function renderTickets() {
-  if (state.view === "noepic") return;
+  if (state.view !== "epics") return;
   const prev = document.getElementById("ticket-scroll");
   const prevTop = prev ? prev.scrollTop : 0;
   const hadFocus = document.activeElement && document.activeElement.id === "ticket-search";
@@ -297,15 +297,12 @@ export function renderTickets() {
     btn.addEventListener("click", () => set({ groupBy: v }));
     seg.append(btn);
   }
-  const weak = el("input", { attrs: { type: "checkbox" } });
-  weak.checked = state.weakOnly;
-  weak.addEventListener("change", () => set({ weakOnly: weak.checked }));
   const search = el("input", { class: "tsearch", attrs: { type: "search", id: "ticket-search", placeholder: "Filter tickets", "aria-label": "Filter tickets" } });
   search.value = state.search;
   const tools = el("div", { class: "tools" }, [
     el("div", { class: "seg2" }, [document.createTextNode("Group by"), seg]),
   ]);
-  const searchRow = el("div", { class: "tsearch__row" }, [search, el("label", { class: "toggle" }, [weak, document.createTextNode("Weak only")])]);
+  const searchRow = el("div", { class: "tsearch__row" }, [search]);
   p.append(head, tools, searchRow);
   const body = el("div", { class: "col__body", attrs: { id: "ticket-scroll" } });
   fillBody(body);
@@ -327,12 +324,11 @@ export function renderTickets() {
 
 export function moveSelection(delta) {
   if (state.view === "noepic") return;
-  const keys = [];
-  for (const g of filteredGroups()) for (const r of g.Rows || []) if (!r.DraftID) keys.push(r.Issue.Key);
+  const keys = [...document.querySelectorAll("#ticket-scroll .trow[data-key]")].map((n) => n.dataset.key);
   if (!keys.length) return;
   const i = keys.indexOf(state.ticketKey);
   const n = i < 0 ? (delta > 0 ? 0 : keys.length - 1) : Math.min(keys.length - 1, Math.max(0, i + delta));
   set({ ticketKey: keys[n], draftId: null });
-  const node = pane().querySelector('.trow[data-key="' + CSS.escape(keys[n]) + '"]');
+  const node = document.querySelector('#ticket-scroll .trow[data-key="' + CSS.escape(keys[n]) + '"]');
   if (node) node.scrollIntoView({ block: "nearest" });
 }

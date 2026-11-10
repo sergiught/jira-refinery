@@ -68,7 +68,7 @@ export function tick(keys, on) {
   refreshList();
 }
 
-// renderViewSwitch draws the Epics (N) | No epic (N) control in the header.
+// renderViewSwitch draws the Epics (N) | No epic (N) | Attention (N) control in the header.
 export function renderViewSwitch() {
   const host = document.getElementById("view-switch");
   if (!host) return;
@@ -76,7 +76,7 @@ export function renderViewSwitch() {
   const n = state.noEpic.rows.filter((r) => !isDraft(r)).length;
   const e = state.epics.filter((x) => x.Epic.Key !== "_orphans").length;
   const epicsLabel = state.epicsLoaded ? "Epics (" + e + ")" : "Epics";
-  for (const [v, label] of [["epics", epicsLabel], ["noepic", state.noEpic.error ? "No epic" : "No epic (" + n + ")"]]) {
+  for (const [v, label] of [["epics", epicsLabel], ["noepic", state.noEpic.error ? "No epic" : "No epic (" + n + ")"], ["attention", state.attentionLoaded ? "Attention (" + state.attention.length + ")" : "Attention"]]) {
     const b = el("button", { text: label, attrs: { type: "button", "aria-pressed": String(state.view === v) } });
     b.addEventListener("click", () => set({ view: v, ticketKey: null, draftId: null }));
     host.append(b);

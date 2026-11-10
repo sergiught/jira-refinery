@@ -11,7 +11,7 @@ let ui = null; // {ctx, dirs, log, input, reset, send}
 
 export function currentSelection() {
   if (state.ticketKey) return { sel: "ticket:" + state.ticketKey, key: state.ticketKey };
-  if (state.view !== "noepic" && state.epicKey && state.epicKey !== "_orphans") return { sel: "epic:" + state.epicKey, key: state.epicKey };
+  if (state.view === "epics" && state.epicKey && state.epicKey !== "_orphans") return { sel: "epic:" + state.epicKey, key: state.epicKey };
   return null;
 }
 
