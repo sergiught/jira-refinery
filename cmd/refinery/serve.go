@@ -18,6 +18,7 @@ import (
 	"github.com/charmbracelet/log"
 
 	"github.com/sergiught/jira-refinery/internal/app"
+	"github.com/sergiught/jira-refinery/internal/build"
 	"github.com/sergiught/jira-refinery/internal/claude"
 	"github.com/sergiught/jira-refinery/internal/config"
 	"github.com/sergiught/jira-refinery/internal/credentials"
@@ -168,13 +169,16 @@ func serve(ctx context.Context, configPath string, port int, noOpen bool) error 
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ln) }()
 
-	url := fmt.Sprintf("http://127.0.0.1:%d/?key=%s", actualPort, uiToken)
-	fmt.Printf("refinery: %s\n", url)
+	opened := false
 	if !noOpen {
-		if err := openBrowser(url); err != nil {
+		if err := openBrowser(fmt.Sprintf("http://127.0.0.1:%d/?key=%s", actualPort, uiToken)); err != nil {
 			log.Warn("could not open browser", "err", err)
+		} else {
+			opened = true
 		}
 	}
+	addr, showKey := startupAddr(actualPort, uiToken, opened)
+	writeStartup(os.Stdout, startupInfo{Version: build.String(), Addr: addr, ShowKey: showKey})
 
 	go func() {
 		id := pickBoard(st, cfg.DefaultBoard)
@@ -183,7 +187,10 @@ func serve(ctx context.Context, configPath string, port int, noOpen bool) error 
 		}
 		if err := svc.OpenBoard(baseCtx, id); err != nil {
 			log.Error("open board failed", "board", id, "err", err)
+			return
 		}
+		epics, _ := svc.Epics()
+		log.Info("board loaded", "board", id, "epics", len(epics))
 	}()
 
 	var serr error
@@ -193,6 +200,7 @@ func serve(ctx context.Context, configPath string, port int, noOpen bool) error 
 		serr = fmt.Errorf("server stopped: %w", err)
 	}
 
+	log.Info("shutting down")
 	cancelBase() // SSE handlers exit
 	svc.Close()  // cancels Claude runs
 	shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

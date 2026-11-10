@@ -43,7 +43,7 @@ func (s *server) index(files http.Handler) http.HandlerFunc {
 		// A key in the URL is always exchanged for the cookie and stripped.
 		if k := r.URL.Query().Get("key"); k != "" || !s.hasCookie(r) {
 			if !s.keyOK(k) {
-				http.Error(w, "Open the URL printed in the terminal.", http.StatusUnauthorized)
+				http.Error(w, "Open refinery from the browser it launched, or restart with --no-open to print a sign-in link.", http.StatusUnauthorized)
 				return
 			}
 			http.SetCookie(w, &http.Cookie{Name: cookieName, Value: s.token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})

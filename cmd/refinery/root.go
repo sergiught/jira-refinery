@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 
 	"github.com/charmbracelet/log"
 	"github.com/spf13/cobra"
@@ -79,6 +80,7 @@ func newRootCmd() *cobra.Command {
 }
 
 func execute() int {
+	log.SetDefault(log.NewWithOptions(os.Stderr, log.Options{ReportTimestamp: true, TimeFormat: "15:04:05"}))
 	if err := newRootCmd().ExecuteContext(context.Background()); err != nil {
 		log.Error(err)
 		return 1

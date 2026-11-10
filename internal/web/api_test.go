@@ -110,7 +110,7 @@ func TestAuthCookieFlow(t *testing.T) {
 		t.Fatalf("no cookie: %d", resp.StatusCode)
 	}
 	resp, body := e.do(t, "GET", "/", "", withoutCookie)
-	if resp.StatusCode != 401 || strings.TrimSpace(body) != "Open the URL printed in the terminal." {
+	if resp.StatusCode != 401 || strings.TrimSpace(body) != "Open refinery from the browser it launched, or restart with --no-open to print a sign-in link." {
 		t.Fatalf("body = %q", body)
 	}
 	if resp, _ := e.do(t, "GET", "/api/epics", "", withoutCookie); resp.StatusCode != 401 {
