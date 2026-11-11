@@ -80,7 +80,7 @@ function sectionHead(title, extra, ic) {
   return h;
 }
 
-function assessButton(e, label) {
+function epicAssessButton(e, label) {
   const b = el("button", { class: "btn btn--primary", attrs: { type: "button", id: "assess-epic" } }, [icon(assessing(e.Key) ? "spin" : "sparkle"), text(assessing(e.Key) ? "Assessing\u2026" : label)]);
   if (assessing(e.Key)) b.disabled = true;
   else b.addEventListener("click", () => hooks.assessEpic && hooks.assessEpic(e.Key));
@@ -123,7 +123,7 @@ function renderOverview() {
   }
   const body = el("div", { class: "dbody" });
   if (orphan) {
-    body.append(el("p", { class: "none", text: "These drafts are not linked to an epic on the loaded board." }));
+    body.append(el("p", { class: "none", text: "These drafts are not linked to an epic on the loaded board." }), sectionHead("Health"), healthCard(h));
   } else {
     const sd = ev.Standup;
     const standup = [sectionHead("Standup", sd ? "\u00b7 generated " + relTime(sd.CreatedAt) : "", "sparkle"), standupCard(e.Key, sd)];
@@ -133,7 +133,7 @@ function renderOverview() {
         el("div", { class: "card assess-cta" }, [
           el("h3", { text: "Not assessed yet" }),
           el("p", { text: "Claude reads the epic and its " + (h.Total || 0) + " tickets, grades each one and writes a summary. Nothing is written to JIRA." }),
-          assessButton(e, "Assess"),
+          epicAssessButton(e, "Assess"),
         ]),
         sectionHead("Health"),
         healthCard(h),
@@ -142,7 +142,7 @@ function renderOverview() {
         stats,
       );
     } else {
-      const actions = el("div", { class: "actions" }, [assessButton(e, "Re-assess")]);
+      const actions = el("div", { class: "actions" }, [epicAssessButton(e, "Re-assess")]);
       if (h.Assessed > 0 && (h.Assessed < h.Total || h.Stale)) {
         const r = el("button", { class: "btn", attrs: { type: "button", id: "assess-resume" } }, [icon("refresh"), text("Resume (only missing/changed)")]);
         if (assessing(e.Key)) r.disabled = true;
