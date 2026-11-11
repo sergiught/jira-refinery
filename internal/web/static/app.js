@@ -284,6 +284,7 @@ async function main() {
       resetStandup();
       loadAssessStatus().catch(() => {});
       loadSuggestStatus().catch(() => {});
+      if (state.noEpic.loading) loadNoEpic().catch(() => {});
     },
   );
   await waitForBoard();
