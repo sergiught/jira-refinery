@@ -210,22 +210,22 @@ func (c *converter) inlines(parent ast.Node, marks []node) []node {
 				add(n)
 			}
 		case *ast.Link:
-			m := node{Type: "link", Attrs: map[string]any{"href": string(v.Destination)}}
-			for _, n := range c.inlines(ch, with(m)) {
+			lm := linkMarks(string(v.Destination), with, marks)
+			for _, n := range c.inlines(ch, lm) {
 				add(n)
 			}
 		case *ast.Image:
-			m := node{Type: "link", Attrs: map[string]any{"href": string(v.Destination)}}
-			kids := c.inlines(ch, with(m))
+			lm := linkMarks(string(v.Destination), with, marks)
+			kids := c.inlines(ch, lm)
 			if len(kids) == 0 {
-				kids = []node{{Type: "text", Text: string(v.Destination), Marks: with(m)}}
+				kids = []node{{Type: "text", Text: string(v.Destination), Marks: lm}}
 			}
 			for _, n := range kids {
 				add(n)
 			}
 		case *ast.AutoLink:
 			u := string(v.URL(c.src))
-			add(node{Type: "text", Text: string(v.Label(c.src)), Marks: with(node{Type: "link", Attrs: map[string]any{"href": u}})})
+			add(node{Type: "text", Text: string(v.Label(c.src)), Marks: linkMarks(u, with, marks)})
 		case *ast.RawHTML:
 			var sb strings.Builder
 			for i := 0; i < v.Segments.Len(); i++ {
@@ -298,4 +298,18 @@ func decode(b []byte) string {
 
 func isPunct(c byte) bool {
 	return c > 32 && c < 127 && (c < '0' || c > '9') && (c < 'a' || c > 'z') && (c < 'A' || c > 'Z')
+}
+
+// safeHref reports whether u uses a scheme that is safe to store as a link.
+func safeHref(u string) bool {
+	u = strings.ToLower(strings.TrimSpace(u))
+	return strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "mailto:")
+}
+
+// linkMarks adds a link mark for href, or none when the scheme is unsafe.
+func linkMarks(href string, with func(node) []node, marks []node) []node {
+	if !safeHref(href) {
+		return marks
+	}
+	return with(node{Type: "link", Attrs: map[string]any{"href": href}})
 }

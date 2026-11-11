@@ -934,3 +934,12 @@ func TestTicketRowsCarryHasEdit(t *testing.T) {
 		t.Fatalf("%d %s", resp.StatusCode, body)
 	}
 }
+
+func TestTicketKeyRouteRejectsBadKey(t *testing.T) {
+	e := setup(t)
+	for _, p := range []string{"/api/tickets/..%2Fx", "/api/tickets/abc"} {
+		if resp, _ := e.do(t, "GET", p, ""); resp.StatusCode != 400 {
+			t.Errorf("%s = %d, want 400", p, resp.StatusCode)
+		}
+	}
+}

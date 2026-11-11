@@ -159,6 +159,8 @@ func serve(ctx context.Context, configPath string, port int, noOpen bool) error 
 	srv := &http.Server{
 		Handler:           web.NewServer(svc, hub, uiToken, actualPort, mcpserver.Handler(svc, mcpToken)),
 		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    64 << 10,
 		BaseContext:       func(net.Listener) context.Context { return baseCtx },
 	}
 

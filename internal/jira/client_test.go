@@ -408,3 +408,19 @@ func TestSizeFieldCandidates(t *testing.T) {
 		t.Errorf("kinds = %+v", got)
 	}
 }
+
+func TestClientDoesNotFollowRedirects(t *testing.T) {
+	hit := false
+	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hit = true }))
+	defer target.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL, http.StatusFound)
+	}))
+	defer srv.Close()
+	if err := New(srv.URL, testEmail, testToken, nil).Myself(context.Background()); err == nil {
+		t.Error("want error for 302")
+	}
+	if hit {
+		t.Error("redirect target was fetched")
+	}
+}
