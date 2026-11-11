@@ -133,7 +133,7 @@ func TestAuthCookieFlow(t *testing.T) {
 		t.Fatalf("cookie = %+v", ck)
 	}
 	resp, body = e.do(t, "GET", "/", "")
-	if resp.StatusCode != 200 || !strings.Contains(body, `<div id="app">`) {
+	if resp.StatusCode != 200 || !strings.Contains(body, `<div id="app"`) {
 		t.Fatalf("with cookie: %d %q", resp.StatusCode, body)
 	}
 	if strings.Contains(body, "<script>") {
