@@ -482,7 +482,7 @@ button { cursor: pointer; }
 .chat__err .ic{margin-top:2px}
 .chat__err code{font:550 12px var(--font-mono);background:var(--bg-raised);border:1px solid var(--bad-border);border-radius:5px;padding:0 5px}
 .chat__in{flex:none;padding:10px 14px 12px;border-top:1px solid var(--border);display:flex;flex-direction:row;align-items:flex-end;gap:8px;background:var(--bg-pane)}
-.chat__in .textarea{flex:1;min-width:0;height:40px;font:400 13.5px/20px var(--font-ui);border-radius:12px;padding:10px 14px}
+.chat__in .textarea{flex:1;min-width:0;height:56px;font:400 13.5px/20px var(--font-ui);border-radius:12px;padding:10px 14px}
 .suggest{display:flex;gap:6px;flex-wrap:wrap}
 .suggest button{height:28px;padding:0 12px;border:1px solid var(--border);border-radius:var(--r-full);background:var(--bg-raised);color:var(--text-2);font:550 12px/1 var(--font-ui);box-shadow:var(--shadow-1)}
 .suggest button:hover{background:var(--accent-tint);border-color:var(--accent-ring);color:var(--accent-text)}

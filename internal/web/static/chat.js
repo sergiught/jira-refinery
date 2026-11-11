@@ -140,7 +140,7 @@ export function resetRunning() {
   if (ui) renderControls();
 }
 
-// syncLayout opens the chat pane when the selection has a transcript or the input has focus, else collapses it to the strip.
+// syncLayout hides the chat pane when nothing is selected, opens it when the selection has a transcript or the input has focus or text, else collapses it to the one-row strip.
 function syncLayout() {
   const cur = currentSelection();
   const right = document.getElementById("right-pane");
@@ -253,7 +253,7 @@ export function initChat() {
   const sendBtn = el("button", { class: "btn btn--accent btn--sm", attrs: { type: "button" } }, [document.createTextNode("Send"), icon("enter")]);
   sendBtn.addEventListener("click", send);
   input.rows = 1;
-  sendBtn.title = "Enter send \u00b7 Shift+Enter new line";
+  sendBtn.title = "Enter to send \u00b7 Shift+Enter for a new line";
   clear(pane()).append(
     el("div", { class: "chat__head" }, [ctx, el("span", { class: "chat__sp" }), reset]),
     dirs,
