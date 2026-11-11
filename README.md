@@ -31,6 +31,8 @@ curl -fsSLo refinery https://github.com/sergiught/jira-refinery/releases/latest/
 chmod +x refinery
 ```
 
+On macOS, clear the quarantine flag before the first run: `xattr -d com.apple.quarantine ./refinery`.
+
 To verify the download, fetch `checksums.txt` and its signature bundle from the same release, then check the signature, the checksum and the build provenance:
 
 ```sh
@@ -46,6 +48,8 @@ cosign verify-blob --bundle checksums.txt.cosign.bundle \
 sha256sum -c checksums.txt --ignore-missing   # macOS: shasum -a 256 -c checksums.txt --ignore-missing
 gh attestation verify refinery_Linux_x86_64 --repo sergiught/jira-refinery
 ```
+
+Windows is not supported (the Claude child process uses Unix process groups).
 
 Then put `refinery` on your `PATH`. Generate shell completions with `refinery completion <bash|zsh|fish>`.
 
@@ -99,6 +103,9 @@ Credentials are never stored in the config file. `refinery auth login` checks th
 - Each run generates a random UI key. The key appears only in the printed URL and is exchanged for a separate per-run random value in a `HttpOnly`, `SameSite=Strict` cookie named per port (`refinery-<port>`); API calls without that cookie are rejected.
 - Claude runs headless with only `Read`, `Grep`, `Glob` and refinery's own MCP tools, in `dontAsk` permission mode, with a fixed empty working directory.
 - Claude is denied reading refinery's config and data folders, common secret locations under your home folder (such as `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config` and `~/.claude`), and `/proc`.
+- Claude is also denied files that commonly hold secrets inside the code folders you attach (such as `.env`, `*.pem`, `*.key`, `id_rsa*`, `.npmrc` and `.netrc`).
+- The MCP tools only act on tickets of the current board and refuse to overwrite a pending edit.
+- A Claude run is stopped after 15 minutes, and its whole process group is killed.
 - Claude reaches refinery over a local MCP endpoint protected by a random per-run bearer token. The MCP config holding it is written with mode `0600` in a private temporary directory, so the token is not in the command line. The MCP tools only create local drafts and proposals; they do not write to JIRA.
 - The environment passed to `claude` omits every variable whose name starts with `JIRA_` or `ATLASSIAN_`, and any variable whose value contains the resolved API token.
 - Nothing is written to JIRA until you push a draft or an edit in the UI.
