@@ -13,8 +13,10 @@ jobs:
   analysis:
     name: Scorecard analysis
     runs-on: ubuntu-latest
-    # Only run on the default branch of the upstream repository.
-    if: github.event.repository.default_branch == github.ref_name || github.event_name == 'pull_request'
+    # Only run on the default branch of the upstream repository. Skipped while
+    # the repository is private: publishing results and code-scanning uploads
+    # need a public repository.
+    if: ${{ !github.event.repository.private && (github.event.repository.default_branch == github.ref_name || github.event_name == 'pull_request') }}
     permissions:
       security-events: write
       id-token: write
