@@ -68,16 +68,23 @@ export function tick(keys, on) {
   refreshList();
 }
 
-// renderViewSwitch draws the Epics (N) | No epic (N) | Attention (N) control in the header.
+// renderViewSwitch draws the Epics | No epic | Attention tabs in the header. The count
+// rides in its own pill; a null count means the number isn't known yet.
 export function renderViewSwitch() {
   const host = document.getElementById("view-switch");
   if (!host) return;
   clear(host);
   const n = state.noEpic.rows.filter((r) => !isDraft(r)).length;
   const e = state.epics.filter((x) => x.Epic.Key !== "_orphans").length;
-  const epicsLabel = state.epicsLoaded ? "Epics (" + e + ")" : "Epics";
-  for (const [v, label] of [["epics", epicsLabel], ["noepic", state.noEpic.error ? "No epic" : "No epic (" + n + ")"], ["attention", state.attentionLoaded ? "Attention (" + state.attention.length + ")" : "Attention"]]) {
-    const b = el("button", { text: label, attrs: { type: "button", "aria-pressed": String(state.view === v) } });
+  for (const [v, label, count] of [
+    ["epics", "Epics", state.epicsLoaded ? e : null],
+    ["noepic", "No epic", state.noEpic.error ? null : n],
+    ["attention", "Attention", state.attentionLoaded ? state.attention.length : null],
+  ]) {
+    const b = el("button", { attrs: { type: "button", "aria-pressed": String(state.view === v) } }, [
+      el("span", { text: label }),
+      count == null ? null : el("span", { class: "tabs__n", text: String(count) }),
+    ]);
     b.addEventListener("click", () => set({ view: v, ticketKey: null, draftId: null }));
     host.append(b);
   }

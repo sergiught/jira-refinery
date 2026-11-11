@@ -7,14 +7,18 @@
 <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
-<div id="app">
+<div id="app" inert>
 <div class="app">
 <header class="hdr">
-  <div class="hdr__brand"><span class="hdr__mark"><i class="ic ic-sparkle" aria-hidden="true"></i></span>Refinery</div>
-  <div id="view-switch" class="seg2__g" role="group" aria-label="View"></div>
-  <div class="hdr__sp"></div>
-  <label class="select"><span class="select__l">Board</span><select id="board-picker" aria-label="Board"></select><i class="ic ic-chev-down" aria-hidden="true"></i></label>
-  <button id="refresh" class="btn" type="button"><i class="ic ic-refresh" aria-hidden="true"></i>Refresh</button>
+  <div class="hdr__r1">
+    <div class="hdr__brand"><span class="hdr__mark"><i class="ic ic-sparkle" aria-hidden="true"></i></span>Refinery</div>
+    <div class="hdr__sp"></div>
+    <label class="select"><span class="select__l">Board</span><select id="board-picker" aria-label="Board"></select><i class="ic ic-chev-down" aria-hidden="true"></i></label>
+    <button id="refresh" class="btn" type="button"><i class="ic ic-refresh" aria-hidden="true"></i>Refresh</button>
+  </div>
+  <div class="hdr__r2">
+    <div id="view-switch" class="tabs" role="group" aria-label="View"></div>
+  </div>
 </header>
 <div id="auth-banner" class="banner banner--danger" role="alert" hidden>
   <i class="ic ic-alert" aria-hidden="true"></i>
@@ -28,7 +32,7 @@
 </div>
 <main class="cols">
   <section id="epics-pane" class="col col--rail" aria-label="Epics"></section>
-  <section id="tickets-pane" class="col" aria-label="Tickets"></section>
+  <section id="tickets-pane" class="col col--mid" aria-label="Tickets"></section>
   <section id="right-pane" class="col right" aria-label="Selection detail and chat">
     <div id="detail-pane" class="detail"></div>
     <button id="divider" class="divider" type="button" aria-label="Resize chat pane. Drag, or use the up and down arrow keys."></button>
@@ -42,6 +46,12 @@
   <div id="toast" class="toast" role="status" hidden><i id="toast-ic" class="ic ic-check-circle" aria-hidden="true"></i><span id="toast-msg"></span></div>
 </div>
 </div>
+</div>
+<div id="loader" class="loader" role="status" aria-live="polite">
+  <div class="loader__box">
+    <div class="loader__brand"><span class="hdr__mark"><i class="ic ic-sparkle" aria-hidden="true"></i></span>Refinery</div>
+    <p class="loader__msg"><i class="ic ic-spin" aria-hidden="true"></i>Loading your board from JIRA…</p>
+  </div>
 </div>
 <script type="module" src="/static/app.js"></script>
 </body>

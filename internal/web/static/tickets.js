@@ -216,7 +216,7 @@ function fillBody(body) {
     const stuck = g.Rows.filter((r) => r.Stuck).length;
     if (stuck) grp.append(el("span", { class: "grp__bad", text: stuck + " stuck" }));
     if (state.groupBy !== "none") body.append(grp);
-    const list = el("div", { class: "col__list" });
+    const list = el("div", { class: "col__list col__list--rows" });
     for (const r of g.Rows) list.append(rowNode(r));
     body.append(list);
   }

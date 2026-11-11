@@ -54,7 +54,7 @@ export function renderAttention() {
       body.append(el("div", { class: "grp" }, r.EpicKey
         ? [el("span", { class: "key", text: r.EpicKey }), el("span", { class: "grp__t", text: r.EpicSummary || "" })]
         : [el("span", { class: "grp__t", text: "No epic" })]));
-      list = el("div", { class: "col__list" });
+      list = el("div", { class: "col__list col__list--rows" });
       lists.set(r.EpicKey, list);
       body.append(list);
     }

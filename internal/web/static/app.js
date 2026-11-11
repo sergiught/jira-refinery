@@ -204,6 +204,29 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && Date.now() - lastRefresh > 5 * 60 * 1000) refreshNow();
 });
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// waitForBoard holds the startup loader while the server is still fetching the board from JIRA,
+// for at most 30s; after that the shell shows and board.loaded re-renders it when the fetch lands.
+async function waitForBoard() {
+  const until = Date.now() + 30_000;
+  try {
+    while (Date.now() < until && (await api.get("/api/loading")).loading) await sleep(400);
+  } catch (e) {
+    console.warn("loading check failed:", e.message); // reload surfaces the real error
+  }
+}
+
+// hideLoader removes the startup loader, fading it only if it had become visible.
+function hideLoader() {
+  $("app").inert = false;
+  const l = $("loader");
+  if (!l) return;
+  if (getComputedStyle(l).opacity === "0") return l.remove();
+  l.classList.add("loader--done");
+  l.addEventListener("animationend", () => l.remove(), { once: true });
+}
+
 async function main() {
   $("board-picker").addEventListener("change", (e) => guarded(() => api.post("/api/board", { id: Number(e.target.value) })));
   $("error-dismiss").addEventListener("click", () => showError(""));
@@ -249,7 +272,8 @@ async function main() {
       loadSuggestStatus().catch(() => {});
     },
   );
+  await waitForBoard();
   await guarded(reload);
 }
 
-main();
+main().finally(hideLoader); // a throw anywhere in startup must not leave the loader covering the app
