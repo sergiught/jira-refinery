@@ -504,3 +504,21 @@ func TestInsertEditRefusesExisting(t *testing.T) {
 		t.Fatalf("%+v %v", got, err)
 	}
 }
+
+func TestEditKeys(t *testing.T) {
+	s := open(t)
+	keys, err := s.EditKeys()
+	if err != nil || keys == nil || len(keys) != 0 {
+		t.Fatalf("%v %v", keys, err)
+	}
+	now := time.Now().UTC()
+	for _, k := range []string{"A-1", "A-2"} {
+		if err := s.SaveEdit(ProposedEdit{IssueKey: k, Proposed: EditFields{Summary: sp("x")}, BaseUpdated: now, CreatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keys, err = s.EditKeys()
+	if err != nil || len(keys) != 2 || !keys["A-1"] || !keys["A-2"] {
+		t.Fatalf("%v %v", keys, err)
+	}
+}

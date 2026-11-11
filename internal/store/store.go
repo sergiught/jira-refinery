@@ -381,6 +381,24 @@ func (s *Store) InsertEdit(e ProposedEdit) error {
 	return err
 }
 
+// EditKeys returns the set of issue keys that have a pending edit.
+func (s *Store) EditKeys() (map[string]bool, error) {
+	rows, err := s.db.Query(`SELECT issue_key FROM edits`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]bool{}
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			return nil, err
+		}
+		out[k] = true
+	}
+	return out, rows.Err()
+}
+
 // Edit returns nil, nil if none exists.
 func (s *Store) Edit(issueKey string) (*ProposedEdit, error) {
 	e := ProposedEdit{IssueKey: issueKey}
