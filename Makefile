@@ -78,7 +78,7 @@ clean: ## Remove build output
 check: format-check lint test audit secrets ## Run every local quality gate
 
 format-check: $(GOFUMPT) ## Fail if any file needs gofumpt formatting
-	@$(GOFUMPT) -l . | tee /dev/stderr | test -z "$$(cat)"
+	@out=$$($(GOFUMPT) -l .) || exit 1; if [ -n "$$out" ]; then printf '%s\n' "$$out" >&2; exit 1; fi
 
 tools: $(GOLANGCI_LINT) $(GOVULNCHECK) $(GOFUMPT) $(GITLEAKS) ## Install the pinned dev tools
 
