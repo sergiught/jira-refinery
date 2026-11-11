@@ -35,7 +35,7 @@ checksum:
   name_template: 'checksums.txt'
 
 sboms:
-  - artifacts: archive
+  - artifacts: binary
 
 # Keyless cosign signature bundle of checksums.txt (Sigstore, using the release
 # job's OIDC identity); skipped in snapshot builds.

@@ -19,7 +19,7 @@ Releases are automated by [release-please](https://github.com/googleapis/release
 - The four plain binaries: `refinery_Linux_x86_64`, `refinery_Linux_arm64`, `refinery_Darwin_x86_64`, `refinery_Darwin_arm64`.
 - `checksums.txt`: SHA-256 of every binary.
 - `checksums.txt.cosign.bundle`: keyless cosign signature of `checksums.txt` (Sigstore, signed by the release workflow's identity).
-- `*.sbom.json`: a Syft SBOM per binary.
+- `refinery_<version>_<os>_<arch>.sbom.json` (`{{ .Binary }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}.sbom.json`, e.g. `refinery_0.1.0_linux_amd64.sbom.json`): a Syft SBOM per binary.
 - A GitHub build-provenance attestation for every binary, listed in `checksums.txt`.
 
 The README tells users how to verify a download against these.
