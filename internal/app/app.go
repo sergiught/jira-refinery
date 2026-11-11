@@ -181,7 +181,7 @@ func (s *Service) loadProgress(boardID int, stage, state string, count int, t ti
 // stageErr turns a deadline error into a message naming the stage; other
 // errors go through wrap.
 func (s *Service) stageErr(ctx context.Context, stage string, boardID int, err error) error {
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+	if ctx.Err() == context.DeadlineExceeded {
 		log.Error("board load timed out", "board", boardID, "stage", stage, "after", loadTimeout)
 		return fmt.Errorf("board load timed out during %s after %s", stage, loadTimeout)
 	}
@@ -290,7 +290,7 @@ func (s *Service) loadNoEpic(ctx context.Context, boardID int, seq uint64, scope
 	is, trunc, err := s.jira.NoEpic(ctx, scope, jira.NoEpicLimit)
 	var apiErr *jira.APIError
 	if errors.As(err, &apiErr) && apiErr.Status == 400 && scope != projectScope {
-		log.Warn("board filter rejected, scoping by project", "board", boardID, "err", err)
+		log.Warn("board filter unavailable, scoping by project", "board", boardID, "err", err)
 		is, trunc, err = s.jira.NoEpic(ctx, projectScope, jira.NoEpicLimit)
 	}
 	if ctx.Err() == context.Canceled {
@@ -298,7 +298,7 @@ func (s *Service) loadNoEpic(ctx context.Context, boardID int, seq uint64, scope
 	}
 	switch {
 	case err == nil:
-	case errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded):
+	case ctx.Err() == context.DeadlineExceeded:
 		log.Error("board load timed out", "board", boardID, "stage", "noepic", "after", loadTimeout)
 		is, trunc, err = nil, false, errors.New(noEpicTimeoutMsg)
 	default:
@@ -328,7 +328,7 @@ func (s *Service) NoEpicStatus() (pending, truncated bool) {
 const doneWindow = 90 * 24 * time.Hour
 
 // loadTimings derives timings for started children (done ones only when
-// recently updated). Only an auth failure is returned; anything else is logged
+// recently updated). Only an auth failure or a cancelled or expired ctx is returned; anything else is logged
 // and leaves the timings empty.
 func (s *Service) loadTimings(ctx context.Context, children map[string][]jira.Issue) (map[string]board.Timing, error) {
 	timings := map[string]board.Timing{}
@@ -347,7 +347,7 @@ func (s *Service) loadTimings(ctx context.Context, children map[string][]jira.Is
 	}
 	hist, err := s.jira.StatusHistory(ctx, eligible)
 	if err != nil {
-		if errors.Is(err, jira.ErrUnauthorized) {
+		if errors.Is(err, jira.ErrUnauthorized) || ctx.Err() != nil {
 			return nil, err
 		}
 		log.Warn("status history unavailable", "err", err)

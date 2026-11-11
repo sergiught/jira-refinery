@@ -891,6 +891,30 @@ func TestBoardSwitchDiscardsPendingNoEpic(t *testing.T) {
 	}
 }
 
+// Both guards are in play: the refresh cancels the first stage-2 context (the
+// Canceled short-circuit) and bumps loadSeq (the seq comparison) for the same board.
+func TestRefreshWhilePendingDiscardsStaleNoEpic(t *testing.T) {
+	e := setup(t)
+	e.fake.Mutate(func() { e.fake.NoEpicGate = make(chan struct{}) })
+	if err := e.svc.OpenBoard(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	e.fake.Mutate(func() {
+		close(e.fake.NoEpicGate)
+		e.fake.NoEpicGate = nil
+	})
+	e.waitNoEpic(t)
+	if pending, _ := e.svc.NoEpicStatus(); pending {
+		t.Error("still pending")
+	}
+	if rows, err := e.svc.NoEpicRows(); err != nil || len(rows) != 6 {
+		t.Errorf("rows = %d, err %v, want 6", len(rows), err)
+	}
+}
+
 func TestRefreshKeepsNoEpicRows(t *testing.T) {
 	e := setup(t)
 	e.open(t)
@@ -929,6 +953,30 @@ func TestLoadStage1Deadline(t *testing.T) {
 	}
 	if e.svc.Loading() {
 		t.Error("Loading() still true after a timed-out load")
+	}
+}
+
+func TestLoadStage1DeadlineDuringTimings(t *testing.T) {
+	old := loadTimeout
+	loadTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { loadTimeout = old })
+	e := setup(t)
+	e.fake.Mutate(func() { e.fake.TimingsGate = make(chan struct{}) })
+	t.Cleanup(func() {
+		e.fake.Mutate(func() {
+			close(e.fake.TimingsGate)
+			e.fake.TimingsGate = nil
+		})
+	})
+	err := e.svc.OpenBoard(context.Background(), 1)
+	if err == nil || !strings.Contains(err.Error(), "timed out during timings") {
+		t.Fatalf("err = %v", err)
+	}
+	if e.svc.Loading() {
+		t.Error("Loading() still true after a timed-out load")
+	}
+	if e.svc.CurrentBoard() != 0 {
+		t.Errorf("board = %d, want 0", e.svc.CurrentBoard())
 	}
 }
 

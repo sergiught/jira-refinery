@@ -104,6 +104,8 @@ type Fake struct {
 	// until closed or the request context ends.
 	NoEpicGate chan struct{}
 	EpicsGate  chan struct{}
+	// TimingsGate, when non-nil, blocks changelog requests the same way.
+	TimingsGate chan struct{}
 	// FailFilterJQL makes every "filter = N" no-epic search answer 400, as if the filter were not visible.
 	FailFilterJQL bool
 	MetaPageSize  int // page size for createmeta endpoints (default 2)
@@ -623,7 +625,27 @@ func (f *Fake) linksJSON(i *FakeIssue) []map[string]any {
 	return links
 }
 
+// waitTimingsGate blocks while TimingsGate is set; it reports false when the
+// request context ended first.
+func (f *Fake) waitTimingsGate(r *http.Request) bool {
+	f.mu.Lock()
+	gate := f.TimingsGate
+	f.mu.Unlock()
+	if gate == nil {
+		return true
+	}
+	select {
+	case <-gate:
+		return true
+	case <-r.Context().Done():
+		return false
+	}
+}
+
 func (f *Fake) handleBulkChangelog(w http.ResponseWriter, r *http.Request) {
+	if !f.waitTimingsGate(r) {
+		return
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.failBulk != 0 {
@@ -684,6 +706,9 @@ func (f *Fake) handleBulkChangelog(w http.ResponseWriter, r *http.Request) {
 }
 
 func (f *Fake) handleChangelog(w http.ResponseWriter, r *http.Request) {
+	if !f.waitTimingsGate(r) {
+		return
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	i, ok := f.Issues[r.PathValue("key")]
