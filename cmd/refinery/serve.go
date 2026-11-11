@@ -150,7 +150,7 @@ func serve(ctx context.Context, configPath string, port int, noOpen bool) error 
 		Dir:           workspace,
 		Model:         cfg.ClaudeModel,
 		MCPConfig:     mcpConfig,
-		DenyReadPaths: denyReadPaths(cfgPath, storePath, home),
+		DenyReadPaths: denyReadPaths(cfgPath, storePath, rt, home),
 		Env:           childEnv(os.Environ(), creds.Token),
 	})
 
