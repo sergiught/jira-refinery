@@ -383,6 +383,9 @@ func (s *Service) AssessNoEpic(keys []string) error {
 		}
 	}
 	if len(todo) == 0 {
+		if pending, _ := s.NoEpicStatus(); pending && len(all) == 0 {
+			return errNoEpicPending
+		}
 		return fmt.Errorf("%w: no cached no-epic tickets in selection", ErrValidation)
 	}
 	s.asyncMu.Lock()

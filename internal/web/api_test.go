@@ -90,6 +90,12 @@ func (e *env) open(t *testing.T) {
 	if err := e.svc.OpenBoard(context.Background(), 1); err != nil {
 		t.Fatal(err)
 	}
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if pending, _ := e.svc.NoEpicStatus(); !pending {
+			return
+		}
+	}
+	t.Fatal("no-epic stage did not finish")
 }
 
 var noRedirect = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}

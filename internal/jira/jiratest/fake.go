@@ -99,8 +99,14 @@ type Fake struct {
 	Priorities  []string
 	IssueTypes  []FakeIssueType
 	// CreateGate, when non-nil, blocks POST /rest/api/3/issue until it is closed or receives.
-	CreateGate   chan struct{}
-	MetaPageSize int // page size for createmeta endpoints (default 2)
+	CreateGate chan struct{}
+	// NoEpicGate and EpicsGate, when non-nil, block no-epic and epics searches
+	// until closed or the request context ends.
+	NoEpicGate chan struct{}
+	EpicsGate  chan struct{}
+	// FailFilterJQL makes every "filter = N" no-epic search answer 400, as if the filter were not visible.
+	FailFilterJQL bool
+	MetaPageSize  int // page size for createmeta endpoints (default 2)
 	// BulkPageSize caps the status changes per bulkfetch page (0 = unlimited).
 	BulkPageSize int
 	// BulkEpochMillis makes bulkfetch return "created" as epoch milliseconds.
@@ -466,6 +472,26 @@ func (f *Fake) handleSearch(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, 400, map[string]any{"errorMessages": []string{"bad body"}})
 		return
+	}
+	f.mu.Lock()
+	var gate chan struct{}
+	if epicsJQL.MatchString(req.JQL) {
+		gate = f.EpicsGate
+	} else if m := noEpicJQL.FindStringSubmatch(req.JQL); m != nil {
+		gate = f.NoEpicGate
+		if m[2] != "" && f.FailFilterJQL {
+			f.mu.Unlock()
+			writeJSON(w, 400, map[string]any{"errorMessages": []string{"filter does not exist or you do not have permission"}})
+			return
+		}
+	}
+	f.mu.Unlock()
+	if gate != nil {
+		select {
+		case <-gate:
+		case <-r.Context().Done():
+			return
+		}
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()

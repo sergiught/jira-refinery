@@ -1,9 +1,11 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -51,6 +53,31 @@ func (e *env) open(t *testing.T) {
 	if err := e.svc.OpenBoard(context.Background(), 1); err != nil {
 		t.Fatal(err)
 	}
+	e.waitNoEpic(t)
+}
+
+// waitNoEpic blocks until the no-epic stage of the current load has landed.
+func (e *env) waitNoEpic(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if pending, _ := e.svc.NoEpicStatus(); !pending {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("no-epic stage did not finish")
+}
+
+// noEpicJQLs returns the JQL of every recorded no-epic search.
+func (e *env) noEpicJQLs() []string {
+	var out []string
+	for _, r := range e.fake.Requests() {
+		if r.Method == "POST" && r.Path == "/rest/api/3/search/jql" && bytes.Contains(r.Body, []byte("parent is EMPTY")) {
+			out = append(out, string(r.Body))
+		}
+	}
+	return out
 }
 
 func str(s string) *string { return &s }
@@ -694,11 +721,240 @@ func TestLoadSurvivesNoEpicFailure(t *testing.T) {
 	}
 }
 
-func TestLoadFailsOnNoEpicUnauthorized(t *testing.T) {
+func TestLoadNoEpicUnauthorizedKeepsBoard(t *testing.T) {
 	e := setup(t)
+	ch, cancel := e.hub.Subscribe()
+	defer cancel()
 	e.fake.FailJQL = map[string]int{"parent is EMPTY": 401}
+	e.open(t)
+	if _, err := e.svc.NoEpicRows(); !errors.Is(err, jira.ErrUnauthorized) {
+		t.Errorf("NoEpicRows err = %v, want ErrUnauthorized", err)
+	}
+	waitEvent(t, ch, "jira.auth_error")
+}
+
+func TestLoadIsTwoStage(t *testing.T) {
+	e := setup(t)
+	ch, cancel := e.hub.Subscribe()
+	defer cancel()
+	if err := e.svc.OpenBoard(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+	if e.svc.Loading() {
+		t.Fatal("Loading() true after OpenBoard returned")
+	}
+	seen := map[string]bool{}
+	for {
+		d := waitEvent(t, ch, "load.progress").Data.(map[string]any)
+		seen[d["stage"].(string)+":"+d["state"].(string)] = true
+		if d["stage"] == "timings" && d["state"] == "done" {
+			break
+		}
+	}
+	for _, want := range []string{"projects:start", "projects:done", "epics:start", "epics:done", "children:start", "children:done", "timings:start", "timings:done"} {
+		if !seen[want] {
+			t.Errorf("missing progress %s", want)
+		}
+	}
+	waitEvent(t, ch, "board.loaded")
+	if ev := waitEvent(t, ch, "noepic.changed"); ev.Data.(map[string]any)["boardId"] != 1 {
+		t.Errorf("noepic.changed data = %v", ev.Data)
+	}
+	e.waitNoEpic(t)
+	rows, err := e.svc.NoEpicRows()
+	if err != nil || len(rows) != 6 {
+		t.Fatalf("rows = %d, err %v", len(rows), err)
+	}
+	if pending, truncated := e.svc.NoEpicStatus(); pending || truncated {
+		t.Errorf("status = %v, %v", pending, truncated)
+	}
+}
+
+func TestLoadNoEpicUsesBoardFilter(t *testing.T) {
+	e := setup(t)
+	e.fake.Mutate(func() { e.fake.Boards[0].FilterID = 10001 })
+	e.fake.ResetRequests()
+	e.open(t)
+	got := e.noEpicJQLs()
+	if len(got) != 1 || !strings.Contains(got[0], `"jql":"filter = 10001 AND`) {
+		t.Fatalf("no-epic searches = %q", got)
+	}
+	if rows, err := e.svc.NoEpicRows(); err != nil || len(rows) != 6 {
+		t.Fatalf("rows = %d, err %v", len(rows), err)
+	}
+}
+
+func TestLoadNoEpicRetriesProjectScopeOn400(t *testing.T) {
+	e := setup(t)
+	e.fake.Mutate(func() {
+		e.fake.Boards[0].FilterID = 10001
+		e.fake.FailFilterJQL = true
+	})
+	e.fake.ResetRequests()
+	e.open(t)
+	got := e.noEpicJQLs()
+	if len(got) != 2 || !strings.Contains(got[0], `"jql":"filter = 10001 AND`) ||
+		!strings.Contains(got[1], `"jql":"project in (PAY) AND`) {
+		t.Fatalf("no-epic searches = %q", got)
+	}
+	if rows, err := e.svc.NoEpicRows(); err != nil || len(rows) != 6 {
+		t.Fatalf("rows = %d, err %v", len(rows), err)
+	}
+}
+
+func TestLoadNoEpicFallsBackWithoutConfiguration(t *testing.T) {
+	e := setup(t)
+	e.fake.ResetRequests()
+	e.open(t)
+	got := e.noEpicJQLs()
+	if len(got) != 1 || !strings.Contains(got[0], `"jql":"project in (PAY) AND`) {
+		t.Errorf("no-epic searches = %q, want one project-scoped search", got)
+	}
+}
+
+func TestLoadNoEpicTruncated(t *testing.T) {
+	e := setup(t)
+	e.fake.Mutate(func() {
+		for i := range jira.NoEpicLimit + 5 {
+			key := fmt.Sprintf("PAY-%d", 5000+i)
+			e.fake.Issues[key] = &jiratest.FakeIssue{Key: key, Summary: key, IssueType: "Task", Status: "To Do", StatusCategory: "new", ProjectKey: "PAY", Created: time.Now().Add(time.Duration(i) * time.Second)}
+		}
+	})
+	e.open(t)
+	rows, err := e.svc.NoEpicRows()
+	if err != nil || len(rows) != jira.NoEpicLimit {
+		t.Fatalf("rows = %d, err %v, want %d", len(rows), err, jira.NoEpicLimit)
+	}
+	if _, truncated := e.svc.NoEpicStatus(); !truncated {
+		t.Error("truncated = false")
+	}
+}
+
+func TestBoardSwitchDiscardsPendingNoEpic(t *testing.T) {
+	e := setup(t)
+	e.fake.Mutate(func() {
+		e.fake.Boards = append(e.fake.Boards, jiratest.FakeBoard{ID: 2, Name: "Other", Type: "scrum"})
+		e.fake.BoardProjects[2] = []string{"PAY"}
+		e.fake.NoEpicGate = make(chan struct{})
+	})
+	if err := e.svc.OpenBoard(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.OpenBoard(context.Background(), 2); err != nil {
+		t.Fatal(err)
+	}
+	e.fake.Mutate(func() {
+		close(e.fake.NoEpicGate)
+		e.fake.NoEpicGate = nil
+	})
+	e.waitNoEpic(t)
+	if got := e.svc.CurrentBoard(); got != 2 {
+		t.Errorf("CurrentBoard = %d", got)
+	}
+	if rows, err := e.svc.NoEpicRows(); err != nil || len(rows) != 6 {
+		t.Errorf("rows = %d, err %v", len(rows), err)
+	}
+}
+
+func TestRefreshKeepsNoEpicRows(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	e.fake.Mutate(func() { e.fake.NoEpicGate = make(chan struct{}) })
+	if err := e.svc.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if pending, _ := e.svc.NoEpicStatus(); !pending {
+		t.Error("not pending during refresh")
+	}
+	if rows, err := e.svc.NoEpicRows(); err != nil || len(rows) != 6 {
+		t.Errorf("rows = %d, err %v, want 6 kept", len(rows), err)
+	}
+	e.fake.Mutate(func() {
+		close(e.fake.NoEpicGate)
+		e.fake.NoEpicGate = nil
+	})
+	e.waitNoEpic(t)
+}
+
+func TestLoadStage1Deadline(t *testing.T) {
+	old := loadTimeout
+	loadTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { loadTimeout = old })
+	e := setup(t)
+	e.fake.Mutate(func() { e.fake.EpicsGate = make(chan struct{}) })
+	t.Cleanup(func() {
+		e.fake.Mutate(func() {
+			close(e.fake.EpicsGate)
+			e.fake.EpicsGate = nil
+		})
+	})
 	err := e.svc.OpenBoard(context.Background(), 1)
-	if !errors.Is(err, jira.ErrUnauthorized) {
-		t.Errorf("err = %v, want ErrUnauthorized", err)
+	if err == nil || !strings.Contains(err.Error(), "timed out during epics") {
+		t.Fatalf("err = %v", err)
+	}
+	if e.svc.Loading() {
+		t.Error("Loading() still true after a timed-out load")
+	}
+}
+
+func TestLoadStage2Deadline(t *testing.T) {
+	old := loadTimeout
+	loadTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { loadTimeout = old })
+	e := setup(t)
+	e.fake.Mutate(func() { e.fake.NoEpicGate = make(chan struct{}) })
+	t.Cleanup(func() {
+		e.fake.Mutate(func() {
+			close(e.fake.NoEpicGate)
+			e.fake.NoEpicGate = nil
+		})
+	})
+	if err := e.svc.OpenBoard(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+	e.waitNoEpic(t)
+	_, err := e.svc.NoEpicRows()
+	if err == nil || !strings.Contains(err.Error(), "timed out after 2m; the board is loaded without the no-epic list") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestSuggestGroupsWhilePending(t *testing.T) {
+	e := setup(t)
+	e.fake.Mutate(func() { e.fake.NoEpicGate = make(chan struct{}) })
+	t.Cleanup(func() {
+		e.fake.Mutate(func() {
+			close(e.fake.NoEpicGate)
+			e.fake.NoEpicGate = nil
+		})
+	})
+	if err := e.svc.OpenBoard(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+	e.svc.SetRunner(&fakeRunner{})
+	err := e.svc.SuggestGroups([]string{"PAY-17"})
+	if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "still loading") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestCloseCancelsPendingNoEpic(t *testing.T) {
+	e := setup(t)
+	e.fake.Mutate(func() { e.fake.NoEpicGate = make(chan struct{}) })
+	t.Cleanup(func() {
+		e.fake.Mutate(func() {
+			close(e.fake.NoEpicGate)
+			e.fake.NoEpicGate = nil
+		})
+	})
+	if err := e.svc.OpenBoard(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { e.svc.Close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Close did not return with stage 2 pending")
 	}
 }
