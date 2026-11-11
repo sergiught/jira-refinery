@@ -47,7 +47,7 @@ func TestPushEditReassessesEpic(t *testing.T) {
 	e := withRunner(t, fr)
 	ctx := context.Background()
 	assessAllCurrent(t, e, "PAY-3")
-	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{Summary: str("Renamed")}); err != nil {
+	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{Summary: str("Renamed")}, true); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.svc.PushEdit(ctx, "PAY-12", PushOpts{}); err != nil {
@@ -90,7 +90,7 @@ func TestFailedPushDoesNotAssess(t *testing.T) {
 	fr := &fakeRunner{}
 	e := withRunner(t, fr)
 	ctx := context.Background()
-	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{Summary: str("Renamed")}); err != nil {
+	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{Summary: str("Renamed")}, true); err != nil {
 		t.Fatal(err)
 	}
 	e.fake.Mutate(func() { e.fake.Issues["PAY-12"].Updated = e.fake.Issues["PAY-12"].Updated.Add(time.Hour) })
@@ -118,7 +118,7 @@ func TestPushIgnoresAssessBusy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer close(release)
-	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{Summary: str("Renamed")}); err != nil {
+	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{Summary: str("Renamed")}, true); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.svc.PushEdit(ctx, "PAY-12", PushOpts{}); err != nil {

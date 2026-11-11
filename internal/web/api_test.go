@@ -314,7 +314,7 @@ func TestPushEditStaleReturns409Code(t *testing.T) {
 	e := setup(t)
 	e.open(t)
 	s := "Renamed"
-	if err := e.svc.ProposeEdit(context.Background(), "PAY-12", store.EditFields{Summary: &s}); err != nil {
+	if err := e.svc.ProposeEdit(context.Background(), "PAY-12", store.EditFields{Summary: &s}, true); err != nil {
 		t.Fatal(err)
 	}
 	e.fake.Mutate(func() { e.fake.Issues["PAY-12"].Updated = e.fake.Issues["PAY-12"].Updated.Add(time.Hour) })
@@ -335,7 +335,7 @@ func TestPushEditLossyReturns409WithUnsupported(t *testing.T) {
 	})
 	e.open(t)
 	md := "new body"
-	if err := e.svc.ProposeEdit(context.Background(), "PAY-12", store.EditFields{DescriptionMD: &md}); err != nil {
+	if err := e.svc.ProposeEdit(context.Background(), "PAY-12", store.EditFields{DescriptionMD: &md}, true); err != nil {
 		t.Fatal(err)
 	}
 	resp, body := e.do(t, "POST", "/api/edits/PAY-12/push", `{}`)
@@ -655,7 +655,7 @@ func TestProposeEditAPIKeepsPending(t *testing.T) {
 	e := setup(t)
 	e.open(t)
 	sum := "Renamed"
-	if err := e.svc.ProposeEdit(context.Background(), "PAY-12", store.EditFields{Summary: &sum}); err != nil {
+	if err := e.svc.ProposeEdit(context.Background(), "PAY-12", store.EditFields{Summary: &sum}, true); err != nil {
 		t.Fatal(err)
 	}
 	if resp, body := e.do(t, "POST", "/api/edits/PAY-12", `{"description_md":"Shorter."}`); resp.StatusCode != 200 {

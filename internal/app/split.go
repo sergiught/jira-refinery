@@ -116,7 +116,7 @@ func (s *Service) ProposeDescription(ctx context.Context, key, md string) error 
 		return err
 	}
 	if e == nil {
-		return s.ProposeEdit(ctx, key, store.EditFields{DescriptionMD: &md})
+		return s.ProposeEdit(ctx, key, store.EditFields{DescriptionMD: &md}, true)
 	}
 	e.Proposed.DescriptionMD = &md
 	if err := s.store.SaveEdit(*e); err != nil {

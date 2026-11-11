@@ -214,14 +214,12 @@ func newServer(svc *app.Service) *mcp.Server {
 			if err := checkLens(deref(in.Summary), deref(in.DescriptionMD)); err != nil {
 				return nil, editOut{}, err
 			}
-			if ed, err := svc.Edit(in.TicketKey); err != nil {
-				return nil, editOut{}, err
-			} else if ed != nil {
-				return nil, editOut{}, errEditExists
-			}
 			err := svc.ProposeEdit(ctx, in.TicketKey, store.EditFields{
 				Summary: in.Summary, DescriptionMD: in.DescriptionMD, Priority: in.Priority, Size: in.Size,
-			})
+			}, false)
+			if errors.Is(err, store.ErrEditExists) {
+				return nil, editOut{}, errEditExists
+			}
 			return nil, editOut{OK: err == nil}, err
 		})
 	return s

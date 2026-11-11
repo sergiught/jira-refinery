@@ -121,7 +121,7 @@ func (s *Service) DeleteDraft(id int64) error {
 }
 
 // ProposeEdit reads the issue live (bypassing the ticket cache) to record the base.
-func (s *Service) ProposeEdit(ctx context.Context, key string, f store.EditFields) error {
+func (s *Service) ProposeEdit(ctx context.Context, key string, f store.EditFields, replace bool) error {
 	if f.Summary != nil && strings.TrimSpace(*f.Summary) == "" {
 		return errSummaryRequired
 	}
@@ -156,7 +156,11 @@ func (s *Service) ProposeEdit(ctx context.Context, key string, f store.EditField
 		Base:        store.EditFields{Summary: &sum, DescriptionMD: &md, Priority: &pri, Size: &size},
 		BaseUpdated: d.Updated, CreatedAt: time.Now(),
 	}
-	if err := s.store.SaveEdit(e); err != nil {
+	save := s.store.InsertEdit
+	if replace {
+		save = s.store.SaveEdit
+	}
+	if err := save(e); err != nil {
 		return err
 	}
 	s.publish("edit.proposed", map[string]any{"key": key})

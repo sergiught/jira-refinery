@@ -2,10 +2,12 @@ package mcpserver
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -313,6 +315,46 @@ func TestProposeEditRefusesWhenPendingEditExists(t *testing.T) {
 	ed, _ := e.st.Edit("PAY-12")
 	if ed == nil || ed.Proposed.Summary == nil || *ed.Proposed.Summary != "First" {
 		t.Fatalf("%+v", ed)
+	}
+}
+
+func TestProposeEditConcurrentOnlyOneWins(t *testing.T) {
+	e := setupOpen(t)
+	const n = 8
+	sessions := make([]*mcp.ClientSession, n)
+	for i := range sessions {
+		sessions[i] = e.connect(t)
+	}
+	results := make([]*mcp.CallToolResult, n)
+	errs := make([]error, n)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			results[i], errs[i] = sessions[i].CallTool(context.Background(), &mcp.CallToolParams{
+				Name:      "propose_edit",
+				Arguments: map[string]any{"ticket_key": "PAY-12", "summary": fmt.Sprintf("Summary %d", i)},
+			})
+		}()
+	}
+	wg.Wait()
+	wins := 0
+	for i, res := range results {
+		if errs[i] != nil {
+			t.Fatal(errs[i])
+		}
+		if !res.IsError {
+			wins++
+		} else if !strings.Contains(text(res), "pending edit already exists") {
+			t.Errorf("unexpected error: %s", text(res))
+		}
+	}
+	if wins != 1 {
+		t.Fatalf("wins=%d, want 1", wins)
+	}
+	if ed, _ := e.st.Edit("PAY-12"); ed == nil {
+		t.Fatal("no edit stored")
 	}
 }
 
