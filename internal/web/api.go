@@ -113,6 +113,9 @@ func (s *server) routes(mux *http.ServeMux) {
 		}
 		return 200, map[string]any{"home": s.svc.Home(), "board": s.svc.CurrentBoard(), "boards": boards}, nil
 	}))
+	mux.HandleFunc("GET /api/loading", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		return 200, map[string]bool{"loading": s.svc.Loading()}, nil
+	}))
 	mux.HandleFunc("POST /api/board", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
 		var in struct {
 			ID int `json:"id"`

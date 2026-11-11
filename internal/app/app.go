@@ -50,8 +50,9 @@ type Service struct {
 	home      string
 	protected []string // dirs Claude must never be given
 
-	mu sync.Mutex
-	c  cache
+	mu      sync.Mutex
+	c       cache
+	loading int // board loads in progress, guarded by mu
 
 	runner ClaudeRunner // guarded by mu
 
@@ -137,8 +138,31 @@ func (s *Service) CurrentBoard() int {
 	return s.c.boardID
 }
 
+// Busy marks a board load as in progress until the returned func is called.
+func (s *Service) Busy() (done func()) {
+	s.mu.Lock()
+	s.loading++
+	s.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			s.mu.Lock()
+			s.loading--
+			s.mu.Unlock()
+		})
+	}
+}
+
+// Loading reports whether a board load is in progress.
+func (s *Service) Loading() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.loading > 0
+}
+
 // load fetches everything without holding the lock, then swaps the cache.
 func (s *Service) load(ctx context.Context, boardID int) error {
+	defer s.Busy()()
 	projects, err := s.jira.BoardProjects(ctx, boardID)
 	if err != nil {
 		return s.wrap(err)

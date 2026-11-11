@@ -179,7 +179,11 @@ func serve(ctx context.Context, configPath string, port int, noOpen bool) error 
 	addr, showKey := startupAddr(actualPort, uiToken, opened)
 	writeStartup(os.Stdout, startupInfo{Version: shortVersion(), Addr: addr, ShowKey: showKey})
 
+	// Marked busy before the goroutine starts, so the UI's first /api/loading
+	// can never land before the load is counted.
+	loaded := svc.Busy()
 	go func() {
+		defer loaded()
 		id := pickBoard(st, cfg.DefaultBoard)
 		if id == 0 {
 			return

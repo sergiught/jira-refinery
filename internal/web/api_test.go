@@ -844,3 +844,26 @@ func TestAttentionRoute(t *testing.T) {
 		t.Fatalf("rows: %s", body)
 	}
 }
+
+func TestLoadingReportsBoardLoadInProgress(t *testing.T) {
+	e := setup(t)
+	get := func() string {
+		t.Helper()
+		resp, body := e.do(t, "GET", "/api/loading", "")
+		if resp.StatusCode != 200 {
+			t.Fatalf("status %d: %s", resp.StatusCode, body)
+		}
+		return strings.TrimSpace(body)
+	}
+	if got := get(); got != `{"loading":false}` {
+		t.Fatalf("idle: %s", got)
+	}
+	done := e.svc.Busy()
+	if got := get(); got != `{"loading":true}` {
+		t.Fatalf("busy: %s", got)
+	}
+	done()
+	if got := get(); got != `{"loading":false}` {
+		t.Fatalf("after done: %s", got)
+	}
+}
