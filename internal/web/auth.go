@@ -5,15 +5,13 @@ import (
 	"net/http"
 )
 
-const cookieName = "refinery"
-
 func (s *server) keyOK(v string) bool {
 	return s.token != "" && subtle.ConstantTimeCompare([]byte(v), []byte(s.token)) == 1
 }
 
 func (s *server) hasCookie(r *http.Request) bool {
-	c, err := r.Cookie(cookieName)
-	return err == nil && s.keyOK(c.Value)
+	c, err := r.Cookie(s.cookieName)
+	return err == nil && subtle.ConstantTimeCompare([]byte(c.Value), []byte(s.cookieVal)) == 1
 }
 
 // guard applies the DNS-rebinding, cross-origin and cookie checks.
@@ -46,7 +44,7 @@ func (s *server) index(files http.Handler) http.HandlerFunc {
 				http.Error(w, "Open refinery from the browser it launched, or restart with --no-open to print a sign-in link.", http.StatusUnauthorized)
 				return
 			}
-			http.SetCookie(w, &http.Cookie{Name: cookieName, Value: s.token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+			http.SetCookie(w, &http.Cookie{Name: s.cookieName, Value: s.cookieVal, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
 			http.Redirect(w, r, "/", http.StatusFound)
 			return
 		}

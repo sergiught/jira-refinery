@@ -157,7 +157,7 @@ func serve(ctx context.Context, configPath string, port int, noOpen bool) error 
 	baseCtx, cancelBase := context.WithCancel(context.Background())
 	defer cancelBase()
 	srv := &http.Server{
-		Handler:           web.NewServer(svc, hub, uiToken, mcpserver.Handler(svc, mcpToken)),
+		Handler:           web.NewServer(svc, hub, uiToken, actualPort, mcpserver.Handler(svc, mcpToken)),
 		ReadHeaderTimeout: 10 * time.Second,
 		BaseContext:       func(net.Listener) context.Context { return baseCtx },
 	}
