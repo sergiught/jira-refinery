@@ -143,7 +143,7 @@ func TestProposeDescriptionMerges(t *testing.T) {
 	e := setup(t)
 	e.open(t)
 	ctx := context.Background()
-	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{Summary: str("Renamed")}); err != nil {
+	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{Summary: str("Renamed")}, true); err != nil {
 		t.Fatal(err)
 	}
 	before, _ := e.st.Edit("PAY-12")

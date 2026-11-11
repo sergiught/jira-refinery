@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -95,6 +96,26 @@ func h(f func(w http.ResponseWriter, r *http.Request) (status int, out any, err 
 	}
 }
 
+var issueKeyRe = regexp.MustCompile(`^[A-Z][A-Z0-9_]+-[0-9]+$`)
+
+var errBadKey = badRequestError{"invalid ticket key"}
+
+func pathKey(r *http.Request) (string, error) {
+	k := r.PathValue("key")
+	if !issueKeyRe.MatchString(k) {
+		return "", errBadKey
+	}
+	return k, nil
+}
+
+// epicPathKey is pathKey that also accepts the _orphans pseudo-epic.
+func epicPathKey(r *http.Request) (string, error) {
+	if k := r.PathValue("key"); k == app.OrphansKey {
+		return k, nil
+	}
+	return pathKey(r)
+}
+
 func pathID(r *http.Request) (int64, error) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
@@ -133,19 +154,35 @@ func (s *server) routes(mux *http.ServeMux) {
 		return 200, v, err
 	}))
 	mux.HandleFunc("GET /api/epics/{key}/tickets", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		key, err := epicPathKey(r)
+		if err != nil {
+			return 0, nil, err
+		}
 		q := r.URL.Query()
-		v, err := s.svc.Tickets(r.PathValue("key"), q.Get("group"), q.Get("weak") == "1")
+		v, err := s.svc.Tickets(key, q.Get("group"), q.Get("weak") == "1")
 		return 200, v, err
 	}))
 	mux.HandleFunc("GET /api/epics/{key}/stats", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
-		v, err := s.svc.EpicStats(r.PathValue("key"))
+		key, err := epicPathKey(r)
+		if err != nil {
+			return 0, nil, err
+		}
+		v, err := s.svc.EpicStats(key)
 		return 200, v, err
 	}))
 	mux.HandleFunc("POST /api/epics/{key}/standup", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
-		return 202, nil, s.svc.GenerateStandup(r.PathValue("key"))
+		key, err := pathKey(r)
+		if err != nil {
+			return 0, nil, err
+		}
+		return 202, nil, s.svc.GenerateStandup(key)
 	}))
 	mux.HandleFunc("GET /api/tickets/{key}", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
-		v, err := s.svc.Ticket(r.Context(), r.PathValue("key"))
+		key, err := pathKey(r)
+		if err != nil {
+			return 0, nil, err
+		}
+		v, err := s.svc.Ticket(r.Context(), key)
 		return 200, v, err
 	}))
 	mux.HandleFunc("GET /api/meta", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
@@ -214,6 +251,10 @@ func (s *server) routes(mux *http.ServeMux) {
 	}))
 
 	mux.HandleFunc("POST /api/edits/{key}", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		key, err := pathKey(r)
+		if err != nil {
+			return 0, nil, err
+		}
 		var in struct {
 			DescriptionMD string `json:"description_md"`
 		}
@@ -223,12 +264,20 @@ func (s *server) routes(mux *http.ServeMux) {
 		if strings.TrimSpace(in.DescriptionMD) == "" {
 			return 0, nil, badRequestError{"description_md must not be empty"}
 		}
-		return 200, nil, s.svc.ProposeDescription(r.Context(), r.PathValue("key"), in.DescriptionMD)
+		return 200, nil, s.svc.ProposeDescription(r.Context(), key, in.DescriptionMD)
 	}))
 	mux.HandleFunc("DELETE /api/edits/{key}", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
-		return 200, nil, s.svc.DiscardEdit(r.PathValue("key"))
+		key, err := pathKey(r)
+		if err != nil {
+			return 0, nil, err
+		}
+		return 200, nil, s.svc.DiscardEdit(key)
 	}))
 	mux.HandleFunc("POST /api/edits/{key}/push", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
+		key, err := pathKey(r)
+		if err != nil {
+			return 0, nil, err
+		}
 		var in struct {
 			AcceptStale bool `json:"accept_stale"`
 			AcceptLoss  bool `json:"accept_loss"`
@@ -236,11 +285,15 @@ func (s *server) routes(mux *http.ServeMux) {
 		if err := decode(w, r, &in); err != nil {
 			return 0, nil, err
 		}
-		return 200, nil, s.svc.PushEdit(context.WithoutCancel(r.Context()), r.PathValue("key"), app.PushOpts{AcceptStale: in.AcceptStale, AcceptLoss: in.AcceptLoss})
+		return 200, nil, s.svc.PushEdit(context.WithoutCancel(r.Context()), key, app.PushOpts{AcceptStale: in.AcceptStale, AcceptLoss: in.AcceptLoss})
 	}))
 
 	mux.HandleFunc("POST /api/tickets/{key}/split", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
-		p, err := s.svc.SplitTicket(r.Context(), r.PathValue("key"))
+		key, err := pathKey(r)
+		if err != nil {
+			return 0, nil, err
+		}
+		p, err := s.svc.SplitTicket(r.Context(), key)
 		return 200, p, err
 	}))
 

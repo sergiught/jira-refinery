@@ -70,6 +70,7 @@ type Row struct {
 	Assessment *store.Assessment
 	Stale      bool
 	DraftID    int64
+	HasEdit    bool
 
 	StatusSince  *time.Time // nil = unknown
 	DaysInStatus int        // working days

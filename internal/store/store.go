@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
 
 	"github.com/sergiught/jira-refinery/internal/appdir"
 )
@@ -22,6 +22,15 @@ var schema string
 
 // ErrNotFound is returned (wrapped) when a row to update or delete is missing.
 var ErrNotFound = errors.New("store: not found")
+
+// SQLite extended result codes for constraint failures.
+const (
+	sqliteConstraintPrimaryKey = 1555
+	sqliteConstraintUnique     = 2067
+)
+
+// ErrEditExists is returned by InsertEdit when a pending edit already exists for the issue.
+var ErrEditExists = errors.New("edit already exists")
 
 type Assessment struct {
 	IssueKey, EpicKey, Verdict, Reason string
@@ -351,6 +360,43 @@ ON CONFLICT(issue_key) DO UPDATE SET proposed=excluded.proposed, base=excluded.b
  base_updated=excluded.base_updated, created_at=excluded.created_at`,
 		e.IssueKey, string(pj), string(bj), ts(e.BaseUpdated), ts(e.CreatedAt))
 	return err
+}
+
+// InsertEdit stores e only if no edit exists for its issue; otherwise it returns ErrEditExists.
+func (s *Store) InsertEdit(e ProposedEdit) error {
+	pj, err := json.Marshal(e.Proposed)
+	if err != nil {
+		return err
+	}
+	bj, err := json.Marshal(e.Base)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`INSERT INTO edits(issue_key,proposed,base,base_updated,created_at) VALUES(?,?,?,?,?)`,
+		e.IssueKey, string(pj), string(bj), ts(e.BaseUpdated), ts(e.CreatedAt))
+	var se *sqlite.Error
+	if errors.As(err, &se) && (se.Code() == sqliteConstraintUnique || se.Code() == sqliteConstraintPrimaryKey) {
+		return ErrEditExists
+	}
+	return err
+}
+
+// EditKeys returns the set of issue keys that have a pending edit.
+func (s *Store) EditKeys() (map[string]bool, error) {
+	rows, err := s.db.Query(`SELECT issue_key FROM edits`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]bool{}
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			return nil, err
+		}
+		out[k] = true
+	}
+	return out, rows.Err()
 }
 
 // Edit returns nil, nil if none exists.

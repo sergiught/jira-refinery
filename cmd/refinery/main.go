@@ -91,9 +91,10 @@ func openBrowser(url string) error {
 	return exec.Command(cmd, url).Start()
 }
 
-// denyReadPaths builds Read deny patterns for the config and data directories.
+// denyReadPaths builds Read deny patterns for the config, data and runtime
+// directories and for secret-looking files anywhere in a code folder.
 // The "//abs/**" form is required: a single-slash absolute path does not block.
-func denyReadPaths(configPath, storePath, home string) []string {
+func denyReadPaths(configPath, storePath, runtimeDir, home string) []string {
 	var out []string
 	seen := map[string]bool{}
 	add := func(s string) {
@@ -102,8 +103,7 @@ func denyReadPaths(configPath, storePath, home string) []string {
 			out = append(out, s)
 		}
 	}
-	for _, p := range []string{configPath, storePath} {
-		dir := filepath.Dir(p)
+	addDir := func(dir string) {
 		if abs, err := filepath.Abs(dir); err == nil {
 			dir = abs
 		}
@@ -120,6 +120,9 @@ func denyReadPaths(configPath, storePath, home string) []string {
 				}
 			}
 		}
+	}
+	for _, p := range []string{configPath, storePath} {
+		addDir(filepath.Dir(p))
 	}
 	// Usual secret locations under the home folder (raw and resolved forms).
 	if home != "" {
@@ -138,6 +141,12 @@ func denyReadPaths(configPath, storePath, home string) []string {
 	}
 	// The parent's /proc/<pid>/environ still holds the JIRA token.
 	add("//proc/**")
+	// The runtime dir holds mcp.json with the bearer token.
+	addDir(runtimeDir)
+	// "//" anchors at the filesystem root, so the globs cover --add-dir folders, not just cwd.
+	for _, g := range []string{"//**/.env", "//**/.env.*", "//**/*.pem", "//**/*.key", "//**/id_rsa*", "//**/id_ed25519*", "//**/.git/config", "//**/.npmrc", "//**/.netrc", "//**/.pypirc"} {
+		add(g)
+	}
 	return out
 }
 

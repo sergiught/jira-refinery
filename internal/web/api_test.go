@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -36,6 +38,8 @@ type env struct {
 	st   *store.Store
 	hub  *events.Hub
 	srv  *httptest.Server
+	// ck is the auth cookie obtained by exchanging uiKey, as a browser would.
+	ck *http.Cookie
 }
 
 func setup(t *testing.T) *env {
@@ -61,9 +65,24 @@ func setupHome(t *testing.T, home string) *env {
 	hub := events.NewHub()
 	svc := app.New(c, st, hub, app.Folders{Launch: "/tmp/folder", Home: home})
 	t.Cleanup(svc.Close)
-	srv := httptest.NewServer(NewServer(svc, hub, uiKey, mcpserver.Handler(svc, mcpToken)))
+	srv := httptest.NewUnstartedServer(nil)
+	port := srv.Listener.Addr().(*net.TCPAddr).Port
+	srv.Config.Handler = NewServer(svc, hub, uiKey, port, mcpserver.Handler(svc, mcpToken))
+	srv.Start()
 	t.Cleanup(srv.Close)
-	return &env{fake, svc, st, hub, srv}
+	resp, err := noRedirect.Get(srv.URL + "/?key=" + uiKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	var ck *http.Cookie
+	for _, c := range resp.Cookies() {
+		ck = c
+	}
+	if ck == nil {
+		t.Fatal("no auth cookie issued")
+	}
+	return &env{fake, svc, st, hub, srv, ck}
 }
 
 func (e *env) open(t *testing.T) {
@@ -91,7 +110,7 @@ func (e *env) do(t *testing.T, method, path, body string, opts ...opt) (response
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.AddCookie(&http.Cookie{Name: "refinery", Value: uiKey})
+	req.AddCookie(e.ck)
 	for _, o := range opts {
 		o(req)
 	}
@@ -123,14 +142,26 @@ func TestAuthCookieFlow(t *testing.T) {
 	if loc := resp.Header.Get("Location"); loc != "/" {
 		t.Fatalf("location = %q", loc)
 	}
+	wantName := "refinery-" + strconv.Itoa(e.srv.Listener.Addr().(*net.TCPAddr).Port)
 	var ck *http.Cookie
 	for _, c := range resp.Cookies() {
-		if c.Name == "refinery" {
+		if c.Name == wantName {
 			ck = c
 		}
 	}
-	if ck == nil || ck.Value != uiKey || !ck.HttpOnly || ck.SameSite != http.SameSiteStrictMode || ck.Path != "/" {
+	if ck == nil || !ck.HttpOnly || ck.SameSite != http.SameSiteStrictMode || ck.Path != "/" {
 		t.Fatalf("cookie = %+v", ck)
+	}
+	if len(ck.Value) != 64 || strings.Trim(ck.Value, "0123456789abcdef") != "" || ck.Value == uiKey {
+		t.Fatalf("cookie value %q must be 64 hex chars and not the key", ck.Value)
+	}
+	// The printed key is not itself a valid cookie value.
+	if resp, _ := e.do(t, "GET", "/api/epics", "", withoutCookie, func(r *http.Request) { r.AddCookie(&http.Cookie{Name: wantName, Value: uiKey}) }); resp.StatusCode != 401 {
+		t.Fatalf("key as cookie: %d", resp.StatusCode)
+	}
+	// The key stays valid for the whole run: a second browser can exchange it too.
+	if resp, _ := e.do(t, "GET", "/?key="+uiKey, "", withoutCookie); resp.StatusCode != http.StatusFound || len(resp.Cookies()) != 1 {
+		t.Fatalf("second exchange: %d", resp.StatusCode)
 	}
 	resp, body = e.do(t, "GET", "/", "")
 	if resp.StatusCode != 200 || !strings.Contains(body, `<div id="app"`) {
@@ -283,7 +314,7 @@ func TestPushEditStaleReturns409Code(t *testing.T) {
 	e := setup(t)
 	e.open(t)
 	s := "Renamed"
-	if err := e.svc.ProposeEdit(context.Background(), "PAY-12", store.EditFields{Summary: &s}); err != nil {
+	if err := e.svc.ProposeEdit(context.Background(), "PAY-12", store.EditFields{Summary: &s}, true); err != nil {
 		t.Fatal(err)
 	}
 	e.fake.Mutate(func() { e.fake.Issues["PAY-12"].Updated = e.fake.Issues["PAY-12"].Updated.Add(time.Hour) })
@@ -304,7 +335,7 @@ func TestPushEditLossyReturns409WithUnsupported(t *testing.T) {
 	})
 	e.open(t)
 	md := "new body"
-	if err := e.svc.ProposeEdit(context.Background(), "PAY-12", store.EditFields{DescriptionMD: &md}); err != nil {
+	if err := e.svc.ProposeEdit(context.Background(), "PAY-12", store.EditFields{DescriptionMD: &md}, true); err != nil {
 		t.Fatal(err)
 	}
 	resp, body := e.do(t, "POST", "/api/edits/PAY-12/push", `{}`)
@@ -353,7 +384,7 @@ func TestChatBusy409(t *testing.T) {
 func TestSSEDeliversEvent(t *testing.T) {
 	e := setup(t)
 	req, _ := http.NewRequest("GET", e.srv.URL+"/api/events", nil)
-	req.AddCookie(&http.Cookie{Name: "refinery", Value: uiKey})
+	req.AddCookie(e.ck)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	resp, err := http.DefaultClient.Do(req.WithContext(ctx))
@@ -381,7 +412,7 @@ func TestSSEPing(t *testing.T) {
 	t.Cleanup(func() { pingInterval = old })
 	e := setup(t)
 	req, _ := http.NewRequest("GET", e.srv.URL+"/api/events", nil)
-	req.AddCookie(&http.Cookie{Name: "refinery", Value: uiKey})
+	req.AddCookie(e.ck)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	resp, err := http.DefaultClient.Do(req.WithContext(ctx))
@@ -624,7 +655,7 @@ func TestProposeEditAPIKeepsPending(t *testing.T) {
 	e := setup(t)
 	e.open(t)
 	sum := "Renamed"
-	if err := e.svc.ProposeEdit(context.Background(), "PAY-12", store.EditFields{Summary: &sum}); err != nil {
+	if err := e.svc.ProposeEdit(context.Background(), "PAY-12", store.EditFields{Summary: &sum}, true); err != nil {
 		t.Fatal(err)
 	}
 	if resp, body := e.do(t, "POST", "/api/edits/PAY-12", `{"description_md":"Shorter."}`); resp.StatusCode != 200 {
@@ -865,5 +896,64 @@ func TestLoadingReportsBoardLoadInProgress(t *testing.T) {
 	done()
 	if got := get(); got != `{"loading":false}` {
 		t.Fatalf("after done: %s", got)
+	}
+}
+
+func TestTicketRowsCarryHasEdit(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	if resp, body := e.do(t, "POST", "/api/edits/PAY-12", `{"description_md":"One"}`); resp.StatusCode != 200 {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+	resp, body := e.do(t, "GET", "/api/epics/PAY-3/tickets", "")
+	if resp.StatusCode != 200 {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+	var v []struct {
+		Rows []struct {
+			Issue   struct{ Key string }
+			HasEdit bool
+		}
+	}
+	if err := json.Unmarshal([]byte(body), &v); err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, g := range v {
+		for _, r := range g.Rows {
+			seen++
+			if r.HasEdit != (r.Issue.Key == "PAY-12") {
+				t.Errorf("%s HasEdit=%v", r.Issue.Key, r.HasEdit)
+			}
+		}
+	}
+	if seen == 0 {
+		t.Fatalf("no rows: %s", body)
+	}
+	if resp, body := e.do(t, "POST", "/api/edits/PAY-12", `{"description_md":"Two"}`); resp.StatusCode != 200 {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+}
+
+func TestTicketKeyRouteRejectsBadKey(t *testing.T) {
+	e := setup(t)
+	for _, p := range []string{"/api/tickets/..%2Fx", "/api/tickets/abc"} {
+		if resp, _ := e.do(t, "GET", p, ""); resp.StatusCode != 400 {
+			t.Errorf("%s = %d, want 400", p, resp.StatusCode)
+		}
+	}
+}
+
+func TestOrphansTicketsRoute(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	for _, p := range []string{"/api/epics/_orphans/tickets", "/api/epics/_orphans/stats"} {
+		resp, body := e.do(t, "GET", p, "")
+		if resp.StatusCode != 200 {
+			t.Errorf("%s: %d %s", p, resp.StatusCode, body)
+		}
+	}
+	if resp, body := e.do(t, "POST", "/api/epics/_orphans/standup", ""); resp.StatusCode != 400 {
+		t.Errorf("standup: %d %s", resp.StatusCode, body)
 	}
 }

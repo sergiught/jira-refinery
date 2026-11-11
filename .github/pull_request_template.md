@@ -4,7 +4,7 @@
 
 ## Checklist
 
-- [ ] `make lint test audit` passes
+- [ ] `make check` passes locally
 - [ ] PR title follows Conventional Commits (e.g. `feat: add x`, `fix: handle y`)
 - [ ] Docs updated where relevant
 

@@ -465,3 +465,26 @@ func TestWriteMCPConfig(t *testing.T) {
 		t.Errorf("bad config: %+v", s)
 	}
 }
+
+func TestRunTimeout(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "orphan.pid")
+	t.Setenv("FAKECLAUDE_ORPHAN_PID", pidFile)
+	t.Cleanup(func() {
+		if b, err := os.ReadFile(pidFile); err == nil {
+			if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil {
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+			}
+		}
+	})
+	script(t, lineInit, `{"orphan_sleep":30}`, `{"sleep":5}`)
+	r := fakeRunner(t)
+	r.Timeout = 200 * time.Millisecond
+	start := time.Now()
+	_, err := r.Run(context.Background(), Request{Mode: ModeChat, Prompt: "x"}, nil)
+	if !errors.Is(err, ErrTimeout) {
+		t.Fatalf("err = %v", err)
+	}
+	if d := time.Since(start); d > 4*time.Second {
+		t.Errorf("took %v", d)
+	}
+}

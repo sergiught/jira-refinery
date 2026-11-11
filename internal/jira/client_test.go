@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -406,5 +407,23 @@ func TestSizeFieldCandidates(t *testing.T) {
 	}
 	if got[0].Kind != "number" || got[1].Kind != "select" {
 		t.Errorf("kinds = %+v", got)
+	}
+}
+
+func TestClientDoesNotFollowRedirects(t *testing.T) {
+	var hit atomic.Bool
+	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hit.Store(true) }))
+	defer target.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL, http.StatusFound)
+	}))
+	defer srv.Close()
+	if err := New(srv.URL, testEmail, testToken, nil).Myself(context.Background()); err == nil {
+		t.Error("want error for 302")
+	} else if !strings.Contains(err.Error(), target.URL) {
+		t.Errorf("error %q does not contain Location %q", err, target.URL)
+	}
+	if hit.Load() {
+		t.Error("redirect target was fetched")
 	}
 }

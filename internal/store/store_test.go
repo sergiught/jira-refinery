@@ -484,3 +484,41 @@ func TestSuggestionsPerBoard(t *testing.T) {
 		t.Fatalf("%+v", g)
 	}
 }
+
+func TestInsertEditRefusesExisting(t *testing.T) {
+	s := open(t)
+	now := time.Now().UTC()
+	e := ProposedEdit{IssueKey: "A-1", Proposed: EditFields{Summary: sp("first")}, BaseUpdated: now, CreatedAt: now}
+	if err := s.SaveEdit(e); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.InsertEdit(e); !errors.Is(err, ErrEditExists) {
+		t.Fatalf("err=%v", err)
+	}
+	e.IssueKey = "A-2"
+	if err := s.InsertEdit(e); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Edit("A-2")
+	if err != nil || got == nil || got.Proposed.Summary == nil || *got.Proposed.Summary != "first" {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+func TestEditKeys(t *testing.T) {
+	s := open(t)
+	keys, err := s.EditKeys()
+	if err != nil || keys == nil || len(keys) != 0 {
+		t.Fatalf("%v %v", keys, err)
+	}
+	now := time.Now().UTC()
+	for _, k := range []string{"A-1", "A-2"} {
+		if err := s.SaveEdit(ProposedEdit{IssueKey: k, Proposed: EditFields{Summary: sp("x")}, BaseUpdated: now, CreatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keys, err = s.EditKeys()
+	if err != nil || len(keys) != 2 || !keys["A-1"] || !keys["A-2"] {
+		t.Fatalf("%v %v", keys, err)
+	}
+}

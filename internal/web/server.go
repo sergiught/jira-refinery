@@ -2,10 +2,13 @@
 package web
 
 import (
+	"crypto/rand"
 	"embed"
+	"encoding/hex"
 	"io/fs"
 	"net"
 	"net/http"
+	"strconv"
 
 	"github.com/sergiught/jira-refinery/internal/app"
 	"github.com/sergiught/jira-refinery/internal/events"
@@ -20,13 +23,21 @@ type server struct {
 	svc   *app.Service
 	hub   *events.Hub
 	token string
+	// cookieName is per port so instances do not share cookies; cookieVal is a
+	// per-run random value, distinct from the printed key.
+	cookieName string
+	cookieVal  string
 }
 
 // NewServer returns the full handler. Every route requires a loopback Host;
 // every route except /mcp requires the auth cookie; mutating methods also
 // require a same-origin (or absent) Origin. /mcp checks its own bearer token.
-func NewServer(svc *app.Service, hub *events.Hub, uiToken string, mcp http.Handler) http.Handler {
-	s := &server{svc: svc, hub: hub, token: uiToken}
+func NewServer(svc *app.Service, hub *events.Hub, uiToken string, port int, mcp http.Handler) http.Handler {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	s := &server{svc: svc, hub: hub, token: uiToken, cookieName: "refinery-" + strconv.Itoa(port), cookieVal: hex.EncodeToString(b)}
 	sub, err := fs.Sub(staticFS, "static")
 	if err != nil {
 		panic(err)

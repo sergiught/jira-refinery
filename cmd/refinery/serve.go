@@ -150,15 +150,17 @@ func serve(ctx context.Context, configPath string, port int, noOpen bool) error 
 		Dir:           workspace,
 		Model:         cfg.ClaudeModel,
 		MCPConfig:     mcpConfig,
-		DenyReadPaths: denyReadPaths(cfgPath, storePath, home),
+		DenyReadPaths: denyReadPaths(cfgPath, storePath, rt, home),
 		Env:           childEnv(os.Environ(), creds.Token),
 	})
 
 	baseCtx, cancelBase := context.WithCancel(context.Background())
 	defer cancelBase()
 	srv := &http.Server{
-		Handler:           web.NewServer(svc, hub, uiToken, mcpserver.Handler(svc, mcpToken)),
+		Handler:           web.NewServer(svc, hub, uiToken, actualPort, mcpserver.Handler(svc, mcpToken)),
 		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    64 << 10,
 		BaseContext:       func(net.Listener) context.Context { return baseCtx },
 	}
 

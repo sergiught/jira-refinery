@@ -22,9 +22,10 @@ import (
 
 type Runner struct {
 	Bin, Dir, Model string
-	MCPConfig       string   // path to the 0600 file from WriteMCPConfig
-	DenyReadPaths   []string // e.g. ~/.config/refinery/**, ~/.local/share/refinery/**
-	Env             []string // child environment; nil inherits ours
+	MCPConfig       string        // path to the 0600 file from WriteMCPConfig
+	DenyReadPaths   []string      // e.g. ~/.config/refinery/**, ~/.local/share/refinery/**
+	Env             []string      // child environment; nil inherits ours
+	Timeout         time.Duration // per-run limit; 0 means 15 minutes
 }
 
 type Mode int
@@ -57,6 +58,7 @@ type Result struct {
 var (
 	ErrNotInstalled = errors.New("claude CLI not found")
 	ErrNotLoggedIn  = errors.New("claude CLI is not logged in")
+	ErrTimeout      = errors.New("claude run timed out")
 )
 
 const tailSize = 64 << 10
@@ -144,6 +146,12 @@ func (r *Runner) Run(ctx context.Context, req Request, onEvent func(Event)) (Res
 	if _, err := exec.LookPath(r.Bin); err != nil {
 		return Result{}, fmt.Errorf("%w: %s", ErrNotInstalled, r.Bin)
 	}
+	timeout := r.Timeout
+	if timeout <= 0 {
+		timeout = 15 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 	cmd := exec.CommandContext(ctx, r.Bin, r.Args(req)...)
 	cmd.Dir = r.Dir
 	// The prompt is passed on stdin, which then reaches EOF: an idle open
@@ -192,6 +200,9 @@ func (r *Runner) Run(ctx context.Context, req Request, onEvent func(Event)) (Res
 	}
 	waitErr := <-waitCh
 
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return Result{}, fmt.Errorf("%w after %s", ErrTimeout, timeout)
+	}
 	if ctx.Err() != nil {
 		return Result{}, fmt.Errorf("claude run cancelled: %w", ctx.Err())
 	}

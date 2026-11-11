@@ -23,7 +23,7 @@ type Client struct {
 
 func New(baseURL, email, token string, httpClient *http.Client) *Client {
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: 30 * time.Second}
+		httpClient = &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	}
 	return &Client{
 		baseURL: strings.TrimRight(baseURL, "/"),
@@ -86,6 +86,8 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 			if err := c.sleep(ctx, retryDelay(resp.Header.Get("Retry-After"))); err != nil {
 				return err
 			}
+		case resp.StatusCode >= 300 && resp.StatusCode < 400:
+			return fmt.Errorf("jira: HTTP %d redirect to %s (redirects are not followed)", resp.StatusCode, resp.Header.Get("Location"))
 		default:
 			return &APIError{Status: resp.StatusCode, Body: string(data)}
 		}

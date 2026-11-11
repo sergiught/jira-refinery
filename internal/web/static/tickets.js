@@ -68,6 +68,7 @@ export function rowNode(r) {
   const lead = el("span", { class: "trow__lead" });
   if (isDraft) lead.append(el("span", { class: "chip chip--draft" }, [icon("pencil"), document.createTextNode("DRAFT")]));
   else lead.append(typeIcon(r.Issue.IssueType), el("span", { class: "key trow__k", text: r.Issue.Key }));
+  if (r.HasEdit) lead.append(el("span", { class: "chip chip--edit" }, [document.createTextNode("EDIT")]));
   l1.append(lead, el("span", { class: "trow__sum", text: r.Issue.Summary }));
   const v = r.Assessment && r.Assessment.Verdict;
   if (v === "ready" || v === "not_ready") {

@@ -21,3 +21,9 @@ refinery is maintained by one person. I will respond on a best-effort basis, wit
 ## Scope
 
 The [security model](README.md#security-model) in the README describes what refinery protects: the local server, the per-run keys, and the limits on what the `claude` child can read.
+
+In particular:
+
+- Claude is denied files that commonly hold secrets inside the code folders you attach (such as `.env`, `*.pem`, `*.key`, `id_rsa*`, `.npmrc` and `.netrc`).
+- The MCP tools only act on tickets of the current board and refuse to overwrite a pending edit.
+- A Claude run is stopped after 15 minutes, and its whole process group is killed.

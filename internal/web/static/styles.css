@@ -290,6 +290,7 @@ button { cursor: pointer; }
 .chip--ok{background:var(--ok-bg);color:var(--ok-fg)}
 .chip--bad{background:var(--bad-bg);color:var(--bad-fg)}
 .chip--draft{background:var(--draft-bg);color:var(--draft-fg);border:1px dashed var(--draft-border);font-size:10px;letter-spacing:.08em;font-weight:700;padding:0 8px}
+.chip--edit{background:var(--warn-bg);color:var(--warn-fg);border:1px dashed var(--warn-border);font-size:10px;letter-spacing:.08em;font-weight:700;padding:0 8px}
 .chip--mono{font-family:var(--font-mono);font-weight:550}
 .status{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 9px 0 8px;border-radius:var(--r-full);background:var(--bg-chip);
   color:var(--text-2);font:600 11.5px/1 var(--font-ui)}

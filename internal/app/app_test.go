@@ -193,7 +193,7 @@ func TestProposeEditDiff(t *testing.T) {
 	e := setup(t)
 	e.open(t)
 	ctx := context.Background()
-	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{DescriptionMD: str("Finance reconciles by hand.\n\nBRAND NEW LINE")}); err != nil {
+	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{DescriptionMD: str("Finance reconciles by hand.\n\nBRAND NEW LINE")}, true); err != nil {
 		t.Fatal(err)
 	}
 	v, err := e.svc.Ticket(ctx, "PAY-12")
@@ -215,7 +215,7 @@ func TestPushEditStale(t *testing.T) {
 	e := setup(t)
 	e.open(t)
 	ctx := context.Background()
-	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{Summary: str("Renamed")}); err != nil {
+	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{Summary: str("Renamed")}, true); err != nil {
 		t.Fatal(err)
 	}
 	e.fake.Mutate(func() { e.fake.Issues["PAY-12"].Updated = e.fake.Issues["PAY-12"].Updated.Add(time.Hour) })
@@ -241,7 +241,7 @@ func TestPushEditLossy(t *testing.T) {
 	e := setup(t)
 	e.open(t)
 	ctx := context.Background()
-	if err := e.svc.ProposeEdit(ctx, "PAY-14", store.EditFields{DescriptionMD: str("Replaced")}); err != nil {
+	if err := e.svc.ProposeEdit(ctx, "PAY-14", store.EditFields{DescriptionMD: str("Replaced")}, true); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.svc.PushEdit(ctx, "PAY-14", PushOpts{}); !errors.Is(err, ErrLossyPush) {
@@ -256,7 +256,7 @@ func TestPushEditOnlyChangedFields(t *testing.T) {
 	e := setup(t)
 	e.open(t)
 	ctx := context.Background()
-	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{Summary: str("Only summary")}); err != nil {
+	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{Summary: str("Only summary")}, true); err != nil {
 		t.Fatal(err)
 	}
 	e.fake.ResetRequests()
@@ -305,7 +305,7 @@ func TestNoJiraWritesOutsidePush(t *testing.T) {
 	if _, err := e.svc.CreateDraft(store.Draft{EpicKey: "PAY-3", Summary: "d"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{Summary: str("x")}); err != nil {
+	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{Summary: str("x")}, true); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.svc.DiscardEdit("PAY-12"); err != nil {
@@ -418,7 +418,7 @@ func TestPushEditDeleteFailureStillCompletes(t *testing.T) {
 	e := setup(t)
 	e.open(t)
 	ctx := context.Background()
-	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{Summary: str("Gone")}); err != nil {
+	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{Summary: str("Gone")}, true); err != nil {
 		t.Fatal(err)
 	}
 	e.svc.jira = closingAPI{e.svc.jira, e.st}
@@ -442,7 +442,7 @@ func TestBlankSummaryRejected(t *testing.T) {
 	if err := e.svc.UpdateDraft(store.Draft{EpicKey: "PAY-3", Summary: ""}); !errors.Is(err, ErrValidation) {
 		t.Fatalf("update err = %v", err)
 	}
-	if err := e.svc.ProposeEdit(context.Background(), "PAY-12", store.EditFields{Summary: str(" ")}); !errors.Is(err, ErrValidation) {
+	if err := e.svc.ProposeEdit(context.Background(), "PAY-12", store.EditFields{Summary: str(" ")}, true); !errors.Is(err, ErrValidation) {
 		t.Fatalf("propose err = %v", err)
 	}
 }
@@ -451,10 +451,10 @@ func TestProposeEditRejectsEmptyPriorityAndSize(t *testing.T) {
 	e := setup(t)
 	e.open(t)
 	ctx := context.Background()
-	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{Priority: str("")}); !errors.Is(err, ErrValidation) {
+	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{Priority: str("")}, true); !errors.Is(err, ErrValidation) {
 		t.Fatalf("priority err = %v", err)
 	}
-	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{Size: str("")}); !errors.Is(err, ErrValidation) {
+	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{Size: str("")}, true); !errors.Is(err, ErrValidation) {
 		t.Fatalf("size err = %v", err)
 	}
 }
@@ -466,7 +466,7 @@ func TestPushEditMentionIsLossy(t *testing.T) {
 	e.fake.Mutate(func() {
 		e.fake.Issues["PAY-12"].Description = json.RawMessage(`{"type":"doc","version":1,"content":[{"type":"paragraph","content":[{"type":"mention","attrs":{"id":"1","text":"@Dana"}}]}]}`)
 	})
-	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{DescriptionMD: str("Replaced")}); err != nil {
+	if err := e.svc.ProposeEdit(ctx, "PAY-12", store.EditFields{DescriptionMD: str("Replaced")}, true); err != nil {
 		t.Fatal(err)
 	}
 	var lp *LossyPushError
