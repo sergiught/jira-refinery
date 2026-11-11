@@ -181,7 +181,7 @@ export function statBar(label, c, unit) {
   return el("div", { class: "sbar" }, [el("span", { class: "sbar__l", text: label }), bar, legend]);
 }
 
-// summaryNode is the epic's health and stats, shown above the ticket list; collapsed it is one line.
+// summaryNode is the epic's health as one quiet line above the ticket list.
 function summaryNode() {
   const ev = state.epics.find((e) => e.Epic.Key === state.epicKey);
   if (!ev || state.epicKey === "_orphans") return null;
@@ -189,7 +189,6 @@ function summaryNode() {
   const total = h.Total || 0;
   const ready = Math.max(0, (h.Assessed || 0) - (h.NotReady || 0));
   const bad = h.NotReady || 0;
-  const none = Math.max(0, total - (h.Assessed || 0));
   const s = epicStats;
   const stuck = s && s.Stuck ? s.Stuck.length : 0;
   const blocked = s && s.Blocked ? s.Blocked.length : 0;
@@ -199,48 +198,9 @@ function summaryNode() {
   if (bad) brief.push(bad + " not ready");
   if (stuck) brief.push(stuck + " stuck");
   if (blocked) brief.push(blocked + " blocked");
-  const toggle = el("button", { class: "tsum__head", attrs: { type: "button", "aria-expanded": String(state.summaryOpen) } }, [
-    icon(state.summaryOpen ? "chev-down" : "chev-right", "ic--sm"),
-    el("span", { class: "tsum__t", text: "Epic health" }),
+  return el("div", { class: "tsum" }, [
     el("span", { class: "tsum__brief" + (stuck || bad || own === "not_ready" ? " tsum__brief--bad" : ""), text: brief.join(" \u00b7 ") }),
   ]);
-  toggle.addEventListener("click", () => {
-    set({ summaryOpen: !state.summaryOpen });
-    renderTickets();
-  });
-  const box = el("div", { class: "tsum" }, [toggle]);
-  if (!state.summaryOpen) return box;
-  const hbar = el("div", { class: "hov__bar", attrs: { role: "img", "aria-label": ready + " ready, " + bad + " not ready, " + none + " not assessed" } });
-  for (const [cls, n] of [["s-ok", ready], ["s-bad", bad], ["s-none", none]]) {
-    if (!n) continue;
-    const seg = el("i", { class: cls });
-    seg.style.flex = String(n);
-    hbar.append(seg);
-  }
-  const assessed = el("div", { class: "sbar" }, [
-    el("span", { class: "sbar__l", text: "Assessed" }),
-    hbar,
-    el("span", { class: "sbar__legend", text: ready + " ready \u00b7 " + bad + " not ready \u00b7 " + none + " not assessed" + (h.Stale ? " \u00b7 changed since assessed" : "") }),
-  ]);
-  const ownText = own === "not_ready" ? "Epic description needs work" : own === "ready" ? "Epic description is ready" : "Epic description not assessed";
-  const ownLine = el("p", { class: "tsum__own" + (own === "not_ready" ? " tsum__own--bad" : "") }, [
-    icon(own === "not_ready" ? "x-circle" : own === "ready" ? "check-circle" : "circle", "ic--sm"),
-    document.createTextNode(ownText + (own && ev.Stale ? " (changed since)" : "")),
-  ]);
-  if (own === "not_ready" && ev.Assessment.Reason) ownLine.title = ev.Assessment.Reason;
-  const body = el("div", { class: "tsum__body" }, [ownLine, assessed]);
-  if (s && s.Counts) {
-    body.append(statBar("Tickets", s.Counts, ""), statBar("Points", s.Points, " points"));
-    const facts = [];
-    if (stuck) facts.push(stuck + " stuck > 5d");
-    if (blocked) facts.push(blocked + " blocked");
-    if (s.Unsized) facts.push(s.Unsized + " unsized");
-    if (s.CycleAvgDays != null) facts.push("avg cycle " + s.CycleAvgDays.toFixed(1) + "d");
-    if (s.OldestOpen) facts.push("oldest open " + s.OldestOpen.Days + "d");
-    if (facts.length) body.append(el("p", { class: "tsum__facts", text: facts.join(" \u00b7 ") }));
-  }
-  box.append(body);
-  return box;
 }
 
 // Fills (or refills) the scroll body in place so the search input keeps focus and the list keeps its scroll position.
@@ -289,22 +249,20 @@ export function renderTickets() {
     count,
     el("span", { class: "col__sp" }),
     state.epicKey === "_orphans" ? null : newTicketMenu(state.epicKey),
-    el("span", { class: "kbd", text: "\u2191", attrs: { "aria-hidden": "true" } }),
-    el("span", { class: "kbd", text: "\u2193", attrs: { "aria-hidden": "true" } }),
   );
-  const seg = el("span", { class: "seg2__g", attrs: { role: "group", "aria-label": "Group by" } });
-  for (const [v, label] of [["none", "None"], ["priority", "Priority"], ["size", "Size"], ["status", "Status"], ["assignee", "Assignee"]]) {
-    const btn = el("button", { text: label, attrs: { type: "button", "aria-pressed": String(state.groupBy === v) } });
-    btn.addEventListener("click", () => set({ groupBy: v }));
-    seg.append(btn);
-  }
   const search = el("input", { class: "tsearch", attrs: { type: "search", id: "ticket-search", placeholder: "Filter tickets", "aria-label": "Filter tickets" } });
   search.value = state.search;
+  const groupSel = el("select", { attrs: { "aria-label": "Group by" } });
+  for (const [v, label] of [["none", "None"], ["priority", "Priority"], ["size", "Size"], ["status", "Status"], ["assignee", "Assignee"]]) {
+    groupSel.append(el("option", { text: label, attrs: { value: v } }));
+  }
+  groupSel.value = state.groupBy;
+  groupSel.addEventListener("change", (e) => set({ groupBy: e.target.value }));
   const tools = el("div", { class: "tools" }, [
-    el("div", { class: "seg2" }, [document.createTextNode("Group by"), seg]),
+    search,
+    el("label", { class: "select" }, [el("span", { class: "select__l", text: "Group" }), groupSel, icon("chev-down")]),
   ]);
-  const searchRow = el("div", { class: "tsearch__row" }, [search]);
-  p.append(head, tools, searchRow);
+  p.append(head, tools);
   const body = el("div", { class: "col__body", attrs: { id: "ticket-scroll" } });
   fillBody(body);
   search.addEventListener("keydown", (e) => {
