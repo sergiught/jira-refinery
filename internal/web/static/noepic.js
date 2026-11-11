@@ -24,7 +24,7 @@ export async function loadNoEpic() {
     g = await api.get("/api/noepic");
   } catch (e) {
     if (my !== seq) return;
-    state.noEpic = { ...state.noEpic, loaded: true, error: e.message };
+    state.noEpic = { ...state.noEpic, loaded: true, error: e.message, loading: false, truncated: false };
     renderViewSwitch();
     if (state.view === "noepic") renderNoEpic();
     return;
@@ -146,7 +146,7 @@ export function refreshList() {
   const list = el("div", { class: "col__list" });
   for (const r of rows) list.append(rowNode(r));
   ui.body.replaceChildren(list);
-  if (!rows.length) {
+  if (!rows.length && !noEpicPending()) {
     ui.body.append(state.neFilter.trim()
       ? empty("search", "No tickets match", "Nothing matches “" + state.neFilter.trim() + "”.")
       : state.noEpic.error
