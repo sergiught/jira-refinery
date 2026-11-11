@@ -18,6 +18,7 @@ GOLANGCI_LINT_VERSION := v2.15.0
 GOVULNCHECK_VERSION := v1.9.0
 GOFUMPT_VERSION := v0.12.0
 GITLEAKS_VERSION := v8.30.1
+GORELEASER_VERSION := v2.20.0
 
 # Tools install to a versioned path so a stale global binary is never reused.
 GOLANGCI_LINT := $(GO_BIN)/golangci-lint-$(GOLANGCI_LINT_VERSION)
@@ -45,7 +46,7 @@ $(GOFUMPT):
 $(GITLEAKS):
 	$(call install-tool,$@,github.com/zricethezav/gitleaks/v8,$(GITLEAKS_VERSION))
 
-.PHONY: help build run test lint format audit secrets clean
+.PHONY: help build run test lint format audit secrets clean check format-check tools cover install release-snapshot dev
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -73,3 +74,22 @@ secrets: $(GITLEAKS) ## Scan the git history for secrets
 
 clean: ## Remove build output
 	rm -rf $(BUILD_DIR)
+
+check: format-check lint test audit secrets ## Run every local quality gate
+
+format-check: $(GOFUMPT) ## Fail if any file needs gofumpt formatting
+	@$(GOFUMPT) -l . | tee /dev/stderr | test -z "$$(cat)"
+
+tools: $(GOLANGCI_LINT) $(GOVULNCHECK) $(GOFUMPT) $(GITLEAKS) ## Install the pinned dev tools
+
+cover: ## Run tests with coverage and print the total
+	go test -race -coverprofile=$(BUILD_DIR)/cover.out ./... && go tool cover -func=$(BUILD_DIR)/cover.out | tail -1
+
+install: ## Install refinery into GOPATH/bin
+	go install -ldflags "$(GO_LINKER_FLAGS)" ./cmd/refinery
+
+release-snapshot: ## Build a local goreleaser snapshot (no publish/sign/sbom)
+	go run github.com/goreleaser/goreleaser/v2@$(GORELEASER_VERSION) release --snapshot --clean --skip=publish,sign,sbom
+
+dev: build ## Run against a fake Jira and fake Claude (PORT=<port>)
+	scripts/dev.sh $(PORT)
