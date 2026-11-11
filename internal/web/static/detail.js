@@ -132,7 +132,7 @@ function renderOverview() {
       body.append(
         el("div", { class: "card assess-cta" }, [
           el("h3", { text: "Not assessed yet" }),
-          el("p", { text: "Claude reads the epic and its " + (h.Total || 0) + " tickets, grades each one and writes a summary. Nothing is written to JIRA." }),
+          el("p", { text: "Claude reads the epic and its " + (h.Total || 0) + (h.Total === 1 ? " ticket" : " tickets") + ", grades each one and writes a summary. Nothing is written to JIRA." }),
           epicAssessButton(e, "Assess"),
         ]),
         sectionHead("Health"),

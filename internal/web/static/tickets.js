@@ -257,7 +257,7 @@ export function renderTickets() {
     groupSel.append(el("option", { text: label, attrs: { value: v } }));
   }
   groupSel.value = state.groupBy;
-  groupSel.addEventListener("change", (e) => set({ groupBy: e.target.value }));
+  groupSel.addEventListener("change", (e) => { e.target.blur(); set({ groupBy: e.target.value }); });
   const tools = el("div", { class: "tools" }, [
     search,
     el("label", { class: "select" }, [el("span", { class: "select__l", text: "Group" }), groupSel, icon("chev-down")]),
