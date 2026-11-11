@@ -943,3 +943,17 @@ func TestTicketKeyRouteRejectsBadKey(t *testing.T) {
 		}
 	}
 }
+
+func TestOrphansTicketsRoute(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	for _, p := range []string{"/api/epics/_orphans/tickets", "/api/epics/_orphans/stats"} {
+		resp, body := e.do(t, "GET", p, "")
+		if resp.StatusCode != 200 {
+			t.Errorf("%s: %d %s", p, resp.StatusCode, body)
+		}
+	}
+	if resp, body := e.do(t, "POST", "/api/epics/_orphans/standup", ""); resp.StatusCode != 400 {
+		t.Errorf("standup: %d %s", resp.StatusCode, body)
+	}
+}

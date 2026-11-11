@@ -108,6 +108,14 @@ func pathKey(r *http.Request) (string, error) {
 	return k, nil
 }
 
+// epicPathKey is pathKey that also accepts the _orphans pseudo-epic.
+func epicPathKey(r *http.Request) (string, error) {
+	if k := r.PathValue("key"); k == app.OrphansKey {
+		return k, nil
+	}
+	return pathKey(r)
+}
+
 func pathID(r *http.Request) (int64, error) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
@@ -146,7 +154,7 @@ func (s *server) routes(mux *http.ServeMux) {
 		return 200, v, err
 	}))
 	mux.HandleFunc("GET /api/epics/{key}/tickets", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
-		key, err := pathKey(r)
+		key, err := epicPathKey(r)
 		if err != nil {
 			return 0, nil, err
 		}
@@ -155,7 +163,7 @@ func (s *server) routes(mux *http.ServeMux) {
 		return 200, v, err
 	}))
 	mux.HandleFunc("GET /api/epics/{key}/stats", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
-		key, err := pathKey(r)
+		key, err := epicPathKey(r)
 		if err != nil {
 			return 0, nil, err
 		}
