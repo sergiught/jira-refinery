@@ -50,7 +50,7 @@ To work without a real JIRA site or the `claude` CLI, use the two fakes (`make d
 
 - `cmd/fakejira` serves a seeded fake JIRA. Run `go run ./cmd/fakejira` (flag `-port`, default 7799) and use the sample config it prints.
 - `internal/claude/fakeclaude` is a stand-in for the `claude` CLI, used in tests and by `make dev`. It replays the JSON lines of a script file and is controlled by environment variables:
-  - `FAKECLAUDE_SCRIPT`: the script file to replay.
+  - `FAKECLAUDE_SCRIPT`: the script file to replay. `make dev` defaults it to `internal/claude/fakeclaude/demo.jsonl`.
   - `FAKECLAUDE_EXIT`: the exit code (default 0).
   - `FAKECLAUDE_ARGV`: a file to append the argv, working directory, stdin and environment to.
   - `FAKECLAUDE_STDERR`: a line to print to stderr.

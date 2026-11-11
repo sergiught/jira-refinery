@@ -21,6 +21,9 @@ dist/fakejira -port 7799 &
 fakejira_pid=$!
 trap 'kill "$fakejira_pid" 2>/dev/null || true' EXIT
 
+# The demo replays a chat that drafts one ticket and proposes one edit; override FAKECLAUDE_SCRIPT to use another.
+export FAKECLAUDE_SCRIPT="${FAKECLAUDE_SCRIPT:-$root/internal/claude/fakeclaude/demo.jsonl}"
+
 XDG_DATA_HOME="$root/dist/dev/data" XDG_CONFIG_HOME="$root/dist/dev/config" \
   JIRA_EMAIL=dev@example.com JIRA_API_TOKEN=dev \
   dist/refinery --config dist/dev/config.yaml --port "${1:-0}" "${@:2}"
