@@ -756,9 +756,39 @@ func TestLoadIsTwoStage(t *testing.T) {
 			t.Errorf("missing progress %s", want)
 		}
 	}
-	waitEvent(t, ch, "board.loaded")
-	if ev := waitEvent(t, ch, "noepic.changed"); ev.Data.(map[string]any)["boardId"] != 1 {
-		t.Errorf("noepic.changed data = %v", ev.Data)
+	// Stage 2 events interleave with board.loaded; read until noepic.changed.
+	var order []string
+	timeout := time.After(5 * time.Second)
+loop:
+	for {
+		select {
+		case ev := <-ch:
+			switch ev.Type {
+			case "board.loaded":
+				order = append(order, "board.loaded")
+			case "load.progress":
+				if d := ev.Data.(map[string]any); d["stage"] == "noepic" {
+					order = append(order, "noepic:"+d["state"].(string))
+				}
+			case "noepic.changed":
+				if ev.Data.(map[string]any)["boardId"] != 1 {
+					t.Errorf("noepic.changed data = %v", ev.Data)
+				}
+				order = append(order, "noepic.changed")
+				break loop
+			}
+		case <-timeout:
+			t.Fatalf("no noepic.changed; saw %v", order)
+		}
+	}
+	var stage2 []string
+	for _, o := range order {
+		if o != "board.loaded" {
+			stage2 = append(stage2, o)
+		}
+	}
+	if got := strings.Join(stage2, ","); got != "noepic:start,noepic:done,noepic.changed" {
+		t.Errorf("stage 2 events = %s", got)
 	}
 	e.waitNoEpic(t)
 	rows, err := e.svc.NoEpicRows()
@@ -833,26 +863,28 @@ func TestLoadNoEpicTruncated(t *testing.T) {
 func TestBoardSwitchDiscardsPendingNoEpic(t *testing.T) {
 	e := setup(t)
 	e.fake.Mutate(func() {
-		e.fake.Boards = append(e.fake.Boards, jiratest.FakeBoard{ID: 2, Name: "Other", Type: "scrum"})
-		e.fake.BoardProjects[2] = []string{"PAY"}
+		e.fake.Boards = append(e.fake.Boards, jiratest.FakeBoard{ID: 2, Name: "Other", Type: "kanban"})
+		e.fake.BoardProjects[2] = []string{"OTH"}
 		e.fake.NoEpicGate = make(chan struct{})
 	})
-	if err := e.svc.OpenBoard(context.Background(), 1); err != nil {
+	if err := e.svc.OpenBoard(context.Background(), 1); err != nil { // stage 1 done, stage 2 blocked on the gate
 		t.Fatal(err)
 	}
 	if err := e.svc.OpenBoard(context.Background(), 2); err != nil {
 		t.Fatal(err)
 	}
+	// Board 2's stage 2 is also gated; release both.
 	e.fake.Mutate(func() {
 		close(e.fake.NoEpicGate)
 		e.fake.NoEpicGate = nil
 	})
 	e.waitNoEpic(t)
-	if got := e.svc.CurrentBoard(); got != 2 {
-		t.Errorf("CurrentBoard = %d", got)
+	if e.svc.CurrentBoard() != 2 {
+		t.Fatalf("board = %d", e.svc.CurrentBoard())
 	}
-	if rows, err := e.svc.NoEpicRows(); err != nil || len(rows) != 6 {
-		t.Errorf("rows = %d, err %v", len(rows), err)
+	rows, err := e.svc.NoEpicRows()
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("board 2 rows = %d (board 1 leaked?), err %v", len(rows), err)
 	}
 }
 

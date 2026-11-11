@@ -293,6 +293,9 @@ func (s *Service) loadNoEpic(ctx context.Context, boardID int, seq uint64, scope
 		log.Warn("board filter rejected, scoping by project", "board", boardID, "err", err)
 		is, trunc, err = s.jira.NoEpic(ctx, projectScope, jira.NoEpicLimit)
 	}
+	if ctx.Err() == context.Canceled {
+		return // superseded by a newer load, or the service closed
+	}
 	switch {
 	case err == nil:
 	case errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded):
