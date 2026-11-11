@@ -328,13 +328,16 @@ func (f *Fake) handleBoardConfiguration(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, 404, map[string]any{"errorMessages": []string{"board not found"}})
 		return
 	}
-	filterID := ""
+	resp := map[string]any{"id": id}
 	for _, b := range f.Boards {
-		if b.ID == id && b.FilterID != 0 {
-			filterID = strconv.Itoa(b.FilterID)
+		if b.ID == id {
+			resp["type"] = b.Type
+			if b.FilterID != 0 {
+				resp["filter"] = map[string]any{"id": strconv.Itoa(b.FilterID), "self": ""}
+			}
 		}
 	}
-	writeJSON(w, 200, map[string]any{"id": id, "filter": map[string]any{"id": filterID}})
+	writeJSON(w, 200, resp)
 }
 
 func schemaFor(kind string) map[string]any {
@@ -405,6 +408,9 @@ func (f *Fake) matchJQL(jql string) ([]*FakeIssue, matchResult) {
 		projects := keySet(m[1])
 		if m[2] != "" {
 			filterID, _ := strconv.Atoi(m[2])
+			if filterID == 0 {
+				return nil, matchBadFilter
+			}
 			found := false
 			for _, b := range f.Boards {
 				if b.FilterID == filterID {

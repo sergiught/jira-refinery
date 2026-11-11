@@ -489,6 +489,9 @@ func TestNoEpicFilterScope(t *testing.T) {
 		t.Fatalf("project scope: %d vs filter scope %d, err %v", len(byProject), len(byFilter), err)
 	}
 	var apiErr *APIError
+	if _, _, err := c.NoEpic(context.Background(), "filter = 0", NoEpicLimit); !errors.As(err, &apiErr) || apiErr.Status != 400 {
+		t.Fatalf("filter = 0: err = %v, want *APIError 400", err)
+	}
 	if _, _, err := c.NoEpic(context.Background(), "filter = 99999", NoEpicLimit); !errors.As(err, &apiErr) || apiErr.Status != 400 {
 		t.Fatalf("unknown filter: err = %v, want *APIError 400", err)
 	}

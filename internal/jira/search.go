@@ -95,6 +95,7 @@ func (c *Client) NoEpic(ctx context.Context, scope string, limit int) ([]Issue, 
 	if scope == "" {
 		return nil, false, nil
 	}
+	// truncated means the search hit limit; the ParentKey filter below may still shorten the result.
 	got, truncated, err := c.SearchN(ctx, scope+" AND parent is EMPTY AND issuetype != Epic AND issuetype not in subTaskIssueTypes() AND statusCategory != Done ORDER BY created DESC", limit)
 	if err != nil {
 		return nil, false, err
