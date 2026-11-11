@@ -247,7 +247,7 @@ func TestSetupPicksBoardByNumber(t *testing.T) {
 	if body := readFile(t, p); !strings.Contains(body, "default_board: 5") {
 		t.Errorf("config = %s", body)
 	}
-	for _, want := range []string{"  1) Alpha board (9)\n", "  2) Zeta board (5)\n", "Default board (number from the list, a board ID, or blank to choose in the UI): "} {
+	for _, want := range []string{"  1) Alpha board (9)\n", "  2) Zeta board (5)\n", "Default board: Zeta board (5)\n", "Default board (number from the list, a board ID, or blank to choose in the UI): "} {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("stderr missing %q:\n%s", want, errOut)
 		}

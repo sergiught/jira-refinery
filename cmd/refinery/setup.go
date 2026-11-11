@@ -230,10 +230,13 @@ func pickDefaultBoard(ctx context.Context, jc *jira.Client, r *bufio.Reader, pro
 		}
 		if n, err := strconv.Atoi(line); err == nil {
 			if n >= 1 && n <= len(shown) {
-				return shown[n-1].ID, nil
+				b := shown[n-1]
+				_, _ = fmt.Fprintf(prompt, "Default board: %s (%d)\n", b.Name, b.ID)
+				return b.ID, nil
 			}
 			for _, b := range boards {
 				if b.ID == n {
+					_, _ = fmt.Fprintf(prompt, "Default board: %s (%d)\n", b.Name, b.ID)
 					return n, nil
 				}
 			}
