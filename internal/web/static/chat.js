@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { el, clear, icon, toast } from "./dom.js";
+import { el, clear, icon, toast, proseNodes } from "./dom.js";
 import { effective, loadFolders, onFolders, openFolders, tilde } from "./folders.js";
 import { state, hooks } from "./state.js";
 import { applyDivider } from "./app.js";
@@ -47,7 +47,10 @@ function msgNode(it) {
     return el("div", { class: "msg msg--me" }, [el("span", { class: "msg__who", text: "You" }), el("p", { class: "msg__t", text: it.text })]);
   }
   const m = el("div", { class: "msg msg--ai" }, [el("span", { class: "msg__who" }, [icon("sparkle"), document.createTextNode("Claude")])]);
-  for (const para of it.text.split(/\n\s*\n/)) if (para.trim()) m.append(el("p", { class: "msg__t", text: para.trim() }));
+  for (const n of proseNodes(it.text)) {
+    if (n.tagName === "P") n.classList.add("msg__t");
+    m.append(n);
+  }
   return m;
 }
 

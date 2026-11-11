@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { el, clear, icon, relTime, toast } from "./dom.js";
+import { el, clear, icon, relTime, toast, proseNodes } from "./dom.js";
 import { state, set, hooks } from "./state.js";
 import { loadTickets, typeIcon, empty, initials, statBar } from "./tickets.js";
 import { loadEpics, priorityPill, sizePill } from "./epics.js";
@@ -154,7 +154,7 @@ function renderOverview() {
       body.append(sectionHead("Claude\u2019s summary", when ? "\u00b7 " + when : "", "sparkle"));
       if (ev.Summary && ev.Summary.Summary) {
         const prose = el("div", { class: "prose" });
-        for (const para of ev.Summary.Summary.split(/\n\s*\n/)) if (para.trim()) prose.append(el("p", { text: para.trim() }));
+        prose.append(...proseNodes(ev.Summary.Summary));
         body.append(prose);
       } else {
         body.append(el("p", { class: "none", text: "Not assessed yet" }));
@@ -275,7 +275,7 @@ function standupCard(epicKey, sd) {
     });
     actions.append(copy);
     const prose = el("div", { class: "prose standup__text" });
-    for (const para of sd.Text.split(/\n\s*\n/)) if (para.trim()) prose.append(el("p", { text: para.trim() }));
+    prose.append(...proseNodes(sd.Text));
     card.append(prose);
   } else {
     card.append(el("p", { class: "none", text: "No standup yet" }));

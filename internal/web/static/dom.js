@@ -8,6 +8,43 @@ export function el(tag, opts = {}, children = []) {
   return n;
 }
 
+// proseNodes turns plain model text into DOM nodes: fenced code, "- " bullet lists, short "Heading:" lines and
+// paragraphs. Built only with el()/textContent; the text is untrusted.
+export function proseNodes(text) {
+  const out = [];
+  const lines = String(text).replace(/\*\*/g, "").split("\n");
+  let para = [];
+  let items = null;
+  const flush = () => {
+    if (para.length) out.push(el("p", { text: para.join("\n") }));
+    if (items) out.push(el("ul", {}, items.map((t) => el("li", { text: t }))));
+    para = [];
+    items = null;
+  };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^\s*```/.test(line)) {
+      flush();
+      const code = [];
+      for (i++; i < lines.length && !/^\s*```/.test(lines[i]); i++) code.push(lines[i]);
+      out.push(el("pre", { class: "prose__pre", text: code.join("\n") }));
+    } else if (/^\s*[-*\u2022]\s+/.test(line)) {
+      if (para.length) flush();
+      (items = items || []).push(line.replace(/^\s*[-*\u2022]\s+/, "").trim());
+    } else if (!line.trim()) {
+      flush();
+    } else if (/:$/.test(line.trim()) && line.trim().length <= 60) {
+      flush();
+      out.push(el("p", { class: "prose__h", text: line.trim() }));
+    } else {
+      if (items) flush();
+      para.push(line.trim());
+    }
+  }
+  flush();
+  return out;
+}
+
 // icon builds a decorative CSS-mask icon: <i class="ic ic-NAME extra" aria-hidden="true">.
 // With a label it becomes an informative image instead (used for ticket type icons).
 export function icon(name, extra, label) {
