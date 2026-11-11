@@ -111,6 +111,7 @@ function rowNode(r) {
     l1.append(el("span", { class: "chip chip--draft" }, [icon("pencil"), document.createTextNode(kind)]));
   } else {
     l1.append(typeIcon(r.Issue.IssueType), el("span", { class: "key", text: r.Issue.Key }));
+    if (r.HasEdit) l1.append(el("span", { class: "chip chip--edit" }, [document.createTextNode("EDIT")]));
   }
   l1.append(el("span", { class: "nrow__sum", text: r.Issue.Summary }));
   const v = r.Assessment && r.Assessment.Verdict;
