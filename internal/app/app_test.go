@@ -747,6 +747,9 @@ func TestLoadIsTwoStage(t *testing.T) {
 	for {
 		d := waitEvent(t, ch, "load.progress").Data.(map[string]any)
 		seen[d["stage"].(string)+":"+d["state"].(string)] = true
+		if d["stage"] == "children" && d["state"] == "start" && d["count"] != 3 {
+			t.Errorf("children:start count = %v, want 3 epics", d["count"])
+		}
 		if d["stage"] == "timings" && d["state"] == "done" {
 			break
 		}

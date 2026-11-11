@@ -229,7 +229,7 @@ func (s *Service) load(ctx context.Context, boardID int) error {
 	}
 
 	stage, t = "children", time.Now()
-	s.loadProgress(boardID, stage, "start", 0, t)
+	s.loadProgress(boardID, stage, "start", len(epics), t)
 	var kids []jira.Issue
 	if len(keys) > 0 {
 		if kids, err = s.jira.Children(ctx, keys); err != nil {
