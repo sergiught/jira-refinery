@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+# Kept in lockstep with release.yaml.
+env:
+  GORELEASER_VERSION: v2.20.0
+
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -85,10 +89,10 @@ jobs:
       - name: Check GoReleaser config
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
-          version: "~> v2"
+          version: ${{ env.GORELEASER_VERSION }}
           args: check
       - name: Snapshot build
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
-          version: "~> v2"
-          args: release --snapshot --clean --skip=sign
+          version: ${{ env.GORELEASER_VERSION }}
+          args: release --snapshot --clean

@@ -24,18 +24,14 @@ refinery is a local web UI that helps you turn JIRA Cloud epics into well-refine
 
 ### Release binaries
 
-Download the archive for your platform (`refinery_<version>_<os>_<arch>.tar.gz`, for linux and darwin on amd64 and arm64) from the [releases page](https://github.com/sergiught/jira-refinery/releases), along with `checksums.txt` and `checksums.txt.sigstore.json`. Verify the checksums are signed by this repository's release workflow, then verify your archive:
+Download the binary for your platform from the [latest release](https://github.com/sergiught/jira-refinery/releases/latest): `refinery_Linux_x86_64`, `refinery_Linux_arm64`, `refinery_Darwin_x86_64` or `refinery_Darwin_arm64`. For example:
 
 ```sh
-cosign verify-blob \
-  --bundle checksums.txt.sigstore.json \
-  --certificate-identity-regexp '^https://github.com/sergiught/jira-refinery/\.github/workflows/release\.yaml@' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  checksums.txt
-sha256sum --ignore-missing -c checksums.txt
+curl -fsSLo refinery https://github.com/sergiught/jira-refinery/releases/latest/download/refinery_Linux_x86_64
+chmod +x refinery
 ```
 
-Then unpack the archive and put `refinery` on your `PATH`. Shell completions are in the archive's `completions/` folder, or generate them with `refinery completion <bash|zsh|fish>`.
+Then put `refinery` on your `PATH`. Generate shell completions with `refinery completion <bash|zsh|fish>`.
 
 ### With Go
 
