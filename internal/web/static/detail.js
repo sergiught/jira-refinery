@@ -80,18 +80,27 @@ function sectionHead(title, extra, ic) {
   return h;
 }
 
+function assessButton(e, label) {
+  const b = el("button", { class: "btn btn--primary", attrs: { type: "button", id: "assess-epic" } }, [icon(assessing(e.Key) ? "spin" : "sparkle"), text(assessing(e.Key) ? "Assessing\u2026" : label)]);
+  if (assessing(e.Key)) b.disabled = true;
+  else b.addEventListener("click", () => hooks.assessEpic && hooks.assessEpic(e.Key));
+  return b;
+}
+
 function renderOverview() {
   if (state.view === "attention") {
-    showEmpty("file", "Nothing selected", "Pick a ticket that needs attention.");
+    showEmpty("file", "Select a ticket", "Pick one that needs attention.");
     return;
   }
   const ev = state.view === "noepic" ? null : state.epics.find((e) => e.Epic.Key === state.epicKey);
   if (!ev) {
-    showEmpty("file", "Nothing selected", "Epic summaries, ticket assessments and proposed edits appear here.");
+    if (state.view === "noepic") showEmpty("file", "Select a ticket", "Its details and Claude\u2019s assessment appear here.");
+    else showEmpty("epic", "Select an epic", "Its summary, health and tickets appear here.");
     return;
   }
   const orphan = ev.Epic.Key === "_orphans";
   const h = ev.Health || {};
+  const unassessed = (h.Assessed || 0) === 0 && !ev.Assessment && !ev.Summary;
   const e = ev.Epic;
   const head = el("div", { class: "dhead" });
   if (orphan) {
@@ -106,7 +115,7 @@ function renderOverview() {
     );
     const meta = el("div", { class: "meta" });
     if (e.Priority) meta.append(metaItem("Priority", priorityPill(e.Priority)));
-    meta.append(metaItem("Size", sizePill(e.Size) || notSet()));
+    if (sizePill(e.Size)) meta.append(metaItem("Size", sizePill(e.Size)));
     meta.append(metaItem("Tickets", el("b", { class: "mono", text: String(h.Total || 0) })));
     const upd = relTime(e.Updated);
     if (upd) meta.append(metaItem("Updated", text(upd)));
@@ -116,38 +125,42 @@ function renderOverview() {
   if (orphan) {
     body.append(el("p", { class: "none", text: "These drafts are not linked to an epic on the loaded board." }));
   } else {
-    const actions = el("div", { class: "actions" });
-    const b = el("button", { class: "btn btn--primary", attrs: { type: "button", id: "assess-epic" } }, [icon(assessing(e.Key) ? "spin" : "sparkle"), text(assessing(e.Key) ? "Assessing\u2026" : h.Assessed === 0 ? "Assess" : "Re-assess")]);
-    if (assessing(e.Key)) b.disabled = true;
-    else b.addEventListener("click", () => hooks.assessEpic && hooks.assessEpic(e.Key));
-    actions.append(b);
-    if (h.Assessed > 0 && (h.Assessed < h.Total || h.Stale)) {
-      const r = el("button", { class: "btn", attrs: { type: "button", id: "assess-resume" } }, [icon("refresh"), text("Resume (only missing/changed)")]);
-      if (assessing(e.Key)) r.disabled = true;
-      else r.addEventListener("click", () => hooks.assessEpic && hooks.assessEpic(e.Key, true));
-      actions.append(r);
-    }
-    body.append(actions);
-    body.append(sectionHead("Epic description"));
-    body.append(verdictCard(ev.Assessment, ev.Stale, e.Key, e.Key, false));
-    const when = ev.Summary ? relTime(ev.Summary.CreatedAt) : "";
-    body.append(sectionHead("Claude\u2019s summary", when ? "\u00b7 " + when : "", "sparkle"));
-    if (ev.Summary && ev.Summary.Summary) {
-      const prose = el("div", { class: "prose" });
-      for (const para of ev.Summary.Summary.split(/\n\s*\n/)) if (para.trim()) prose.append(el("p", { text: para.trim() }));
-      body.append(prose);
-    } else {
-      body.append(el("p", { class: "none", text: "Not assessed yet" }));
-    }
-  }
-  if (!orphan) {
     const sd = ev.Standup;
-    body.append(sectionHead("Standup", sd ? "\u00b7 generated " + relTime(sd.CreatedAt) : "", "sparkle"), standupCard(e.Key, sd));
-  }
-  body.append(sectionHead("Health"), healthCard(h));
-  if (!orphan) {
+    const standup = [sectionHead("Standup", sd ? "\u00b7 generated " + relTime(sd.CreatedAt) : "", "sparkle"), standupCard(e.Key, sd)];
     const stats = el("div", { class: "estats" });
-    body.append(sectionHead("Stats"), stats);
+    if (unassessed) {
+      body.append(
+        el("div", { class: "card assess-cta" }, [
+          el("h3", { text: "Not assessed yet" }),
+          el("p", { text: "Claude reads the epic and its " + (h.Total || 0) + " tickets, grades each one and writes a summary. Nothing is written to JIRA." }),
+          assessButton(e, "Assess"),
+        ]),
+        sectionHead("Health"),
+        healthCard(h),
+        ...standup,
+        sectionHead("Stats"),
+        stats,
+      );
+    } else {
+      const actions = el("div", { class: "actions" }, [assessButton(e, "Re-assess")]);
+      if (h.Assessed > 0 && (h.Assessed < h.Total || h.Stale)) {
+        const r = el("button", { class: "btn", attrs: { type: "button", id: "assess-resume" } }, [icon("refresh"), text("Resume (only missing/changed)")]);
+        if (assessing(e.Key)) r.disabled = true;
+        else r.addEventListener("click", () => hooks.assessEpic && hooks.assessEpic(e.Key, true));
+        actions.append(r);
+      }
+      body.append(actions);
+      const when = ev.Summary ? relTime(ev.Summary.CreatedAt) : "";
+      body.append(sectionHead("Claude\u2019s summary", when ? "\u00b7 " + when : "", "sparkle"));
+      if (ev.Summary && ev.Summary.Summary) {
+        const prose = el("div", { class: "prose" });
+        for (const para of ev.Summary.Summary.split(/\n\s*\n/)) if (para.trim()) prose.append(el("p", { text: para.trim() }));
+        body.append(prose);
+      } else {
+        body.append(el("p", { class: "none", text: "Not assessed yet" }));
+      }
+      body.append(sectionHead("Health"), healthCard(h), sectionHead("Epic description"), verdictCard(ev.Assessment, ev.Stale, e.Key, e.Key, false), ...standup, sectionHead("Stats"), stats);
+    }
     fillStats(stats, e.Key);
   }
   show(head, body);

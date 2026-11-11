@@ -320,6 +320,9 @@ button { cursor: pointer; }
 .prose p{margin:0}
 .prose code,.code{font:550 .88em var(--font-mono);background:var(--bg-chip);border-radius:5px;padding:1px 5px}
 .card{border:1px solid var(--border);border-radius:var(--r-lg);background:var(--bg-raised);box-shadow:var(--shadow-1)}
+.assess-cta{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:18px 20px}
+.assess-cta h3{margin:0;font:650 15px/20px var(--font-ui);letter-spacing:-.012em;color:var(--text)}
+.assess-cta p{margin:0 0 4px;max-width:52ch;font-size:13px;line-height:19px;color:var(--text-2)}
 .hov{padding:16px;display:flex;flex-direction:column;gap:14px}
 .hov__bar{display:flex;gap:3px;height:8px}
 .hov__bar i{display:block;height:100%;border-radius:var(--r-full)}
