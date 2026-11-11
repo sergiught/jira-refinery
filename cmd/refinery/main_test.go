@@ -17,15 +17,15 @@ func TestDenyReadPaths(t *testing.T) {
 	}{
 		{
 			"xdg under home", "/home/u/.config/refinery/config.yaml", "/home/u/.local/share/refinery/state.db", "/home/u",
-			[]string{"//home/u/.config/refinery/**", "~/.config/refinery/**", "//home/u/.local/share/refinery/**", "~/.local/share/refinery/**", "//home/u/.ssh/**", "//home/u/.aws/**", "//home/u/.gnupg/**", "//home/u/.config/**", "//home/u/.kube/**", "//home/u/.docker/**", "//home/u/.password-store/**", "//home/u/.netrc", "//home/u/.claude/**", "//home/u/.claude.json", "//home/u/.git-credentials", "//home/u/.npmrc", "//home/u/.pypirc", "//home/u/.local/share/keyrings/**", "//home/u/.bash_history", "//home/u/.zsh_history", "//home/u/.histfile", "//proc/**", "//run/user/1/refinery-x/**", "**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/id_rsa*", "**/id_ed25519*", "**/.git/config", "**/.npmrc", "**/.netrc", "**/.pypirc"},
+			[]string{"//home/u/.config/refinery/**", "~/.config/refinery/**", "//home/u/.local/share/refinery/**", "~/.local/share/refinery/**", "//home/u/.ssh/**", "//home/u/.aws/**", "//home/u/.gnupg/**", "//home/u/.config/**", "//home/u/.kube/**", "//home/u/.docker/**", "//home/u/.password-store/**", "//home/u/.netrc", "//home/u/.claude/**", "//home/u/.claude.json", "//home/u/.git-credentials", "//home/u/.npmrc", "//home/u/.pypirc", "//home/u/.local/share/keyrings/**", "//home/u/.bash_history", "//home/u/.zsh_history", "//home/u/.histfile", "//proc/**", "//run/user/1/refinery-x/**", "/**/.env", "/**/.env.*", "/**/*.pem", "/**/*.key", "/**/id_rsa*", "/**/id_ed25519*", "/**/.git/config", "/**/.npmrc", "/**/.netrc", "/**/.pypirc"},
 		},
 		{
 			"outside home", "/etc/refinery/config.yaml", "/var/lib/refinery/state.db", "/home/u",
-			[]string{"//etc/refinery/**", "//var/lib/refinery/**", "//home/u/.ssh/**", "//home/u/.aws/**", "//home/u/.gnupg/**", "//home/u/.config/**", "//home/u/.kube/**", "//home/u/.docker/**", "//home/u/.password-store/**", "//home/u/.netrc", "//home/u/.claude/**", "//home/u/.claude.json", "//home/u/.git-credentials", "//home/u/.npmrc", "//home/u/.pypirc", "//home/u/.local/share/keyrings/**", "//home/u/.bash_history", "//home/u/.zsh_history", "//home/u/.histfile", "//proc/**", "//run/user/1/refinery-x/**", "**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/id_rsa*", "**/id_ed25519*", "**/.git/config", "**/.npmrc", "**/.netrc", "**/.pypirc"},
+			[]string{"//etc/refinery/**", "//var/lib/refinery/**", "//home/u/.ssh/**", "//home/u/.aws/**", "//home/u/.gnupg/**", "//home/u/.config/**", "//home/u/.kube/**", "//home/u/.docker/**", "//home/u/.password-store/**", "//home/u/.netrc", "//home/u/.claude/**", "//home/u/.claude.json", "//home/u/.git-credentials", "//home/u/.npmrc", "//home/u/.pypirc", "//home/u/.local/share/keyrings/**", "//home/u/.bash_history", "//home/u/.zsh_history", "//home/u/.histfile", "//proc/**", "//run/user/1/refinery-x/**", "/**/.env", "/**/.env.*", "/**/*.pem", "/**/*.key", "/**/id_rsa*", "/**/id_ed25519*", "/**/.git/config", "/**/.npmrc", "/**/.netrc", "/**/.pypirc"},
 		},
 		{
 			"same dir", "/home/u/x/config.yaml", "/home/u/x/state.db", "/home/u",
-			[]string{"//home/u/x/**", "~/x/**", "//home/u/.ssh/**", "//home/u/.aws/**", "//home/u/.gnupg/**", "//home/u/.config/**", "//home/u/.kube/**", "//home/u/.docker/**", "//home/u/.password-store/**", "//home/u/.netrc", "//home/u/.claude/**", "//home/u/.claude.json", "//home/u/.git-credentials", "//home/u/.npmrc", "//home/u/.pypirc", "//home/u/.local/share/keyrings/**", "//home/u/.bash_history", "//home/u/.zsh_history", "//home/u/.histfile", "//proc/**", "//run/user/1/refinery-x/**", "**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/id_rsa*", "**/id_ed25519*", "**/.git/config", "**/.npmrc", "**/.netrc", "**/.pypirc"},
+			[]string{"//home/u/x/**", "~/x/**", "//home/u/.ssh/**", "//home/u/.aws/**", "//home/u/.gnupg/**", "//home/u/.config/**", "//home/u/.kube/**", "//home/u/.docker/**", "//home/u/.password-store/**", "//home/u/.netrc", "//home/u/.claude/**", "//home/u/.claude.json", "//home/u/.git-credentials", "//home/u/.npmrc", "//home/u/.pypirc", "//home/u/.local/share/keyrings/**", "//home/u/.bash_history", "//home/u/.zsh_history", "//home/u/.histfile", "//proc/**", "//run/user/1/refinery-x/**", "/**/.env", "/**/.env.*", "/**/*.pem", "/**/*.key", "/**/id_rsa*", "/**/id_ed25519*", "/**/.git/config", "/**/.npmrc", "/**/.netrc", "/**/.pypirc"},
 		},
 	}
 	for _, tc := range tests {
@@ -62,7 +62,7 @@ func TestDenyReadPathsSymlink(t *testing.T) {
 		want = append(want, "/"+tmp+"/"+n)
 	}
 	want = append(want, "//proc/**", "/"+rt+"/**", "~/rt/**")
-	want = append(want, "**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/id_rsa*", "**/id_ed25519*", "**/.git/config", "**/.npmrc", "**/.netrc", "**/.pypirc")
+	want = append(want, "/**/.env", "/**/.env.*", "/**/*.pem", "/**/*.key", "/**/id_rsa*", "/**/id_ed25519*", "/**/.git/config", "/**/.npmrc", "/**/.netrc", "/**/.pypirc")
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v want %v", got, want)
 	}
@@ -112,12 +112,17 @@ func TestDenyReadPathsRuntimeDirAndGlobs(t *testing.T) {
 	home := t.TempDir()
 	rt := filepath.Join(home, "run", "refinery-abc")
 	got := denyReadPaths(filepath.Join(home, ".config/refinery/config.yaml"), filepath.Join(home, ".local/share/refinery/store.db"), rt, home)
-	for _, want := range []string{"/" + rt + "/**", "~/run/refinery-abc/**", "**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/id_rsa*", "**/id_ed25519*", "**/.git/config", "**/.npmrc", "**/.netrc", "**/.pypirc"} {
+	for _, want := range []string{"/" + rt + "/**", "~/run/refinery-abc/**", "/**/.env", "/**/.env.*", "/**/*.pem", "/**/*.key", "/**/id_rsa*", "/**/id_ed25519*", "/**/.git/config", "/**/.npmrc", "/**/.netrc", "/**/.pypirc"} {
 		if !slices.Contains(got, want) {
 			t.Errorf("missing %q in %v", want, got)
 		}
 	}
-	if slices.Contains(got, "**/.env*") {
+	for _, g := range got {
+		if strings.HasPrefix(g, "**/") {
+			t.Errorf("glob %q is anchored at cwd, want //**/", g)
+		}
+	}
+	if slices.Contains(got, "//**/.env*") {
 		t.Error("over-broad .env* glob present")
 	}
 }

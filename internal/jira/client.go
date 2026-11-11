@@ -86,6 +86,8 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 			if err := c.sleep(ctx, retryDelay(resp.Header.Get("Retry-After"))); err != nil {
 				return err
 			}
+		case resp.StatusCode >= 300 && resp.StatusCode < 400:
+			return fmt.Errorf("jira: HTTP %d redirect to %s (redirects are not followed)", resp.StatusCode, resp.Header.Get("Location"))
 		default:
 			return &APIError{Status: resp.StatusCode, Body: string(data)}
 		}

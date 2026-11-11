@@ -143,7 +143,8 @@ func denyReadPaths(configPath, storePath, runtimeDir, home string) []string {
 	add("//proc/**")
 	// The runtime dir holds mcp.json with the bearer token.
 	addDir(runtimeDir)
-	for _, g := range []string{"**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/id_rsa*", "**/id_ed25519*", "**/.git/config", "**/.npmrc", "**/.netrc", "**/.pypirc"} {
+	// "//" anchors at the filesystem root, so the globs cover --add-dir folders, not just cwd.
+	for _, g := range []string{"/**/.env", "/**/.env.*", "/**/*.pem", "/**/*.key", "/**/id_rsa*", "/**/id_ed25519*", "/**/.git/config", "/**/.npmrc", "/**/.netrc", "/**/.pypirc"} {
 		add(g)
 	}
 	return out

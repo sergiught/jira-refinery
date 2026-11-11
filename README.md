@@ -33,7 +33,7 @@ chmod +x refinery
 
 On macOS, clear the quarantine flag before the first run: `xattr -d com.apple.quarantine ./refinery`.
 
-To verify the download, fetch `checksums.txt` and its signature bundle from the same release, then check the signature, the checksum and the build provenance:
+The checksums name the asset `refinery_Linux_x86_64`, so the snippet below downloads it under that name; verify it before renaming it to `refinery`. To verify the download, fetch `checksums.txt` and its signature bundle from the same release, then check the signature, the checksum and the build provenance:
 
 ```sh
 base=https://github.com/sergiught/jira-refinery/releases/latest/download
@@ -42,7 +42,7 @@ curl -fsSLO "$base/checksums.txt.cosign.bundle"
 curl -fsSLo refinery_Linux_x86_64 "$base/refinery_Linux_x86_64"
 
 cosign verify-blob --bundle checksums.txt.cosign.bundle \
-  --certificate-identity-regexp 'https://github.com/sergiught/jira-refinery/' \
+  --certificate-identity-regexp '^https://github.com/sergiught/jira-refinery/.github/workflows/release.yaml@refs/heads/main$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   checksums.txt
 sha256sum -c checksums.txt --ignore-missing   # macOS: shasum -a 256 -c checksums.txt --ignore-missing

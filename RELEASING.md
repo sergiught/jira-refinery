@@ -26,7 +26,7 @@ The README tells users how to verify a download against these.
 
 ## Before merging the release PR
 
-By default the workflow uses only `GITHUB_TOKEN`, and pull requests created with it do not trigger other workflows, so CI does not run on the release PR. Run `make lint test audit` locally before merging.
+By default the workflow uses only `GITHUB_TOKEN`, and pull requests created with it do not trigger other workflows, so CI does not run on the release PR. Run `make check` locally before merging.
 
 Optional: to get CI on release PRs, create a fine-grained personal access token with contents and pull-requests read/write on this repository and store it as the repository secret `RELEASE_PLEASE_TOKEN`. The workflow uses it when present (`secrets.RELEASE_PLEASE_TOKEN || github.token`).
 

@@ -83,7 +83,7 @@ format-check: $(GOFUMPT) ## Fail if any file needs gofumpt formatting
 tools: $(GOLANGCI_LINT) $(GOVULNCHECK) $(GOFUMPT) $(GITLEAKS) ## Install the pinned dev tools
 
 cover: ## Run tests with coverage and print the total
-	go test -race -coverprofile=$(BUILD_DIR)/cover.out ./... && go tool cover -func=$(BUILD_DIR)/cover.out | tail -1
+	mkdir -p $(BUILD_DIR) && go test -race -coverprofile=$(BUILD_DIR)/cover.out ./... && go tool cover -func=$(BUILD_DIR)/cover.out | tail -1
 
 install: ## Install refinery into GOPATH/bin
 	go install -ldflags "$(GO_LINKER_FLAGS)" ./cmd/refinery
