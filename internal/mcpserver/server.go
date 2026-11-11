@@ -20,6 +20,17 @@ import (
 	"github.com/sergiught/jira-refinery/internal/store"
 )
 
+const (
+	maxSummaryLen     = 255
+	maxDescriptionLen = 32 * 1024
+	maxMCPBody        = 1 << 20
+)
+
+var (
+	errUnknownTicket = errors.New("unknown ticket: not on the current board")
+	errEditExists    = errors.New("a pending edit already exists for this ticket; the user must review or discard it first")
+)
+
 var strictPolicy = bluemonday.StrictPolicy()
 
 type keyIn struct {
@@ -132,7 +143,7 @@ func Handler(svc *app.Service, token string) http.Handler {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
-		mh.ServeHTTP(w, r)
+		http.MaxBytesHandler(mh, maxMCPBody).ServeHTTP(w, r)
 	})
 }
 
@@ -157,6 +168,9 @@ func newServer(svc *app.Service) *mcp.Server {
 		Description: "Read one ticket: fields, description as markdown, plain-text comments and issue links.",
 	},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in keyIn) (*mcp.CallToolResult, ticketOut, error) {
+			if _, ok := svc.CachedIssue(in.Key); !ok {
+				return nil, ticketOut{}, errUnknownTicket
+			}
 			out, err := getTicket(ctx, svc, in.Key)
 			return nil, out, err
 		})
@@ -179,6 +193,9 @@ func newServer(svc *app.Service) *mcp.Server {
 		Description: "Create a local draft ticket under an epic (omit epic_key to create a ticket with no epic, in project_key or the board's first project) for the user to review and push. Does not write to JIRA. " + tmpl + vals,
 	},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in draftIn) (*mcp.CallToolResult, draftOut, error) {
+			if err := checkLens(in.Summary, in.DescriptionMD); err != nil {
+				return nil, draftOut{}, err
+			}
 			id, err := svc.CreateDraft(store.Draft{
 				EpicKey: in.EpicKey, ProjectKey: in.ProjectKey, Summary: in.Summary, DescriptionMD: in.DescriptionMD,
 				Priority: deref(in.Priority), Size: deref(in.Size), IssueTypeID: deref(in.IssueTypeID),
@@ -191,12 +208,33 @@ func newServer(svc *app.Service) *mcp.Server {
 		Description: "Propose an edit to an existing ticket for the user to review and push. Omitted fields stay unchanged. Does not write to JIRA. " + tmpl + vals,
 	},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in editIn) (*mcp.CallToolResult, editOut, error) {
+			if _, ok := svc.CachedIssue(in.TicketKey); !ok {
+				return nil, editOut{}, errUnknownTicket
+			}
+			if err := checkLens(deref(in.Summary), deref(in.DescriptionMD)); err != nil {
+				return nil, editOut{}, err
+			}
+			if ed, err := svc.Edit(in.TicketKey); err != nil {
+				return nil, editOut{}, err
+			} else if ed != nil {
+				return nil, editOut{}, errEditExists
+			}
 			err := svc.ProposeEdit(ctx, in.TicketKey, store.EditFields{
 				Summary: in.Summary, DescriptionMD: in.DescriptionMD, Priority: in.Priority, Size: in.Size,
 			})
 			return nil, editOut{OK: err == nil}, err
 		})
 	return s
+}
+
+func checkLens(summary, description string) error {
+	if len(summary) > maxSummaryLen {
+		return fmt.Errorf("%w: summary exceeds %d bytes", app.ErrValidation, maxSummaryLen)
+	}
+	if len(description) > maxDescriptionLen {
+		return fmt.Errorf("%w: description_md exceeds %d bytes", app.ErrValidation, maxDescriptionLen)
+	}
+	return nil
 }
 
 func nz(s []string) []string {

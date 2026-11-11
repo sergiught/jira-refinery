@@ -898,3 +898,39 @@ func TestLoadingReportsBoardLoadInProgress(t *testing.T) {
 		t.Fatalf("after done: %s", got)
 	}
 }
+
+func TestTicketRowsCarryHasEdit(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	if resp, body := e.do(t, "POST", "/api/edits/PAY-12", `{"description_md":"One"}`); resp.StatusCode != 200 {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+	resp, body := e.do(t, "GET", "/api/epics/PAY-3/tickets", "")
+	if resp.StatusCode != 200 {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+	var v []struct {
+		Rows []struct {
+			Issue   struct{ Key string }
+			HasEdit bool
+		}
+	}
+	if err := json.Unmarshal([]byte(body), &v); err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, g := range v {
+		for _, r := range g.Rows {
+			seen++
+			if r.HasEdit != (r.Issue.Key == "PAY-12") {
+				t.Errorf("%s HasEdit=%v", r.Issue.Key, r.HasEdit)
+			}
+		}
+	}
+	if seen == 0 {
+		t.Fatalf("no rows: %s", body)
+	}
+	if resp, body := e.do(t, "POST", "/api/edits/PAY-12", `{"description_md":"Two"}`); resp.StatusCode != 200 {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+}

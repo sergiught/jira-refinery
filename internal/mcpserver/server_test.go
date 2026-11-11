@@ -278,3 +278,78 @@ func TestBlankSummaryIsToolError(t *testing.T) {
 		t.Fatalf("res = %v %s", res.IsError, text(res))
 	}
 }
+
+func TestGetTicketRejectsOffBoardKey(t *testing.T) {
+	e := setupOpen(t)
+	res := e.call(t, "get_ticket", map[string]any{"key": "OTHER-1"})
+	if !res.IsError || !strings.Contains(text(res), "not on the current board") {
+		t.Fatalf("err=%v out=%s", res.IsError, text(res))
+	}
+	if res := e.call(t, "get_ticket", map[string]any{"key": "PAY-12"}); res.IsError {
+		t.Fatal(text(res))
+	}
+}
+
+func TestProposeEditRejectsOffBoardKey(t *testing.T) {
+	e := setupOpen(t)
+	res := e.call(t, "propose_edit", map[string]any{"ticket_key": "OTHER-1", "summary": "x"})
+	if !res.IsError || !strings.Contains(text(res), "not on the current board") {
+		t.Fatalf("err=%v out=%s", res.IsError, text(res))
+	}
+	if ed, _ := e.st.Edit("OTHER-1"); ed != nil {
+		t.Fatal("edit saved for off-board key")
+	}
+}
+
+func TestProposeEditRefusesWhenPendingEditExists(t *testing.T) {
+	e := setupOpen(t)
+	if res := e.call(t, "propose_edit", map[string]any{"ticket_key": "PAY-12", "summary": "First"}); res.IsError {
+		t.Fatal(text(res))
+	}
+	res := e.call(t, "propose_edit", map[string]any{"ticket_key": "PAY-12", "summary": "Second"})
+	if !res.IsError || !strings.Contains(text(res), "pending edit already exists") {
+		t.Fatalf("err=%v out=%s", res.IsError, text(res))
+	}
+	ed, _ := e.st.Edit("PAY-12")
+	if ed == nil || ed.Proposed.Summary == nil || *ed.Proposed.Summary != "First" {
+		t.Fatalf("%+v", ed)
+	}
+}
+
+func TestCreateDraftRejectsOversizedFields(t *testing.T) {
+	e := setupOpen(t)
+	long := func(n int) string { return strings.Repeat("a", n) }
+	for name, args := range map[string]map[string]any{
+		"summary":     {"epic_key": "PAY-3", "summary": long(256), "description_md": "d"},
+		"description": {"epic_key": "PAY-3", "summary": "ok", "description_md": long(32*1024 + 1)},
+	} {
+		if res := e.call(t, "create_draft", args); !res.IsError {
+			t.Errorf("%s: oversized accepted", name)
+		}
+	}
+	if res := e.call(t, "propose_edit", map[string]any{"ticket_key": "PAY-12", "summary": long(256)}); !res.IsError {
+		t.Error("propose_edit oversized summary accepted")
+	}
+	if res := e.call(t, "propose_edit", map[string]any{"ticket_key": "PAY-12", "description_md": long(32*1024 + 1)}); !res.IsError {
+		t.Error("propose_edit oversized description accepted")
+	}
+	if res := e.call(t, "create_draft", map[string]any{"epic_key": "PAY-3", "summary": long(255), "description_md": long(32 * 1024)}); res.IsError {
+		t.Errorf("limit-sized fields rejected: %s", text(res))
+	}
+}
+
+func TestMCPBodyLimit(t *testing.T) {
+	e := setupOpen(t)
+	req, _ := http.NewRequest("POST", e.srv.URL, strings.NewReader(strings.Repeat("a", maxMCPBody+1)))
+	req.Header.Set("Authorization", "Bearer tok")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+}

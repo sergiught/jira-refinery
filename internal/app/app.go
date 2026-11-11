@@ -400,6 +400,11 @@ func (s *Service) EpicRows(epicKey string) ([]board.Row, error) {
 	rows := []board.Row{}
 	for _, k := range kids {
 		r := board.Row{Issue: k, Flags: board.LocalFlags(k)}
+		if ed, err := s.store.Edit(k.Key); err != nil {
+			return nil, err
+		} else {
+			r.HasEdit = ed != nil
+		}
 		if a, ok := assess[k.Key]; ok {
 			r.Assessment = &a
 			r.Stale = k.Updated.After(a.IssueUpdated)
@@ -454,6 +459,11 @@ func (s *Service) NoEpicRows() ([]board.Row, error) {
 	}
 	for _, k := range tickets {
 		r := board.Row{Issue: k, Flags: board.LocalFlags(k)}
+		if ed, err := s.store.Edit(k.Key); err != nil {
+			return nil, err
+		} else {
+			r.HasEdit = ed != nil
+		}
 		if a, ok := assess[k.Key]; ok {
 			r.Assessment = &a
 			r.Stale = k.Updated.After(a.IssueUpdated)
@@ -633,6 +643,9 @@ func (s *Service) Ticket(ctx context.Context, key string) (TicketView, error) {
 	}
 	return v, nil
 }
+
+// Edit returns the pending proposed edit for key, or nil if none.
+func (s *Service) Edit(key string) (*store.ProposedEdit, error) { return s.store.Edit(key) }
 
 func (s *Service) CachedIssue(key string) (jira.Issue, bool) {
 	s.mu.Lock()
