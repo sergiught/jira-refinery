@@ -104,7 +104,7 @@ function renderControls() {
   ui.send.disabled = busy;
   ui.send.classList.toggle("is-disabled", busy);
   ui.reset.hidden = !cur;
-  ui.input.placeholder = cur ? (running.has(cur.sel) ? "Claude is working\u2026" : "Message " + cur.key + "\u2026") : "";
+  ui.input.placeholder = cur ? (running.has(cur.sel) ? "Claude is working\u2026" : "Ask Claude about " + cur.key + "\u2026") : "";
   if (wasDisabled && !busy && cur && cur.sel === refocusSel) {
     refocusSel = null;
     ui.input.focus();
@@ -144,8 +144,10 @@ export function resetRunning() {
 function syncLayout() {
   const cur = currentSelection();
   const right = document.getElementById("right-pane");
-  const open = (cur ? items(cur.sel).length > 0 : false) || ui.input.value.trim() !== "" || pane().contains(document.activeElement);
+  const none = !cur;
+  const open = !none && (items(cur.sel).length > 0 || ui.input.value.trim() !== "" || pane().contains(document.activeElement));
   const was = right.classList.contains("right--chat-open");
+  right.classList.toggle("right--chat-none", none);
   right.classList.toggle("right--chat-open", open);
   if (open && !was) applyDivider();
 }
@@ -250,15 +252,13 @@ export function initChat() {
   input.addEventListener("blur", () => setTimeout(syncLayout, 0)); // re-check after focus settles; typed text or focus on Send/Reset keeps it open
   const sendBtn = el("button", { class: "btn btn--accent btn--sm", attrs: { type: "button" } }, [document.createTextNode("Send"), icon("enter")]);
   sendBtn.addEventListener("click", send);
-  const kbd = (t) => el("span", { class: "kbd", text: t });
+  input.rows = 1;
+  sendBtn.title = "Enter send \u00b7 Shift+Enter new line";
   clear(pane()).append(
     el("div", { class: "chat__head" }, [ctx, el("span", { class: "chat__sp" }), reset]),
     dirs,
     log,
-    el("div", { class: "chat__in" }, [
-      input,
-      el("div", { class: "chat__bar" }, [kbd("Enter"), document.createTextNode("send"), kbd("Shift"), document.createTextNode("+"), kbd("Enter"), document.createTextNode("newline"), el("span", { class: "sp" }), sendBtn]),
-    ]),
+    el("div", { class: "chat__in" }, [input, sendBtn]),
   );
   ui = { ctx, dirs, log, input, reset, send: sendBtn };
   hooks.onSelection = render;
