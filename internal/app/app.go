@@ -275,16 +275,49 @@ func (s *Service) load(ctx context.Context, boardID int) error {
 		prevNoEpic, prevTrunc = s.c.noEpic, s.c.noEpicTruncated
 	}
 	s.c = cache{boardID: boardID, projects: projects, epics: epics, children: children, noEpic: prevNoEpic, noEpicTruncated: prevTrunc, noEpicPending: true, meta: meta, timings: timings, tickets: map[string]ticketEntry{}, loadSeq: seq}
+	startKeys := keySet(prevNoEpic)
 	s.mu.Unlock()
-	if !s.spawn(func() { s.loadNoEpic(noEpicCtx, boardID, seq, scope, projectScope) }) {
+	if !s.spawn(func() { s.loadNoEpic(noEpicCtx, boardID, seq, scope, projectScope, startKeys) }) {
 		noEpicCancel()
 	}
 	return nil
 }
 
+// keySet returns the keys of issues.
+func keySet(issues []jira.Issue) map[string]bool {
+	m := make(map[string]bool, len(issues))
+	for _, i := range issues {
+		m[i.Key] = true
+	}
+	return m
+}
+
+// reconcileNoEpic applies to the fetched list is the changes made to the
+// retained list while the fetch ran: keys in startKeys that left cur (attached
+// or gone) are dropped, and keys not in startKeys that entered cur (pushed) are
+// prepended in cur's order.
+func reconcileNoEpic(is, cur []jira.Issue, startKeys map[string]bool) []jira.Issue {
+	curKeys := keySet(cur)
+	isKeys := keySet(is)
+	var added []jira.Issue
+	for _, i := range cur {
+		if !startKeys[i.Key] && !isKeys[i.Key] {
+			added = append(added, i)
+		}
+	}
+	out := added
+	for _, i := range is {
+		if startKeys[i.Key] && !curKeys[i.Key] {
+			continue
+		}
+		out = append(out, i)
+	}
+	return out
+}
+
 // loadNoEpic is stage 2: it fetches the no-epic tickets and stores them unless
-// a newer load replaced this one.
-func (s *Service) loadNoEpic(ctx context.Context, boardID int, seq uint64, scope, projectScope string) {
+// a newer load replaced this one. startKeys is the retained list the load began with.
+func (s *Service) loadNoEpic(ctx context.Context, boardID int, seq uint64, scope, projectScope string, startKeys map[string]bool) {
 	t := time.Now()
 	s.loadProgress(boardID, "noepic", "start", 0, t)
 	is, trunc, err := s.jira.NoEpic(ctx, scope, jira.NoEpicLimit)
@@ -309,6 +342,9 @@ func (s *Service) loadNoEpic(ctx context.Context, boardID int, seq uint64, scope
 	if s.c.loadSeq != seq {
 		s.mu.Unlock()
 		return
+	}
+	if err == nil {
+		is = reconcileNoEpic(is, s.c.noEpic, startKeys)
 	}
 	s.c.noEpic, s.c.noEpicTruncated, s.c.noEpicErr, s.c.noEpicPending = is, trunc, err, false
 	s.mu.Unlock()

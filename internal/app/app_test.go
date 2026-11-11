@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -1039,5 +1040,58 @@ func TestCloseCancelsPendingNoEpic(t *testing.T) {
 	case <-done:
 	case <-time.After(3 * time.Second):
 		t.Fatal("Close did not return with stage 2 pending")
+	}
+}
+
+// A search that started before an attach can return a stale list (JIRA's index
+// lags); the attach made while it ran must still win.
+func TestNoEpicLandingKeepsConcurrentAttach(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	e.fake.Mutate(func() { e.fake.NoEpicGate = make(chan struct{}) })
+	if err := e.svc.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.AttachToEpic(context.Background(), []string{"PAY-17"}, "PAY-1"); err != nil {
+		t.Fatal(err)
+	}
+	e.fake.Mutate(func() {
+		e.fake.Issues["PAY-17"].ParentKey = "" // the stale search still sees it
+		close(e.fake.NoEpicGate)
+		e.fake.NoEpicGate = nil
+	})
+	e.waitNoEpic(t)
+	ne := rowKeys(t, e, NoEpicKey)
+	if slices.Contains(ne, "PAY-17") || len(ne) != 5 {
+		t.Errorf("noepic = %v, want 5 rows without PAY-17", ne)
+	}
+	if !slices.Contains(rowKeys(t, e, "PAY-1"), "PAY-17") {
+		t.Error("PAY-17 not under PAY-1")
+	}
+}
+
+func TestNoEpicLandingKeepsConcurrentPush(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	e.fake.Mutate(func() { e.fake.NoEpicGate = make(chan struct{}) })
+	if err := e.svc.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	id, err := e.svc.CreateDraft(store.Draft{ProjectKey: "PAY", Summary: "Pushed", Priority: "High"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := e.svc.PushDraft(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.fake.Mutate(func() {
+		delete(e.fake.Issues, key) // the stale search does not see it yet
+		close(e.fake.NoEpicGate)
+		e.fake.NoEpicGate = nil
+	})
+	e.waitNoEpic(t)
+	if ne := rowKeys(t, e, NoEpicKey); !slices.Contains(ne, key) || len(ne) != 7 {
+		t.Errorf("noepic = %v, want 7 rows including %s", ne, key)
 	}
 }
