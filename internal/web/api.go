@@ -384,7 +384,8 @@ func (s *server) routes(mux *http.ServeMux) {
 		if err != nil {
 			return 0, nil, err
 		}
-		return 200, map[string]any{"rows": rows}, nil
+		pending, truncated := s.svc.NoEpicStatus()
+		return 200, map[string]any{"rows": rows, "truncated": truncated, "loading": pending}, nil
 	}))
 	mux.HandleFunc("GET /api/attention", h(func(w http.ResponseWriter, r *http.Request) (int, any, error) {
 		rows, err := s.svc.Attention()
