@@ -89,12 +89,14 @@ type Fake struct {
 
 	Boards        []FakeBoard
 	BoardProjects map[int][]string
-	Issues        map[string]*FakeIssue
-	SizeField     FakeSizeField
-	ExtraFields   []FakeField
-	Sizes         []string
-	Priorities    []string
-	IssueTypes    []FakeIssueType
+	// FailBoards, when > 0, makes GET /rest/agile/1.0/board answer with that status.
+	FailBoards  int
+	Issues      map[string]*FakeIssue
+	SizeField   FakeSizeField
+	ExtraFields []FakeField
+	Sizes       []string
+	Priorities  []string
+	IssueTypes  []FakeIssueType
 	// CreateGate, when non-nil, blocks POST /rest/api/3/issue until it is closed or receives.
 	CreateGate   chan struct{}
 	MetaPageSize int // page size for createmeta endpoints (default 2)
@@ -287,6 +289,10 @@ func window(startAt, size, total int) (int, int) {
 func (f *Fake) handleBoards(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.FailBoards > 0 {
+		writeJSON(w, f.FailBoards, map[string]any{"errorMessages": []string{"forced failure"}})
+		return
+	}
 	startAt, max := intParam(r, "startAt", 0), intParam(r, "maxResults", 50)
 	lo, hi := window(startAt, max, len(f.Boards))
 	vals := []map[string]any{}

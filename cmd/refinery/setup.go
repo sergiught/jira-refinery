@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -31,11 +32,13 @@ func runSetup(ctx context.Context, path string, in io.Reader, out, prompt io.Wri
 		url       string
 		sizeField string
 		urlChange bool
+
+		defaultBoard int
 	)
 	cfg, err := config.Load(path)
 	switch {
 	case err == nil:
-		url, sizeField = cfg.JiraURL, cfg.SizeField
+		url, sizeField, defaultBoard = cfg.JiraURL, cfg.SizeField, cfg.DefaultBoard
 		_, _ = fmt.Fprintf(prompt, "Logging in to %s\n", cfg.Site())
 	case errors.Is(err, config.ErrNotFound):
 		if err := config.WriteTemplate(path); err != nil {
@@ -45,7 +48,7 @@ func runSetup(ctx context.Context, path string, in io.Reader, out, prompt io.Wri
 		urlChange = true
 	case errors.Is(err, config.ErrIncomplete):
 		var cur string
-		cur, sizeField = currentValues(path)
+		cur, sizeField, defaultBoard = currentValues(path)
 		if url, err = config.ParseSiteURL(cur); err != nil {
 			urlChange = true
 		}
@@ -111,6 +114,15 @@ func runSetup(ctx context.Context, path string, in io.Reader, out, prompt io.Wri
 		}
 		values["size_field"] = sf.ID + " # " + sf.Name
 	}
+	if defaultBoard == 0 {
+		id, err := pickDefaultBoard(ctx, jc, r, prompt)
+		if err != nil {
+			return nil, err
+		}
+		if id > 0 {
+			values["default_board"] = strconv.Itoa(id)
+		}
+	}
 	if len(values) > 0 {
 		if err := config.SetValues(path, values); err != nil {
 			return nil, fmt.Errorf("cannot update config: %w", err)
@@ -133,20 +145,21 @@ func runSetup(ctx context.Context, path string, in io.Reader, out, prompt io.Wri
 	return cfg, nil
 }
 
-// currentValues reads jira_url and size_field from an incomplete config file.
-func currentValues(path string) (jiraURL, sizeField string) {
+// currentValues reads jira_url, size_field and default_board from an incomplete config file.
+func currentValues(path string) (jiraURL, sizeField string, defaultBoard int) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return "", ""
+		return "", "", 0
 	}
 	var c struct {
-		JiraURL   string `yaml:"jira_url"`
-		SizeField string `yaml:"size_field"`
+		JiraURL      string `yaml:"jira_url"`
+		SizeField    string `yaml:"size_field"`
+		DefaultBoard int    `yaml:"default_board"`
 	}
 	if yaml.Unmarshal(data, &c) != nil {
-		return "", ""
+		return "", "", 0
 	}
-	return strings.TrimSpace(c.JiraURL), strings.TrimSpace(c.SizeField)
+	return strings.TrimSpace(c.JiraURL), strings.TrimSpace(c.SizeField), c.DefaultBoard
 }
 
 // pickSizeField lists candidate fields and asks until one is chosen.
@@ -178,6 +191,54 @@ func pickSizeField(ctx context.Context, jc *jira.Client, r *bufio.Reader, prompt
 			continue
 		}
 		return sf, nil
+	}
+}
+
+// pickDefaultBoard lists the user's boards and asks which one is the default.
+// It returns 0 when the user skips (blank or end of input) or boards cannot be
+// listed; only a read failure is an error.
+func pickDefaultBoard(ctx context.Context, jc *jira.Client, r *bufio.Reader, prompt io.Writer) (int, error) {
+	boards, err := jc.Boards(ctx)
+	if err != nil {
+		_, _ = fmt.Fprintf(prompt, "could not list boards: %v; pick one in the UI\n", err)
+		return 0, nil
+	}
+	sort.Slice(boards, func(i, j int) bool { return boards[i].Name < boards[j].Name })
+	shown := boards
+	if len(shown) > maxCandidates {
+		shown = shown[:maxCandidates]
+	}
+	_, _ = fmt.Fprintln(prompt, "Default board candidates:")
+	for i, b := range shown {
+		_, _ = fmt.Fprintf(prompt, "  %d) %s (%d)\n", i+1, b.Name, b.ID)
+	}
+	if len(boards) > len(shown) {
+		_, _ = fmt.Fprintf(prompt, "  … and %d more; type a board ID\n", len(boards)-len(shown))
+	}
+	for {
+		_, _ = fmt.Fprint(prompt, "Default board (number from the list, a board ID, or blank to choose in the UI): ")
+		line, err := readLine(r)
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return 0, nil
+			}
+			return 0, err
+		}
+		line = strings.TrimSpace(line)
+		if line == "" {
+			return 0, nil
+		}
+		if n, err := strconv.Atoi(line); err == nil {
+			if n >= 1 && n <= len(shown) {
+				return shown[n-1].ID, nil
+			}
+			for _, b := range boards {
+				if b.ID == n {
+					return n, nil
+				}
+			}
+		}
+		_, _ = fmt.Fprintf(prompt, "not a board: %s\n", line)
 	}
 }
 
