@@ -31,6 +31,22 @@ curl -fsSLo refinery https://github.com/sergiught/jira-refinery/releases/latest/
 chmod +x refinery
 ```
 
+To verify the download, fetch `checksums.txt` and its signature bundle from the same release, then check the signature, the checksum and the build provenance:
+
+```sh
+base=https://github.com/sergiught/jira-refinery/releases/latest/download
+curl -fsSLO "$base/checksums.txt"
+curl -fsSLO "$base/checksums.txt.cosign.bundle"
+curl -fsSLo refinery_Linux_x86_64 "$base/refinery_Linux_x86_64"
+
+cosign verify-blob --bundle checksums.txt.cosign.bundle \
+  --certificate-identity-regexp 'https://github.com/sergiught/jira-refinery/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  checksums.txt
+sha256sum -c checksums.txt --ignore-missing   # macOS: shasum -a 256 -c checksums.txt --ignore-missing
+gh attestation verify refinery_Linux_x86_64 --repo sergiught/jira-refinery
+```
+
 Then put `refinery` on your `PATH`. Generate shell completions with `refinery completion <bash|zsh|fish>`.
 
 ### With Go
