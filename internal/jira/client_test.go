@@ -427,3 +427,76 @@ func TestClientDoesNotFollowRedirects(t *testing.T) {
 		t.Error("redirect target was fetched")
 	}
 }
+
+func TestSearchNStopsAtLimit(t *testing.T) {
+	c, fake := seeded(t)
+	fake.Mutate(func() {
+		for i := range 250 {
+			key := fmt.Sprintf("PAY-%d", 1000+i)
+			fake.Issues[key] = &jiratest.FakeIssue{Key: key, Summary: key, IssueType: "Story", Status: "To Do", StatusCategory: "new", ParentKey: "PAY-9", ProjectKey: "PAY", Rank: 1000 + i}
+		}
+	})
+	fake.ResetRequests()
+	jql := "parent in (PAY-9) AND issuetype not in subTaskIssueTypes() ORDER BY rank"
+	got, truncated, err := c.SearchN(context.Background(), jql, 150)
+	if err != nil || len(got) != 150 || !truncated {
+		t.Fatalf("len = %d, truncated = %v, err = %v; want 150, true, nil", len(got), truncated, err)
+	}
+	if n := countReqs(fake, "POST", "/rest/api/3/search/jql"); n != 2 {
+		t.Fatalf("search requests = %d, want 2", n)
+	}
+	fake.ResetRequests()
+	got, truncated, err = c.SearchN(context.Background(), jql, 0)
+	if err != nil || len(got) != 250 || truncated {
+		t.Fatalf("unbounded: len = %d, truncated = %v, err = %v", len(got), truncated, err)
+	}
+	if n := countReqs(fake, "POST", "/rest/api/3/search/jql"); n != 3 {
+		t.Fatalf("unbounded search requests = %d, want 3", n)
+	}
+	// A limit that lands exactly on the last page is not truncated.
+	got, truncated, err = c.SearchN(context.Background(), jql, 250)
+	if err != nil || len(got) != 250 || truncated {
+		t.Fatalf("exact: len = %d, truncated = %v, err = %v", len(got), truncated, err)
+	}
+}
+
+func TestBoardFilter(t *testing.T) {
+	c, fake := seeded(t)
+	fake.Mutate(func() { fake.Boards[0].FilterID = 10001 })
+	id, err := c.BoardFilter(context.Background(), 1)
+	if err != nil || id != 10001 {
+		t.Fatalf("filter = %d, err %v", id, err)
+	}
+	fake.Mutate(func() { fake.Boards[0].FilterID = 0 })
+	if _, err := c.BoardFilter(context.Background(), 1); err == nil {
+		t.Fatal("no filter: want error")
+	}
+	var apiErr *APIError
+	if _, err := c.BoardFilter(context.Background(), 404); !errors.As(err, &apiErr) || apiErr.Status != 404 {
+		t.Fatalf("unknown board: err = %v, want *APIError 404", err)
+	}
+}
+
+func TestNoEpicFilterScope(t *testing.T) {
+	c, fake := seeded(t)
+	fake.Mutate(func() { fake.Boards[0].FilterID = 10001 })
+	byFilter, truncated, err := c.NoEpic(context.Background(), "filter = 10001", NoEpicLimit)
+	if err != nil || truncated {
+		t.Fatalf("filter scope: truncated %v, err %v", truncated, err)
+	}
+	byProject, _, err := c.NoEpic(context.Background(), "project in (PAY)", NoEpicLimit)
+	if err != nil || len(byProject) != len(byFilter) || len(byFilter) == 0 {
+		t.Fatalf("project scope: %d vs filter scope %d, err %v", len(byProject), len(byFilter), err)
+	}
+	var apiErr *APIError
+	if _, _, err := c.NoEpic(context.Background(), "filter = 99999", NoEpicLimit); !errors.As(err, &apiErr) || apiErr.Status != 400 {
+		t.Fatalf("unknown filter: err = %v, want *APIError 400", err)
+	}
+	got, truncated, err := c.NoEpic(context.Background(), "project in (PAY)", 2)
+	if err != nil || len(got) != 2 || !truncated {
+		t.Fatalf("limit 2: len %d truncated %v err %v", len(got), truncated, err)
+	}
+	if is, truncated, err := c.NoEpic(context.Background(), "", NoEpicLimit); is != nil || truncated || err != nil {
+		t.Fatalf("empty scope: %v %v %v", is, truncated, err)
+	}
+}

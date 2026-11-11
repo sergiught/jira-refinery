@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strconv"
 )
 
 type pageValues[T any] struct {
@@ -57,4 +58,21 @@ func (c *Client) BoardProjects(ctx context.Context, boardID int) ([]string, erro
 		keys[i] = v.Key
 	}
 	return keys, nil
+}
+
+// BoardFilter returns the id of the saved filter behind a board.
+func (c *Client) BoardFilter(ctx context.Context, boardID int) (int, error) {
+	var cfg struct {
+		Filter struct {
+			ID string `json:"id"`
+		} `json:"filter"`
+	}
+	if err := c.do(ctx, http.MethodGet, fmt.Sprintf("/rest/agile/1.0/board/%d/configuration", boardID), nil, &cfg); err != nil {
+		return 0, err
+	}
+	id, err := strconv.Atoi(cfg.Filter.ID)
+	if err != nil {
+		return 0, fmt.Errorf("board %d: no filter in configuration", boardID)
+	}
+	return id, nil
 }

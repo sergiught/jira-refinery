@@ -23,6 +23,7 @@ const TimeLayout = "2006-01-02T15:04:05.000-0700"
 type FakeBoard struct {
 	ID         int
 	Name, Type string
+	FilterID   int // board configuration filter id; 0 means none
 }
 
 type FakeIssue struct {
@@ -255,6 +256,7 @@ func (f *Fake) routes() {
 	})
 	f.mux.HandleFunc("GET /rest/agile/1.0/board", f.handleBoards)
 	f.mux.HandleFunc("GET /rest/agile/1.0/board/{id}/project", f.handleBoardProjects)
+	f.mux.HandleFunc("GET /rest/agile/1.0/board/{id}/configuration", f.handleBoardConfiguration)
 	f.mux.HandleFunc("GET /rest/api/3/issue/{key}", f.handleIssue)
 	f.mux.HandleFunc("POST /rest/api/3/issue", f.handleCreate)
 	f.mux.HandleFunc("PUT /rest/api/3/issue/{key}", f.handleUpdate)
@@ -318,6 +320,23 @@ func (f *Fake) handleBoardProjects(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"values": vals, "startAt": 0, "maxResults": 50, "isLast": true})
 }
 
+func (f *Fake) handleBoardConfiguration(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(r.PathValue("id"))
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.BoardProjects[id]; err != nil || !ok {
+		writeJSON(w, 404, map[string]any{"errorMessages": []string{"board not found"}})
+		return
+	}
+	filterID := ""
+	for _, b := range f.Boards {
+		if b.ID == id && b.FilterID != 0 {
+			filterID = strconv.Itoa(b.FilterID)
+		}
+	}
+	writeJSON(w, 200, map[string]any{"id": id, "filter": map[string]any{"id": filterID}})
+}
+
 func schemaFor(kind string) map[string]any {
 	switch kind {
 	case "select", "option":
@@ -344,7 +363,7 @@ func (f *Fake) handleFields(w http.ResponseWriter, r *http.Request) {
 
 var (
 	epicsJQL    = regexp.MustCompile(`^project in \(([^)]*)\) AND issuetype = Epic AND statusCategory != Done ORDER BY rank$`)
-	noEpicJQL   = regexp.MustCompile(`^project in \(([^)]*)\) AND parent is EMPTY AND issuetype != Epic AND issuetype not in subTaskIssueTypes\(\) AND statusCategory != Done ORDER BY created DESC$`)
+	noEpicJQL   = regexp.MustCompile(`^(?:project in \(([^)]*)\)|filter = (\d+)) AND parent is EMPTY AND issuetype != Epic AND issuetype not in subTaskIssueTypes\(\) AND statusCategory != Done ORDER BY created DESC$`)
 	childrenJQL = regexp.MustCompile(`^parent in \(([^)]*)\) AND issuetype not in subTaskIssueTypes\(\) ORDER BY rank$`)
 )
 
@@ -356,9 +375,17 @@ func keySet(csv string) map[string]bool {
 	return set
 }
 
-// matchJQL returns the issues matching one of the two supported JQL shapes, ordered by rank.
+type matchResult int
+
+const (
+	matchNone      matchResult = iota // unsupported JQL
+	matchOK                           // supported JQL
+	matchBadFilter                    // filter = N names no known board filter
+)
+
+// matchJQL returns the issues matching one of the supported JQL shapes, ordered by rank.
 // The caller must hold f.mu.
-func (f *Fake) matchJQL(jql string) ([]*FakeIssue, bool) {
+func (f *Fake) matchJQL(jql string) ([]*FakeIssue, matchResult) {
 	var keep func(*FakeIssue) bool
 	if m := epicsJQL.FindStringSubmatch(jql); m != nil {
 		projects := keySet(m[1])
@@ -376,6 +403,19 @@ func (f *Fake) matchJQL(jql string) ([]*FakeIssue, bool) {
 		keep = func(i *FakeIssue) bool { return parents[i.ParentKey] && !subtasks[i.IssueType] }
 	} else if m := noEpicJQL.FindStringSubmatch(jql); m != nil {
 		projects := keySet(m[1])
+		if m[2] != "" {
+			filterID, _ := strconv.Atoi(m[2])
+			found := false
+			for _, b := range f.Boards {
+				if b.FilterID == filterID {
+					projects, found = keySet(strings.Join(f.BoardProjects[b.ID], ",")), true
+					break
+				}
+			}
+			if !found {
+				return nil, matchBadFilter
+			}
+		}
 		keep = func(i *FakeIssue) bool {
 			return projects[i.ProjectKey] && i.ParentKey == "" && i.IssueType != "Epic" && !f.isSubtask(i.IssueType) && i.StatusCategory != "done"
 		}
@@ -391,9 +431,9 @@ func (f *Fake) matchJQL(jql string) ([]*FakeIssue, bool) {
 			}
 			return out[a].Key > out[b].Key
 		})
-		return out, true
+		return out, matchOK
 	} else {
-		return nil, false
+		return nil, matchNone
 	}
 	var out []*FakeIssue
 	for _, i := range f.Issues {
@@ -407,7 +447,7 @@ func (f *Fake) matchJQL(jql string) ([]*FakeIssue, bool) {
 		}
 		return out[a].Key < out[b].Key
 	})
-	return out, true
+	return out, matchOK
 }
 
 func (f *Fake) handleSearch(w http.ResponseWriter, r *http.Request) {
@@ -429,9 +469,13 @@ func (f *Fake) handleSearch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	matched, ok := f.matchJQL(req.JQL)
-	if !ok {
+	matched, res := f.matchJQL(req.JQL)
+	switch res {
+	case matchNone:
 		writeJSON(w, 400, map[string]any{"errorMessages": []string{"unsupported JQL: " + req.JQL}})
+		return
+	case matchBadFilter:
+		writeJSON(w, 400, map[string]any{"errorMessages": []string{"filter does not exist or you do not have permission"}})
 		return
 	}
 	size := req.MaxResults

@@ -259,7 +259,7 @@ func TestSearchParsesIDCreatedBlockedBy(t *testing.T) {
 
 func TestNoEpicListsOpenParentlessNonEpics(t *testing.T) {
 	c, _ := seeded(t)
-	got, err := c.NoEpic(context.Background(), []string{"PAY"})
+	got, _, err := c.NoEpic(context.Background(), "project in (PAY)", NoEpicLimit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +283,7 @@ func TestNoEpicListsOpenParentlessNonEpics(t *testing.T) {
 func TestNoEpicEmptyProjects(t *testing.T) {
 	c, fake := seeded(t)
 	fake.ResetRequests()
-	got, err := c.NoEpic(context.Background(), nil)
+	got, _, err := c.NoEpic(context.Background(), "", NoEpicLimit)
 	if err != nil || got != nil {
 		t.Fatalf("got %v, %v", got, err)
 	}
@@ -331,7 +331,7 @@ func TestSetParentOnFakeMovesIssue(t *testing.T) {
 	if err != nil || !has(kids, "PAY-17") {
 		t.Fatalf("children = %+v, %v", kids, err)
 	}
-	ne, err := c.NoEpic(ctx, []string{"PAY"})
+	ne, _, err := c.NoEpic(ctx, "project in (PAY)", NoEpicLimit)
 	if err != nil || has(ne, "PAY-17") {
 		t.Fatalf("noepic = %+v, %v", ne, err)
 	}

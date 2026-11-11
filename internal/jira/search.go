@@ -42,25 +42,40 @@ func (c *Client) searchFields() []string {
 	return f
 }
 
+// NoEpicLimit caps how many no-epic issues NoEpic fetches.
+const NoEpicLimit = 500
+
 // Search runs a JQL query, following nextPageToken until the end.
 func (c *Client) Search(ctx context.Context, jql string) ([]Issue, error) {
+	is, _, err := c.SearchN(ctx, jql, 0)
+	return is, err
+}
+
+// SearchN is Search bounded to limit issues (0 means unbounded). truncated
+// reports that more issues remained when the limit was reached.
+func (c *Client) SearchN(ctx context.Context, jql string, limit int) ([]Issue, bool, error) {
 	var out []Issue
 	token := ""
 	for {
 		var resp searchResponse
 		req := searchRequest{JQL: jql, Fields: c.searchFields(), MaxResults: 100, NextPageToken: token}
 		if err := c.do(ctx, http.MethodPost, "/rest/api/3/search/jql", req, &resp); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		for _, ri := range resp.Issues {
 			is, err := c.parseIssue(ri)
 			if err != nil {
-				return nil, err
+				return nil, false, err
 			}
 			out = append(out, is)
 		}
-		if resp.IsLast || resp.NextPageToken == "" {
-			return out, nil
+		last := resp.IsLast || resp.NextPageToken == ""
+		if limit > 0 && len(out) >= limit {
+			truncated := len(out) > limit || !last
+			return out[:limit], truncated, nil
+		}
+		if last {
+			return out, false, nil
 		}
 		token = resp.NextPageToken
 	}
@@ -73,14 +88,16 @@ func (c *Client) Epics(ctx context.Context, projectKeys []string) ([]Issue, erro
 	return c.Search(ctx, fmt.Sprintf("project in (%s) AND issuetype = Epic AND statusCategory != Done ORDER BY rank", strings.Join(projectKeys, ",")))
 }
 
-// NoEpic lists open, non-epic, non-subtask issues that have no parent.
-func (c *Client) NoEpic(ctx context.Context, projectKeys []string) ([]Issue, error) {
-	if len(projectKeys) == 0 {
-		return nil, nil
+// NoEpic lists open, non-epic, non-subtask issues that have no parent within
+// scope (a JQL clause such as "project in (A,B)" or "filter = 123"), at most
+// limit of them. truncated reports that more existed.
+func (c *Client) NoEpic(ctx context.Context, scope string, limit int) ([]Issue, bool, error) {
+	if scope == "" {
+		return nil, false, nil
 	}
-	got, err := c.Search(ctx, fmt.Sprintf("project in (%s) AND parent is EMPTY AND issuetype != Epic AND issuetype not in subTaskIssueTypes() AND statusCategory != Done ORDER BY created DESC", strings.Join(projectKeys, ",")))
+	got, truncated, err := c.SearchN(ctx, scope+" AND parent is EMPTY AND issuetype != Epic AND issuetype not in subTaskIssueTypes() AND statusCategory != Done ORDER BY created DESC", limit)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	out := got[:0]
 	for _, is := range got {
@@ -88,7 +105,7 @@ func (c *Client) NoEpic(ctx context.Context, projectKeys []string) ([]Issue, err
 			out = append(out, is)
 		}
 	}
-	return out, nil
+	return out, truncated, nil
 }
 
 func (c *Client) Children(ctx context.Context, epicKeys []string) ([]Issue, error) {
