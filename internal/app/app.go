@@ -564,21 +564,29 @@ func (s *Service) EpicRows(epicKey string) ([]board.Row, error) {
 // NoEpicRows lists no-epic drafts of the board's projects, then the cached
 // tickets that have no parent.
 func (s *Service) NoEpicRows() ([]board.Row, error) {
+	rows, _, _, err := s.NoEpicList()
+	return rows, err
+}
+
+// NoEpicList is NoEpicRows plus the pending and truncated flags, all read from
+// one snapshot of the cache.
+func (s *Service) NoEpicList() ([]board.Row, bool, bool, error) {
 	s.mu.Lock()
 	tickets := append([]jira.Issue(nil), s.c.noEpic...)
 	projects := append([]string(nil), s.c.projects...)
 	noEpicErr := s.c.noEpicErr
+	pending, truncated := s.c.noEpicPending, s.c.noEpicTruncated
 	s.mu.Unlock()
 	if noEpicErr != nil {
-		return nil, fmt.Errorf("tickets with no epic unavailable: %w", noEpicErr)
+		return nil, false, false, fmt.Errorf("tickets with no epic unavailable: %w", noEpicErr)
 	}
 	assess, err := s.store.Assessments(NoEpicKey)
 	if err != nil {
-		return nil, err
+		return nil, false, false, err
 	}
 	drafts, err := s.store.Drafts()
 	if err != nil {
-		return nil, err
+		return nil, false, false, err
 	}
 	rows := []board.Row{}
 	for _, d := range drafts {
@@ -594,7 +602,7 @@ func (s *Service) NoEpicRows() ([]board.Row, error) {
 	}
 	editKeys, err := s.store.EditKeys()
 	if err != nil {
-		return nil, err
+		return nil, false, false, err
 	}
 	for _, k := range tickets {
 		r := board.Row{Issue: k, Flags: board.LocalFlags(k)}
@@ -605,7 +613,7 @@ func (s *Service) NoEpicRows() ([]board.Row, error) {
 		}
 		rows = append(rows, r)
 	}
-	return rows, nil
+	return rows, pending, truncated, nil
 }
 
 // AttentionRow is a ticket needing attention plus the epic it belongs to.
