@@ -1095,3 +1095,82 @@ func TestNoEpicLandingKeepsConcurrentPush(t *testing.T) {
 		t.Errorf("noepic = %v, want 7 rows including %s", ne, key)
 	}
 }
+
+// drainNoEpicEvents collects the events published up to the quiet moment after
+// the stage-2 worker has finished.
+func drainNoEpicEvents(ch <-chan events.Event) []events.Event {
+	var out []events.Event
+	for {
+		select {
+		case ev := <-ch:
+			out = append(out, ev)
+		case <-time.After(100 * time.Millisecond):
+			return out
+		}
+	}
+}
+
+func TestSupersededNoEpicLoadPublishesNothing(t *testing.T) {
+	e := setup(t)
+	e.fake.Mutate(func() {
+		e.fake.Boards = append(e.fake.Boards, jiratest.FakeBoard{ID: 2, Name: "Other", Type: "kanban"})
+		e.fake.BoardProjects[2] = []string{"OTH"}
+		e.fake.NoEpicGate = make(chan struct{})
+	})
+	ch, cancel := e.hub.Subscribe()
+	defer cancel()
+	if err := e.svc.OpenBoard(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.OpenBoard(context.Background(), 2); err != nil {
+		t.Fatal(err)
+	}
+	e.fake.Mutate(func() {
+		close(e.fake.NoEpicGate)
+		e.fake.NoEpicGate = nil
+	})
+	e.waitNoEpic(t)
+	done := 0
+	for _, ev := range drainNoEpicEvents(ch) {
+		d, ok := ev.Data.(map[string]any)
+		if ev.Type == "load.progress" && ok && d["stage"] == "noepic" && d["state"] == "done" {
+			done++
+			if d["boardId"] != 2 {
+				t.Errorf("noepic done for board %v, want 2", d["boardId"])
+			}
+		}
+	}
+	if done != 1 {
+		t.Errorf("noepic done events = %d, want 1", done)
+	}
+}
+
+func TestSupersededNoEpicUnauthorizedPublishesNothing(t *testing.T) {
+	e := setup(t)
+	e.fake.Mutate(func() {
+		e.fake.FailJQL = map[string]int{"parent is EMPTY": 401}
+		e.fake.NoEpicGate = make(chan struct{})
+	})
+	if err := e.svc.OpenBoard(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+	ch, cancel := e.hub.Subscribe()
+	defer cancel()
+	if err := e.svc.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	e.fake.Mutate(func() {
+		close(e.fake.NoEpicGate)
+		e.fake.NoEpicGate = nil
+	})
+	e.waitNoEpic(t)
+	auth := 0
+	for _, ev := range drainNoEpicEvents(ch) {
+		if ev.Type == "jira.auth_error" {
+			auth++
+		}
+	}
+	if auth != 1 {
+		t.Errorf("jira.auth_error events = %d, want 1 (the current load only)", auth)
+	}
+}

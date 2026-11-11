@@ -329,25 +329,25 @@ func (s *Service) loadNoEpic(ctx context.Context, boardID int, seq uint64, scope
 	if ctx.Err() == context.Canceled {
 		return // superseded by a newer load, or the service closed
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.c.loadSeq != seq {
+		return
+	}
 	switch {
 	case err == nil:
+		is = reconcileNoEpic(is, s.c.noEpic, startKeys)
 	case ctx.Err() == context.DeadlineExceeded:
 		log.Error("board load timed out", "board", boardID, "stage", "noepic", "after", loadTimeout)
 		is, trunc, err = nil, false, errors.New(noEpicTimeoutMsg)
 	default:
 		log.Warn("tickets with no epic unavailable", "err", err)
-		is, trunc, err = nil, false, s.wrap(err)
-	}
-	s.mu.Lock()
-	if s.c.loadSeq != seq {
-		s.mu.Unlock()
-		return
-	}
-	if err == nil {
-		is = reconcileNoEpic(is, s.c.noEpic, startKeys)
+		if errors.Is(err, jira.ErrUnauthorized) {
+			s.publish("jira.auth_error", nil)
+		}
+		is, trunc = nil, false
 	}
 	s.c.noEpic, s.c.noEpicTruncated, s.c.noEpicErr, s.c.noEpicPending = is, trunc, err, false
-	s.mu.Unlock()
 	s.loadProgress(boardID, "noepic", "done", len(is), t)
 	s.publish("noepic.changed", map[string]any{"boardId": boardID})
 }
