@@ -1,6 +1,6 @@
 module github.com/sergiught/jira-refinery
 
-go 1.27.3
+go 1.27.4
 
 require (
 	github.com/charmbracelet/lipgloss v1.1.0
