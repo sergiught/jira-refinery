@@ -637,6 +637,9 @@ func (s *Service) doneRows(epicKey string, openRows []board.Row) []board.Row {
 	for _, r := range openRows {
 		open[r.Issue.Key] = true
 	}
+	for _, k := range s.c.noEpic {
+		open[k.Key] = true // reopened with its epic cleared
+	}
 	timings := s.c.timings
 	s.mu.Unlock()
 	now := time.Now()

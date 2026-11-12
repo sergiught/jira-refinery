@@ -1707,3 +1707,26 @@ func TestDoneStageDropsStaleTimingWhenHistoryFails(t *testing.T) {
 		t.Fatalf("PAY-6 kept the previous load's timing: %v", rows[0].StatusSince)
 	}
 }
+
+func TestDoneRowsSkipTicketMovedToNoEpic(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	release := gateDone(t, e)
+	e.fake.Mutate(func() {
+		i := e.fake.Issues["PAY-6"]
+		i.Status, i.StatusCategory, i.ParentKey = "In Progress", "indeterminate", ""
+	})
+	if err := e.svc.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	e.waitNoEpic(t)
+	st, err := e.svc.EpicStats("PAY-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Counts.Done != 0 {
+		t.Fatalf("no-epic ticket still counted done in old epic: %+v", st.Counts)
+	}
+	release()
+	e.waitDone(t)
+}
