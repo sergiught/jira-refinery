@@ -7,8 +7,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sergiught/jira-refinery/internal/jira"
+	"github.com/sergiught/jira-refinery/internal/jira/jiratest"
 	"github.com/sergiught/jira-refinery/internal/store"
 )
 
@@ -78,6 +80,64 @@ func TestAttachMovesTickets(t *testing.T) {
 		t.Fatalf("rows = %v", rowKeys(t, e, "PAY-1"))
 	}
 	waitEvent(t, ch, "noepic.changed")
+}
+
+// Stage 2 can land between the JIRA update and the cache update, dropping the
+// key from the fetched list; the attach must still show it under its epic.
+func TestAttachLandsInChildrenWhenStageTwoDropsIt(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	e.fake.Mutate(func() {
+		e.fake.NoEpicGate = make(chan struct{})
+		e.fake.UpdateGate = make(chan struct{})
+	})
+	if err := e.svc.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	type result struct {
+		res AttachResult
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		res, err := e.svc.AttachToEpic(context.Background(), []string{"PAY-17"}, "PAY-1")
+		done <- result{res, err}
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for !slices.ContainsFunc(e.fake.Requests(), func(r jiratest.RecordedRequest) bool {
+		return r.Method == "PUT" && r.Path == "/rest/api/3/issue/PAY-17"
+	}) {
+		if time.Now().After(deadline) {
+			t.Fatal("update request never reached JIRA")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	e.fake.Mutate(func() {
+		e.fake.Issues["PAY-17"].ParentKey = "PAY-1" // the index already sees the move
+		close(e.fake.NoEpicGate)
+		e.fake.NoEpicGate = nil
+	})
+	e.waitNoEpic(t)
+	if slices.Contains(rowKeys(t, e, NoEpicKey), "PAY-17") {
+		t.Error("PAY-17 still in noepic")
+	}
+	e.fake.Mutate(func() {
+		close(e.fake.UpdateGate)
+		e.fake.UpdateGate = nil
+	})
+	r := <-done
+	if r.err != nil || !slices.Equal(r.res.Added, []string{"PAY-17"}) {
+		t.Fatalf("attach = %+v, %v; want PAY-17 added", r.res, r.err)
+	}
+	n := 0
+	for _, k := range rowKeys(t, e, "PAY-1") {
+		if k == "PAY-17" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("PAY-17 appears %d times under PAY-1, want 1", n)
+	}
 }
 
 func TestAttachMovesAssessment(t *testing.T) {

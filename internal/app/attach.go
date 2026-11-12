@@ -108,7 +108,11 @@ func (s *Service) attachLocked(ctx context.Context, keys []string, epicKey strin
 				s.c.noEpicRemoved[key] = true
 			}
 			delete(s.c.noEpicAdded, key)
-			s.c.children[epicKey] = append(s.c.children[epicKey], is)
+		}
+		// Stage 2 may have dropped the key already (the index saw the new
+		// parent), so the epic's children are updated regardless.
+		if kids, ok := s.c.children[epicKey]; ok && !slices.ContainsFunc(kids, func(k jira.Issue) bool { return k.Key == key }) {
+			s.c.children[epicKey] = append(kids, is)
 		}
 		delete(s.c.tickets, key)
 		s.mu.Unlock()

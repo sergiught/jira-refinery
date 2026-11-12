@@ -119,6 +119,8 @@ type Fake struct {
 	ChangelogPageSize int
 	// FailJQL makes searches whose JQL contains a key fail with that HTTP status.
 	FailJQL map[string]int
+	// UpdateGate, when non-nil, blocks issue update requests the same way.
+	UpdateGate chan struct{}
 	// FailUpdate makes PUT /rest/api/3/issue/{key} for a key fail with that HTTP status.
 	FailUpdate map[string]int
 	// FailGet makes GET /rest/api/3/issue/{key} for a key fail with that HTTP status.
@@ -975,6 +977,16 @@ func (f *Fake) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
 		writeJSON(w, 400, map[string]any{"errorMessages": []string{"bad body"}})
 		return
+	}
+	f.mu.Lock()
+	gate := f.UpdateGate
+	f.mu.Unlock()
+	if gate != nil {
+		select {
+		case <-gate:
+		case <-r.Context().Done():
+			return
+		}
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
