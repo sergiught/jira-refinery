@@ -71,7 +71,7 @@ func (c *Client) BoardFilter(ctx context.Context, boardID int) (int, error) {
 		return 0, err
 	}
 	id, err := strconv.Atoi(cfg.Filter.ID)
-	if err != nil {
+	if err != nil || id <= 0 {
 		return 0, fmt.Errorf("board %d: no filter in configuration", boardID)
 	}
 	return id, nil

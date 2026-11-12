@@ -428,6 +428,23 @@ func TestClientDoesNotFollowRedirects(t *testing.T) {
 	}
 }
 
+func TestBoardFilterRejectsZero(t *testing.T) {
+	for _, id := range []string{"0", "-3"} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/rest/agile/1.0/board/1/configuration" {
+				http.NotFound(w, r)
+				return
+			}
+			_, _ = fmt.Fprintf(w, `{"filter":{"id":%q}}`, id)
+		}))
+		got, err := New(srv.URL, testEmail, testToken, nil).BoardFilter(context.Background(), 1)
+		srv.Close()
+		if err == nil {
+			t.Errorf("filter id %q: got %d, want error", id, got)
+		}
+	}
+}
+
 func TestSearchNStopsAtLimit(t *testing.T) {
 	c, fake := seeded(t)
 	fake.Mutate(func() {
