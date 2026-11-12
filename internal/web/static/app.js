@@ -274,7 +274,6 @@ async function main() {
         loadEpics().catch(() => {});
       }
       if (type === "done.changed") refreshDetailStats();
-      if (type === "done.changed") refreshDetailStats();
       onDetailEvent(type, data);
       onAssessEvent(type, data);
       onSuggestEvent(type, data);

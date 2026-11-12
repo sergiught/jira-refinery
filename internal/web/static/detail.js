@@ -203,7 +203,6 @@ function statsNodes(s) {
 export function refreshDetailStats() {
   const box = document.querySelector("#detail-pane .estats");
   if (box && box.isConnected && state.epicKey) {
-    clear(box);
     fillStats(box, state.epicKey);
   }
 }
@@ -213,10 +212,11 @@ async function fillStats(box, key) {
   try {
     const s = await api.get("/api/epics/" + encodeURIComponent(key) + "/stats");
     if (!box.isConnected || state.epicKey !== key) return;
+    clear(box);
     box.append(...statsNodes(s));
   } catch (e) {
     console.warn("epic stats failed:", e.message);
-    if (box.isConnected) box.append(el("p", { class: "none", text: "Stats unavailable" }));
+    if (box.isConnected) clear(box).append(el("p", { class: "none", text: "Stats unavailable" }));
   }
 }
 
