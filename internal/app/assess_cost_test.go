@@ -6,10 +6,12 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sergiught/jira-refinery/internal/board"
 	"github.com/sergiught/jira-refinery/internal/claude"
 	"github.com/sergiught/jira-refinery/internal/jira"
+	"github.com/sergiught/jira-refinery/internal/store"
 )
 
 const someADF = `{"type":"doc","version":1,"content":[{"type":"paragraph","content":[{"type":"text","text":"Some detail."}]}]}`
@@ -187,5 +189,68 @@ func TestSummarySkipIgnoresDroppedItems(t *testing.T) {
 	waitState(t, e, "PAY-3", "done")
 	if summaryReqs(fr) != 0 {
 		t.Fatalf("summary reqs = %d, want 0", summaryReqs(fr))
+	}
+}
+
+func flipRunner() *fakeRunner {
+	return &fakeRunner{fn: func(_ context.Context, req claude.Request, _ func(claude.Event)) (claude.Result, error) {
+		if req.AppendSystem != AssessSystemPrompt {
+			return defaultRun(req), nil
+		}
+		return claude.Result{Structured: json.RawMessage(`{"items":[{"key":"PAY-12","verdict":"not_ready","missing":["context"],"reason":"r"}]}`)}, nil
+	}}
+}
+
+func TestSummaryRegeneratedAfterSingleIssueAssess(t *testing.T) {
+	e := assessedEpic(t)
+	e.svc.SetRunner(flipRunner())
+	if err := e.svc.AssessIssue("PAY-12"); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, e, "PAY-3", "done")
+	waitIdle(t, e)
+
+	fr := flipRunner() // same verdicts as stored, but the summary predates the single-issue assess
+	e.svc.SetRunner(fr)
+	if err := e.svc.AssessEpic("PAY-3", false); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, e, "PAY-3", "done")
+	if summaryReqs(fr) != 1 {
+		t.Fatalf("summary reqs = %d, want 1", summaryReqs(fr))
+	}
+}
+
+func TestAssessAllResummarizesOutdatedSummary(t *testing.T) {
+	e := assessedEpic(t)
+	if err := e.st.SaveEpicSummary(store.EpicSummary{EpicKey: "PAY-3", Summary: "old", CreatedAt: time.Now().Add(-time.Hour).UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	fr := &fakeRunner{}
+	e.svc.SetRunner(fr)
+	if err := e.svc.AssessAll(); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, e)
+	waitState(t, e, "PAY-3", "done")
+	if summaryReqs(fr) < 1 {
+		t.Fatalf("summary reqs = %d, want >= 1", summaryReqs(fr))
+	}
+	if strings.Contains(assessedKeys(fr), "### PAY-12 ") {
+		t.Fatalf("fresh PAY-3 ticket was re-assessed")
+	}
+}
+
+func TestAssessShortcutSkipsUnsupportedOnly(t *testing.T) {
+	fr := &fakeRunner{}
+	e := withRunner(t, fr)
+	media := jira.Issue{Key: "PAY-94", Summary: "Media", DescriptionADF: json.RawMessage(
+		`{"type":"doc","version":1,"content":[{"type":"mediaSingle","content":[{"type":"media","attrs":{"id":"x","type":"file"}}]}]}`)}
+	if _, err := e.svc.assessBatch(context.Background(), fr, "PAY-1", []board.Row{{Issue: media}}); err != nil {
+		t.Fatal(err)
+	}
+	rs := fr.requests()
+	if len(rs) != 1 || !strings.Contains(rs[0].Prompt, "### PAY-94 ") {
+		t.Fatalf("unsupported-only ticket should reach Claude: %+v", rs)
 	}
 }

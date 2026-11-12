@@ -313,23 +313,19 @@ func (s *Service) runEpic(ctx context.Context, r ClaudeRunner, epic string, only
 		}
 		todo = append(todo, row)
 	}
-	if onlyMissingOrStale && len(todo) == 0 {
-		if sum, err := s.store.EpicSummary(epic); err == nil && sum != nil {
-			s.setProgress(epic, EpicProgress{State: stateDone})
-			return
-		}
-	}
 	before, beforeErr := s.store.Assessments(epic)
+	if onlyMissingOrStale && len(todo) == 0 && beforeErr == nil && s.summaryCurrent(epic, before) {
+		s.setProgress(epic, EpicProgress{State: stateDone})
+		return
+	}
 	if !s.runRows(ctx, r, epic, todo) {
 		return
 	}
 	p := EpicProgress{Done: len(todo), Total: len(todo)}
-	if beforeErr == nil && !s.verdictsChanged(epic, todo, before) {
-		if sum, err := s.store.EpicSummary(epic); err == nil && sum != nil {
-			p.State = stateDone
-			s.setProgress(epic, p)
-			return
-		}
+	if beforeErr == nil && !s.verdictsChanged(epic, todo, before) && s.summaryCurrent(epic, before) {
+		p.State = stateDone
+		s.setProgress(epic, p)
+		return
 	}
 	if err := s.summarize(ctx, r, epic); err != nil {
 		s.failRun(ctx, epic, p, err)
@@ -337,6 +333,21 @@ func (s *Service) runEpic(ctx context.Context, r ClaudeRunner, epic string, only
 	}
 	p.State = stateDone
 	s.setProgress(epic, p)
+}
+
+// summaryCurrent reports whether a stored summary exists and is not older than
+// the newest assessment in asm. A read error counts as not current.
+func (s *Service) summaryCurrent(epic string, asm map[string]store.Assessment) bool {
+	sum, err := s.store.EpicSummary(epic)
+	if err != nil || sum == nil {
+		return false
+	}
+	for _, a := range asm {
+		if sum.CreatedAt.Before(a.AssessedAt) {
+			return false
+		}
+	}
+	return true
 }
 
 // verdictsChanged reports whether any todo row has a new verdict or missing
@@ -520,7 +531,7 @@ func (s *Service) assessBatch(ctx context.Context, r ClaudeRunner, epic string, 
 	shortcut := 0
 	for _, row := range batch {
 		is := row.Issue
-		if md, _, err := descMD(is); err == nil && strings.TrimSpace(md) == "" {
+		if md, unsupported, err := descMD(is); err == nil && strings.TrimSpace(md) == "" && len(unsupported) == 0 {
 			if err := s.store.SaveAssessment(store.Assessment{
 				IssueKey: is.Key, EpicKey: epic, Verdict: "not_ready",
 				Reason: noDescReason, Missing: []string{"context", "acceptance_criteria", "clear_ask"},
