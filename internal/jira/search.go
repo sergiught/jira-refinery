@@ -110,10 +110,19 @@ func (c *Client) NoEpic(ctx context.Context, scope string, limit int) ([]Issue, 
 }
 
 func (c *Client) Children(ctx context.Context, epicKeys []string) ([]Issue, error) {
+	return c.children(ctx, epicKeys, "")
+}
+
+// DoneChildren returns only the finished (status category Done) children of the epics.
+func (c *Client) DoneChildren(ctx context.Context, epicKeys []string) ([]Issue, error) {
+	return c.children(ctx, epicKeys, " AND statusCategory = Done")
+}
+
+func (c *Client) children(ctx context.Context, epicKeys []string, statusClause string) ([]Issue, error) {
 	var out []Issue
 	for start := 0; start < len(epicKeys); start += childChunk {
 		end := min(start+childChunk, len(epicKeys))
-		got, err := c.Search(ctx, fmt.Sprintf("parent in (%s) AND issuetype not in subTaskIssueTypes() ORDER BY rank", strings.Join(epicKeys[start:end], ",")))
+		got, err := c.Search(ctx, fmt.Sprintf("parent in (%s) AND issuetype not in subTaskIssueTypes()%s ORDER BY rank", strings.Join(epicKeys[start:end], ","), statusClause))
 		if err != nil {
 			return nil, err
 		}

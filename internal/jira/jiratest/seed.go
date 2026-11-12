@@ -194,7 +194,7 @@ func (f *Fake) Seed() {
 	inProgress("PAY-7", 0.5) // fresh
 	done("PAY-6", 20, 15)
 	done("PAY-9", 12, 4)
-	done("PAY-12", 30, 22)
+	done("PAY-13", 30, 22)
 	// PAY-15 left In Progress and came back to it.
 	inProgress("PAY-15", 12)
 	f.Issues["PAY-15"].History = append(f.Issues["PAY-15"].History,
