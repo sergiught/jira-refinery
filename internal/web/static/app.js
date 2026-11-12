@@ -4,7 +4,7 @@ import { loadEpics, renderEpics } from "./epics.js";
 import { loadAttention, renderAttention } from "./attention.js";
 import { loadNoEpic, noEpicRequested, renderNoEpic, renderViewSwitch } from "./noepic.js";
 import { loadTickets, renderTickets, moveSelection } from "./tickets.js";
-import { renderDetail, onDetailEvent, resetStandup } from "./detail.js";
+import { renderDetail, onDetailEvent, resetStandup, refreshDetailStats } from "./detail.js";
 import { initAssess, onAssessEvent, loadAssessStatus } from "./assess.js";
 import { initFolders, setHome, loadFolders } from "./folders.js";
 import { loadSuggestions, loadSuggestStatus, onSuggestEvent } from "./suggest.js";
@@ -273,6 +273,8 @@ async function main() {
         loadAttention().catch(() => {});
         loadEpics().catch(() => {});
       }
+      if (type === "done.changed") refreshDetailStats();
+      if (type === "done.changed") refreshDetailStats();
       onDetailEvent(type, data);
       onAssessEvent(type, data);
       onSuggestEvent(type, data);
@@ -285,6 +287,7 @@ async function main() {
       loadAssessStatus().catch(() => {});
       loadSuggestStatus().catch(() => {});
       if (noEpicRequested()) loadNoEpic().catch(() => {}); // a noepic.changed lost while SSE was down must not strand the card
+      refreshDetailStats(); // a done.changed lost while SSE was down must not strand the loading label
     },
   );
   await waitForBoard();

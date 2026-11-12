@@ -172,7 +172,7 @@ function statList(title, items) {
 
 function statsNodes(s) {
   const out = [];
-  const bars = el("div", { class: "estats__bars" }, [statBar("Tickets", s.Counts, ""), statBar("Points", s.Points, " points")]);
+  const bars = el("div", { class: "estats__bars" }, [statBar("Tickets", s.Counts, "", s.DonePending, s.DoneErr), statBar("Points", s.Points, " points", s.DonePending, s.DoneErr)]);
   if (s.Unsized > 0) bars.append(el("span", { class: "estats__line", text: s.Unsized + " unsized" }));
   out.push(bars);
   const stuck = (s.Stuck || []).map((t) => {
@@ -193,10 +193,19 @@ function statsNodes(s) {
     out.push(statList("In progress by person", s.ByAssignee.map((a) => el("div", { class: "srow srow--static" }, [el("span", { class: "srow__s", text: a.Name }), el("span", { class: "srow__m", text: String(a.InProgress) })]))));
   }
   const lines = [];
-  lines.push(s.CycleAvgDays == null ? "No finished tickets with history yet." : "Avg cycle time: " + s.CycleAvgDays.toFixed(1) + " working days (" + s.CycleN + " done)");
+  lines.push(s.DonePending ? "Loading finished tickets\u2026" : s.DoneErr ? "Finished tickets unavailable." : s.CycleAvgDays == null ? "No finished tickets with history yet." : "Avg cycle time: " + s.CycleAvgDays.toFixed(1) + " working days (" + s.CycleN + " done)");
   if (s.OldestOpen) lines.push("Oldest open: " + s.OldestOpen.Key + " \u2014 " + s.OldestOpen.Days + " working days");
   out.push(el("div", { class: "estats__lines" }, lines.map((l) => el("p", { class: "estats__line", text: l }))));
   return out;
+}
+
+// refreshDetailStats reloads the open epic's stats box in place (done.changed).
+export function refreshDetailStats() {
+  const box = document.querySelector("#detail-pane .estats");
+  if (box && box.isConnected && state.epicKey) {
+    clear(box);
+    fillStats(box, state.epicKey);
+  }
 }
 
 // fillStats loads the epic stats into box; a failure leaves one muted line.
