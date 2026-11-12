@@ -592,7 +592,7 @@ func TestEpicStatsService(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows, _ := e.svc.EpicRows("PAY-1")
-	if n := st.Counts.New + st.Counts.InProgress + st.Counts.Done; n != len(rows) || st.Counts.InProgress == 0 {
+	if n := st.Counts.New + st.Counts.InProgress + st.Counts.Done; n != len(rows)+1 || st.Counts.Done != 1 || st.Counts.InProgress == 0 {
 		t.Fatalf("counts = %+v for %d rows", st.Counts, len(rows))
 	}
 	if _, err := e.svc.EpicStats("NOPE-1"); !errors.Is(err, store.ErrNotFound) {
@@ -1456,5 +1456,87 @@ func TestSupersededDoneStagePublishesNothing(t *testing.T) {
 	}
 	if got := doneKeys(e); !slices.Equal(got, []string{"PAY-6"}) {
 		t.Errorf("done = %v", got)
+	}
+}
+
+func TestEpicStatsIncludesDone(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	st, err := e.svc.EpicStats("PAY-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.DonePending || st.DoneErr != "" {
+		t.Fatalf("pending = %v, err = %q", st.DonePending, st.DoneErr)
+	}
+	if st.Counts.Done != 1 || st.CycleN != 1 || st.CycleAvgDays == nil {
+		t.Fatalf("stats = %+v", st)
+	}
+	rows, _ := e.svc.EpicRows("PAY-1")
+	if st.Counts.New+st.Counts.InProgress != len(rows) {
+		t.Fatalf("counts = %+v for %d rows", st.Counts, len(rows))
+	}
+}
+
+func TestEpicStatsPendingWhileStageThreeRuns(t *testing.T) {
+	e := setup(t)
+	gate := make(chan struct{})
+	e.fake.DoneGate = gate
+	var once sync.Once
+	closeGate := func() { once.Do(func() { close(gate) }) }
+	t.Cleanup(closeGate)
+	if err := e.svc.OpenBoard(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+	e.waitNoEpic(t)
+	st, err := e.svc.EpicStats("PAY-1")
+	if err != nil || !st.DonePending || st.Counts.Done != 0 {
+		t.Fatalf("while gated: %+v, %v", st, err)
+	}
+	closeGate()
+	e.waitDone(t)
+	st, _ = e.svc.EpicStats("PAY-1")
+	if st.DonePending || st.Counts.Done != 1 {
+		t.Fatalf("after: %+v", st)
+	}
+}
+
+func TestEpicStatsDoneErr(t *testing.T) {
+	e := setup(t)
+	e.fake.FailJQL = map[string]int{"statusCategory = Done": 500}
+	e.open(t)
+	st, err := e.svc.EpicStats("PAY-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.DonePending || st.DoneErr == "" || st.Counts.New+st.Counts.InProgress == 0 {
+		t.Fatalf("stats = %+v", st)
+	}
+}
+
+func TestEpicStatsNewEpicHasNoDone(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	e.fake.Mutate(func() {
+		e.fake.Issues["PAY-99"] = &jiratest.FakeIssue{
+			Key: "PAY-99", Summary: "New epic", IssueType: "Epic", Status: "In Progress",
+			StatusCategory: "indeterminate", ProjectKey: "PAY", Updated: time.Now(), Created: time.Now(),
+		}
+		e.fake.Issues["PAY-100"] = &jiratest.FakeIssue{
+			Key: "PAY-100", Summary: "Child", IssueType: "Task", Status: "To Do",
+			StatusCategory: "new", ProjectKey: "PAY", ParentKey: "PAY-99", Updated: time.Now(), Created: time.Now(),
+		}
+	})
+	if err := e.svc.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	e.waitNoEpic(t)
+	e.waitDone(t)
+	st, err := e.svc.EpicStats("PAY-99")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.DonePending || st.Counts.Done != 0 || st.DoneErr != "" {
+		t.Fatalf("stats = %+v", st)
 	}
 }

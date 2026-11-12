@@ -784,22 +784,36 @@ func splitKey(k string) (string, int, bool) {
 	return k[:i], n, err == nil
 }
 
-// EpicStats summarises an epic's children. The orphans pseudo-epic has none.
-func (s *Service) EpicStats(epicKey string) (board.Stats, error) {
+// StatsView is an epic's stats plus the state of the finished-children stage
+// they depend on.
+type StatsView struct {
+	board.Stats
+	DonePending bool
+	DoneErr     string
+}
+
+// EpicStats summarises an epic's children, open and finished. The orphans
+// pseudo-epic has none.
+func (s *Service) EpicStats(epicKey string) (StatsView, error) {
 	if epicKey == OrphansKey {
-		return board.Stats{}, nil
+		return StatsView{}, nil
 	}
 	s.mu.Lock()
 	_, ok := s.c.hasEpic(epicKey)
 	s.mu.Unlock()
 	if !ok {
-		return board.Stats{}, fmt.Errorf("epic %s: %w", epicKey, store.ErrNotFound)
+		return StatsView{}, fmt.Errorf("epic %s: %w", epicKey, store.ErrNotFound)
 	}
 	rows, err := s.EpicRows(epicKey)
 	if err != nil {
-		return board.Stats{}, err
+		return StatsView{}, err
 	}
-	return board.EpicStats(rows, time.Now()), nil
+	pending, doneErr := s.DoneStatus()
+	v := StatsView{Stats: board.EpicStats(append(rows, s.doneRows(epicKey)...), time.Now()), DonePending: pending}
+	if doneErr != nil {
+		v.DoneErr = doneErr.Error()
+	}
+	return v, nil
 }
 
 func (s *Service) Tickets(epicKey, groupBy string, weakOnly bool) ([]board.Group, error) {

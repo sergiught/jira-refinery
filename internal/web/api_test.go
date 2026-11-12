@@ -592,8 +592,12 @@ func TestEpicStatsAPI(t *testing.T) {
 	e.open(t)
 	resp, body := e.do(t, "GET", "/api/epics/PAY-1/stats", "")
 	var st struct{ Counts map[string]int }
-	if resp.StatusCode != 200 || json.Unmarshal([]byte(body), &st) != nil || st.Counts == nil {
+	var raw map[string]any
+	if resp.StatusCode != 200 || json.Unmarshal([]byte(body), &st) != nil || st.Counts == nil || json.Unmarshal([]byte(body), &raw) != nil {
 		t.Fatalf("stats: %d %s", resp.StatusCode, body)
+	}
+	if pending, ok := raw["DonePending"].(bool); !ok || pending {
+		t.Fatalf("DonePending = %v in %s", raw["DonePending"], body)
 	}
 	if resp, body = e.do(t, "GET", "/api/epics/NOPE-1/stats", ""); resp.StatusCode != 404 {
 		t.Fatalf("unknown: %d %s", resp.StatusCode, body)
