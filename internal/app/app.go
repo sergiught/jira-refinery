@@ -571,7 +571,7 @@ func (s *Service) Epics() ([]EpicView, error) {
 		}
 		if a, ok := own[e.Key]; ok {
 			ev.Assessment = &a
-			ev.Stale = e.Updated.After(a.IssueUpdated)
+			ev.Stale = assessmentStale(a, e)
 		}
 		out = append(out, ev)
 	}
@@ -696,7 +696,7 @@ func (s *Service) EpicRows(epicKey string) ([]board.Row, error) {
 		r.HasEdit = editKeys[k.Key]
 		if a, ok := assess[k.Key]; ok {
 			r.Assessment = &a
-			r.Stale = k.Updated.After(a.IssueUpdated)
+			r.Stale = assessmentStale(a, k)
 		}
 		if t, ok := timings[k.Key]; ok {
 			r.ApplyTiming(t, now)
@@ -763,7 +763,7 @@ func (s *Service) NoEpicList() ([]board.Row, bool, bool, error) {
 		r.HasEdit = editKeys[k.Key]
 		if a, ok := assess[k.Key]; ok {
 			r.Assessment = &a
-			r.Stale = k.Updated.After(a.IssueUpdated)
+			r.Stale = assessmentStale(a, k)
 		}
 		rows = append(rows, r)
 	}
@@ -966,7 +966,7 @@ func (s *Service) Ticket(ctx context.Context, key string) (TicketView, error) {
 		}
 		if a, ok := as[key]; ok {
 			v.Assessment = &a
-			v.Stale = d.Updated.After(a.IssueUpdated)
+			v.Stale = assessmentStale(a, d.Issue)
 		}
 	}
 	if v.Edit, err = s.store.Edit(key); err != nil {

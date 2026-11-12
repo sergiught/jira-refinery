@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -426,10 +428,29 @@ func (s *Service) epicSelfRow(epic string) (board.Row, bool) {
 	if own, err := s.store.Assessments(epic); err == nil {
 		if a, ok := own[epic]; ok {
 			row.Assessment = &a
-			row.Stale = e.Updated.After(a.IssueUpdated)
+			row.Stale = assessmentStale(a, e)
 		}
 	}
 	return row, true
+}
+
+// contentHash fingerprints what Claude sees when assessing an issue.
+func contentHash(is jira.Issue) string {
+	md, _, err := descMD(is)
+	if err != nil {
+		md = ""
+	}
+	h := sha256.Sum256([]byte(is.Summary + "\x00" + md + "\x00" + is.Priority + "\x00" + is.Size))
+	return hex.EncodeToString(h[:])
+}
+
+// assessmentStale reports whether the issue changed since it was assessed.
+// Pre-hash assessments fall back to JIRA's updated time.
+func assessmentStale(a store.Assessment, is jira.Issue) bool {
+	if a.ContentHash == "" {
+		return is.Updated.After(a.IssueUpdated)
+	}
+	return contentHash(is) != a.ContentHash
 }
 
 func rowDescMD(row board.Row) string {
@@ -442,10 +463,10 @@ func rowDescMD(row board.Row) string {
 
 func (s *Service) assessBatch(ctx context.Context, r ClaudeRunner, epic string, batch []board.Row) (int, error) {
 	var b strings.Builder
-	keys := map[string]time.Time{}
+	keys := map[string]jira.Issue{}
 	for _, row := range batch {
 		is := row.Issue
-		keys[is.Key] = is.Updated
+		keys[is.Key] = is
 		fmt.Fprintf(&b, "### %s — %s\n%s/%s/%s\n\n%s\n\n", is.Key, is.Summary, is.Priority, is.Size, is.Status, rowDescMD(row))
 	}
 	res, err := r.Run(ctx, claude.Request{
@@ -470,7 +491,7 @@ func (s *Service) assessBatch(ctx context.Context, r ClaudeRunner, epic string, 
 		}
 	}()
 	for _, it := range out.Items {
-		upd, ok := keys[it.Key]
+		iss, ok := keys[it.Key]
 		valid := ok && validVerdict(it.Verdict)
 		for _, m := range it.Missing {
 			valid = valid && validMissing(m)
@@ -481,7 +502,8 @@ func (s *Service) assessBatch(ctx context.Context, r ClaudeRunner, epic string, 
 		}
 		if err := s.store.SaveAssessment(store.Assessment{
 			IssueKey: it.Key, EpicKey: epic, Verdict: it.Verdict,
-			Reason: it.Reason, Missing: it.Missing, AssessedAt: time.Now().UTC(), IssueUpdated: upd,
+			Reason: it.Reason, Missing: it.Missing, AssessedAt: time.Now().UTC(), IssueUpdated: iss.Updated,
+			ContentHash: contentHash(iss),
 		}); err != nil {
 			return len(saved), err
 		}

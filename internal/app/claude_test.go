@@ -16,6 +16,7 @@ import (
 
 	"github.com/sergiught/jira-refinery/internal/claude"
 	"github.com/sergiught/jira-refinery/internal/folders"
+	"github.com/sergiught/jira-refinery/internal/jira"
 	"github.com/sergiught/jira-refinery/internal/jira/jiratest"
 	"github.com/sergiught/jira-refinery/internal/store"
 )
@@ -1061,5 +1062,68 @@ func TestAssessUsesLowEffort(t *testing.T) {
 	}
 	if !assess || !summary {
 		t.Fatalf("assess=%v summary=%v", assess, summary)
+	}
+}
+
+func TestContentHashIgnoresStatusAndUpdated(t *testing.T) {
+	base := jira.Issue{Key: "A-1", Summary: "s", Priority: "High", Size: "M", Status: "To Do"}
+	h := contentHash(base)
+	moved := base
+	moved.Status = "Done"
+	moved.Updated = time.Now()
+	if contentHash(moved) != h {
+		t.Fatal("status/updated changed the hash")
+	}
+	for name, mod := range map[string]func(*jira.Issue){
+		"summary":  func(i *jira.Issue) { i.Summary = "t" },
+		"priority": func(i *jira.Issue) { i.Priority = "Low" },
+		"size":     func(i *jira.Issue) { i.Size = "L" },
+	} {
+		c := base
+		mod(&c)
+		if contentHash(c) == h {
+			t.Fatalf("%s change kept the hash", name)
+		}
+	}
+}
+
+func TestAssessmentStale(t *testing.T) {
+	now := time.Now()
+	is := jira.Issue{Key: "A-1", Summary: "s", Updated: now}
+	legacy := store.Assessment{IssueUpdated: now.Add(-time.Hour)}
+	if !assessmentStale(legacy, is) {
+		t.Fatal("empty hash must fall back to Updated")
+	}
+	if assessmentStale(store.Assessment{IssueUpdated: now}, is) {
+		t.Fatal("legacy fresh row reported stale")
+	}
+	a := store.Assessment{IssueUpdated: now.Add(-time.Hour), ContentHash: contentHash(is)}
+	if assessmentStale(a, is) {
+		t.Fatal("matching hash must not be stale despite newer Updated")
+	}
+	is.Summary = "changed"
+	if !assessmentStale(a, is) {
+		t.Fatal("changed content must be stale")
+	}
+}
+
+func TestEpicRowsStaleByContentHash(t *testing.T) {
+	e := withRunner(t, &fakeRunner{})
+	rows, _ := e.svc.EpicRows("PAY-1")
+	for i, r := range rows[:2] {
+		h := contentHash(r.Issue)
+		if i == 1 {
+			h = "different"
+		}
+		if err := e.st.SaveAssessment(store.Assessment{
+			IssueKey: r.Issue.Key, EpicKey: "PAY-1", Verdict: "ready",
+			AssessedAt: time.Now(), IssueUpdated: r.Issue.Updated.Add(-time.Hour), ContentHash: h,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, _ := e.svc.EpicRows("PAY-1")
+	if got[0].Stale || !got[1].Stale {
+		t.Fatalf("stale = %v %v", got[0].Stale, got[1].Stale)
 	}
 }
