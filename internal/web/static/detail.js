@@ -209,14 +209,16 @@ export function refreshDetailStats() {
 
 // fillStats loads the epic stats into box; a failure leaves one muted line.
 async function fillStats(box, key) {
+  const req = String((Number(box.dataset.req) || 0) + 1);
+  box.dataset.req = req; // overlapping calls can resolve out of order: only the latest may render
   try {
     const s = await api.get("/api/epics/" + encodeURIComponent(key) + "/stats");
-    if (!box.isConnected || state.epicKey !== key) return;
+    if (!box.isConnected || state.epicKey !== key || box.dataset.req !== req) return;
     clear(box);
     box.append(...statsNodes(s));
   } catch (e) {
     console.warn("epic stats failed:", e.message);
-    if (box.isConnected) clear(box).append(el("p", { class: "none", text: "Stats unavailable" }));
+    if (box.isConnected && box.dataset.req === req) clear(box).append(el("p", { class: "none", text: "Stats unavailable" }));
   }
 }
 
