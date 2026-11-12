@@ -207,7 +207,7 @@ func (s *Service) load(ctx context.Context, boardID int) error {
 	}
 	scope := projectScope
 	switch id, err := s.jira.BoardFilter(ctx, boardID); {
-	case errors.Is(err, jira.ErrUnauthorized) || ctx.Err() != nil:
+	case errors.Is(err, jira.ErrUnauthorized) || (err != nil && ctx.Err() != nil):
 		return s.stageErr(ctx, stage, boardID, err)
 	case err != nil:
 		log.Warn("board filter unavailable, scoping by project", "board", boardID, "err", err)
