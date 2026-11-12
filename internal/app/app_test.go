@@ -1298,11 +1298,12 @@ func TestSupersededNoEpicUnauthorizedPublishesNothing(t *testing.T) {
 	}
 }
 
-func doneKeys(e *env, epic string) []string {
+// doneKeys returns the sorted cached finished-child keys of PAY-1.
+func doneKeys(e *env) []string {
 	e.svc.mu.Lock()
 	defer e.svc.mu.Unlock()
 	var keys []string
-	for _, k := range e.svc.c.done[epic] {
+	for _, k := range e.svc.c.done["PAY-1"] {
 		keys = append(keys, k.Key)
 	}
 	slices.Sort(keys)
@@ -1329,7 +1330,7 @@ func TestDoneStageLands(t *testing.T) {
 	if pending, err := e.svc.DoneStatus(); pending || err != nil {
 		t.Fatalf("status = %v, %v", pending, err)
 	}
-	if got := doneKeys(e, "PAY-1"); !slices.Equal(got, []string{"PAY-6"}) {
+	if got := doneKeys(e); !slices.Equal(got, []string{"PAY-6"}) {
 		t.Fatalf("done = %v", got)
 	}
 	e.svc.mu.Lock()
@@ -1359,7 +1360,7 @@ func TestDoneStageSupersededByRefresh(t *testing.T) {
 	e.waitNoEpic(t)
 	close(e.fake.DoneGate)
 	e.waitDone(t)
-	if got := doneKeys(e, "PAY-1"); !slices.Equal(got, []string{"PAY-4", "PAY-6"}) {
+	if got := doneKeys(e); !slices.Equal(got, []string{"PAY-4", "PAY-6"}) {
 		t.Fatalf("done = %v", got)
 	}
 	if slices.Contains(rowKeys(t, e, "PAY-1"), "PAY-4") {
@@ -1377,7 +1378,7 @@ func TestDoneRetainedAcrossSameBoardRefresh(t *testing.T) {
 	if pending, _ := e.svc.DoneStatus(); !pending {
 		t.Fatal("done stage not pending")
 	}
-	if got := doneKeys(e, "PAY-1"); !slices.Equal(got, []string{"PAY-6"}) {
+	if got := doneKeys(e); !slices.Equal(got, []string{"PAY-6"}) {
 		t.Fatalf("retained done = %v", got)
 	}
 	e.svc.mu.Lock()
@@ -1402,5 +1403,58 @@ func TestDoneStageFailureKeepsBoard(t *testing.T) {
 	}
 	if got := rowKeys(t, e, "PAY-1"); len(got) != 4 {
 		t.Fatalf("rows = %v", got)
+	}
+}
+
+func TestDoneRetentionKeepsFreshTimingOfReopenedTicket(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	e.fake.Mutate(func() {
+		i := e.fake.Issues["PAY-6"]
+		i.Status, i.StatusCategory = "In Progress", "indeterminate"
+		i.History = append(i.History, jiratest.FakeStatusChange{At: time.Now().Add(-time.Hour), From: "Done", To: "In Progress"})
+		e.fake.DoneGate = make(chan struct{})
+	})
+	if err := e.svc.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	e.waitNoEpic(t)
+	if pending, _ := e.svc.DoneStatus(); !pending {
+		t.Fatal("done stage not pending")
+	}
+	e.svc.mu.Lock()
+	tm, ok := e.svc.c.timings["PAY-6"]
+	e.svc.mu.Unlock()
+	if !ok || tm.CycleEnd != nil {
+		t.Fatalf("PAY-6 timing = %+v, want the fresh open-side timing (no CycleEnd)", tm)
+	}
+	close(e.fake.DoneGate)
+	e.waitDone(t)
+}
+
+func TestSupersededDoneStagePublishesNothing(t *testing.T) {
+	e := setup(t)
+	e.fake.DoneGate = make(chan struct{})
+	if err := e.svc.OpenBoard(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+	ch, cancel := e.hub.Subscribe()
+	defer cancel()
+	if err := e.svc.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	close(e.fake.DoneGate)
+	e.waitDone(t)
+	n := 0
+	for _, ev := range drainNoEpicEvents(ch) {
+		if ev.Type == "done.changed" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("done.changed events = %d, want 1 (the current load only)", n)
+	}
+	if got := doneKeys(e); !slices.Equal(got, []string{"PAY-6"}) {
+		t.Errorf("done = %v", got)
 	}
 }

@@ -293,6 +293,9 @@ func (s *Service) load(ctx context.Context, boardID int) error {
 		prevDone = s.c.done
 		for _, kids := range prevDone {
 			for _, k := range kids {
+				if _, fresh := timings[k.Key]; fresh {
+					continue // reopened: its stage-1 timing wins
+				}
 				if t, ok := s.c.timings[k.Key]; ok {
 					timings[k.Key] = t
 				}
