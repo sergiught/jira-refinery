@@ -562,6 +562,12 @@ func TestMigrateV3AddsContentHash(t *testing.T) {
 		if err != nil || got["A-1"].ContentHash != "abc" {
 			t.Fatalf("from v%d: %v %+v", from, err, got)
 		}
+		if err := s.SaveEpicSummary(EpicSummary{EpicKey: "E", Summary: "x", CreatedAt: time.Now(), InputHash: "h1"}); err != nil {
+			t.Fatal(err)
+		}
+		if es, err := s.EpicSummary("E"); err != nil || es == nil || es.InputHash != "h1" {
+			t.Fatalf("from v%d: input hash %v %+v", from, err, es)
+		}
 		_ = s.Close()
 	}
 }

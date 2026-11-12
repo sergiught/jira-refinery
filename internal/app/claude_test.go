@@ -1108,6 +1108,15 @@ func TestContentHashIgnoresStatusAndUpdated(t *testing.T) {
 	}
 }
 
+func TestContentHashSeesUnsupportedOnlyDescription(t *testing.T) {
+	empty := jira.Issue{Key: "A-1", Summary: "s", DescriptionADF: json.RawMessage(`{"type":"doc","version":1,"content":[]}`)}
+	media := empty
+	media.DescriptionADF = json.RawMessage(`{"type":"doc","version":1,"content":[{"type":"mediaSingle","content":[{"type":"media","attrs":{"id":"x","type":"file"}}]}]}`)
+	if contentHash(empty) == contentHash(media) {
+		t.Fatal("image-only and empty descriptions hash the same")
+	}
+}
+
 func TestAssessmentStale(t *testing.T) {
 	now := time.Now()
 	is := jira.Issue{Key: "A-1", Summary: "s", Updated: now}

@@ -128,7 +128,7 @@ func assessedEpic(t *testing.T) *env {
 	return e
 }
 
-func TestSummarySkippedWhenVerdictsUnchanged(t *testing.T) {
+func TestSummarySkippedWhenInputsUnchanged(t *testing.T) {
 	e := assessedEpic(t)
 	fr := &fakeRunner{}
 	e.svc.SetRunner(fr)
@@ -210,7 +210,7 @@ func TestSummaryRegeneratedAfterSingleIssueAssess(t *testing.T) {
 	waitState(t, e, "PAY-3", "done")
 	waitIdle(t, e)
 
-	fr := flipRunner() // same verdicts as stored, but the summary predates the single-issue assess
+	fr := flipRunner() // verdict differs from the one the summary was written from
 	e.svc.SetRunner(fr)
 	if err := e.svc.AssessEpic("PAY-3", false); err != nil {
 		t.Fatal(err)
@@ -221,9 +221,60 @@ func TestSummaryRegeneratedAfterSingleIssueAssess(t *testing.T) {
 	}
 }
 
+// summaryAfter mutates the board, refreshes, and reports how many summary
+// requests an AssessEpic of PAY-3 then makes.
+func summaryAfter(t *testing.T, e *env, mutate func()) int {
+	t.Helper()
+	e.fake.Mutate(mutate)
+	if err := e.svc.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	e.waitNoEpic(t)
+	e.waitDone(t)
+	fr := &fakeRunner{}
+	e.svc.SetRunner(fr)
+	if err := e.svc.AssessEpic("PAY-3", false); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, e, "PAY-3", "done")
+	waitIdle(t, e)
+	return summaryReqs(fr)
+}
+
+func TestSummaryRegeneratedWhenChildLeavesEpic(t *testing.T) {
+	e := assessedEpic(t)
+	if n := summaryAfter(t, e, func() { e.fake.Issues["PAY-12"].ParentKey = "PAY-1" }); n != 1 {
+		t.Fatalf("summary reqs = %d, want 1", n)
+	}
+}
+
+func TestSummaryRegeneratedWhenEpicTextChanges(t *testing.T) {
+	e := assessedEpic(t)
+	if n := summaryAfter(t, e, func() { e.fake.Issues["PAY-3"].Summary = "Renamed epic" }); n != 1 {
+		t.Fatalf("summary reqs = %d, want 1", n)
+	}
+}
+
+func TestSummaryInputHashIgnoresReasons(t *testing.T) {
+	e := assessedEpic(t)
+	h1, err := e.svc.summaryInputHash("PAY-3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	as, _ := e.st.Assessments("PAY-3")
+	a := as["PAY-12"]
+	a.Reason = "reworded"
+	if err := e.st.SaveAssessment(a); err != nil {
+		t.Fatal(err)
+	}
+	if h2, _ := e.svc.summaryInputHash("PAY-3"); h2 != h1 {
+		t.Fatal("reason change altered the fingerprint")
+	}
+}
+
 func TestAssessAllResummarizesOutdatedSummary(t *testing.T) {
 	e := assessedEpic(t)
-	if err := e.st.SaveEpicSummary(store.EpicSummary{EpicKey: "PAY-3", Summary: "old", CreatedAt: time.Now().Add(-time.Hour).UTC()}); err != nil {
+	if err := e.st.SaveEpicSummary(store.EpicSummary{EpicKey: "PAY-3", Summary: "old", InputHash: "", CreatedAt: time.Now().Add(-time.Hour).UTC()}); err != nil {
 		t.Fatal(err)
 	}
 	fr := &fakeRunner{}

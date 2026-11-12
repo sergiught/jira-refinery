@@ -41,6 +41,7 @@ type Assessment struct {
 
 type EpicSummary struct {
 	EpicKey, Summary string
+	InputHash        string // fingerprint of what the summary was written from; "" pre-fingerprint
 	CreatedAt        time.Time
 }
 
@@ -130,6 +131,7 @@ PRAGMA user_version = 2;`
 
 const schemaV3 = `
 ALTER TABLE assessments ADD COLUMN content_hash TEXT NOT NULL DEFAULT '';
+ALTER TABLE epic_summaries ADD COLUMN input_hash TEXT NOT NULL DEFAULT '';
 PRAGMA user_version = 3;`
 
 // migrate upgrades a database stepwise (v1 -> v2 -> v3) in one transaction.
@@ -214,9 +216,9 @@ FROM assessments WHERE epic_key=?`, epicKey)
 }
 
 func (s *Store) SaveEpicSummary(e EpicSummary) error {
-	_, err := s.db.Exec(`INSERT INTO epic_summaries(epic_key,summary,created_at) VALUES(?,?,?)
-ON CONFLICT(epic_key) DO UPDATE SET summary=excluded.summary, created_at=excluded.created_at`,
-		e.EpicKey, e.Summary, ts(e.CreatedAt))
+	_, err := s.db.Exec(`INSERT INTO epic_summaries(epic_key,summary,created_at,input_hash) VALUES(?,?,?,?)
+ON CONFLICT(epic_key) DO UPDATE SET summary=excluded.summary, created_at=excluded.created_at, input_hash=excluded.input_hash`,
+		e.EpicKey, e.Summary, ts(e.CreatedAt), e.InputHash)
 	return err
 }
 
@@ -224,8 +226,8 @@ ON CONFLICT(epic_key) DO UPDATE SET summary=excluded.summary, created_at=exclude
 func (s *Store) EpicSummary(epicKey string) (*EpicSummary, error) {
 	var e EpicSummary
 	var c string
-	err := s.db.QueryRow(`SELECT epic_key,summary,created_at FROM epic_summaries WHERE epic_key=?`, epicKey).
-		Scan(&e.EpicKey, &e.Summary, &c)
+	err := s.db.QueryRow(`SELECT epic_key,summary,created_at,input_hash FROM epic_summaries WHERE epic_key=?`, epicKey).
+		Scan(&e.EpicKey, &e.Summary, &c, &e.InputHash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
