@@ -153,6 +153,10 @@ func (s *Service) pushNoEpicDraft(ctx context.Context, id int64, d *store.Draft)
 		s.mu.Lock()
 		if s.c.noEpicIndex(key) < 0 {
 			s.c.noEpic = append([]jira.Issue{det.Issue}, s.c.noEpic...)
+			if s.c.noEpicAdded != nil {
+				s.c.noEpicAdded[key] = true
+			}
+			delete(s.c.noEpicRemoved, key)
 		}
 		s.mu.Unlock()
 	}

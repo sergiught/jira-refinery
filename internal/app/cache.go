@@ -28,6 +28,9 @@ type cache struct {
 	meta            jira.CreateMeta
 	timings         map[string]board.Timing // by issue key; empty when history is unavailable
 	tickets         map[string]ticketEntry
+
+	// membership changes made while stage 2 is pending; nil when not pending
+	noEpicRemoved, noEpicAdded map[string]bool
 }
 
 func (c *cache) hasEpic(key string) (jira.Issue, bool) {

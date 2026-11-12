@@ -274,50 +274,39 @@ func (s *Service) load(ctx context.Context, boardID int) error {
 	if s.c.boardID == boardID {
 		prevNoEpic, prevTrunc = s.c.noEpic, s.c.noEpicTruncated
 	}
-	s.c = cache{boardID: boardID, projects: projects, epics: epics, children: children, noEpic: prevNoEpic, noEpicTruncated: prevTrunc, noEpicPending: true, meta: meta, timings: timings, tickets: map[string]ticketEntry{}, loadSeq: seq}
-	startKeys := keySet(prevNoEpic)
+	s.c = cache{boardID: boardID, projects: projects, epics: epics, children: children, noEpic: prevNoEpic, noEpicTruncated: prevTrunc, noEpicPending: true, noEpicRemoved: map[string]bool{}, noEpicAdded: map[string]bool{}, meta: meta, timings: timings, tickets: map[string]ticketEntry{}, loadSeq: seq}
 	s.mu.Unlock()
-	if !s.spawn(func() { s.loadNoEpic(noEpicCtx, boardID, seq, scope, projectScope, startKeys) }) {
+	if !s.spawn(func() { s.loadNoEpic(noEpicCtx, boardID, seq, scope, projectScope) }) {
 		noEpicCancel()
 	}
 	return nil
 }
 
-// keySet returns the keys of issues.
-func keySet(issues []jira.Issue) map[string]bool {
-	m := make(map[string]bool, len(issues))
-	for _, i := range issues {
-		m[i.Key] = true
-	}
-	return m
-}
-
 // reconcileNoEpic applies to the fetched list is the changes made to the
-// retained list while the fetch ran: keys in startKeys that left cur (attached
-// or gone) are dropped, and keys not in startKeys that entered cur (pushed) are
-// prepended in cur's order.
-func reconcileNoEpic(is, cur []jira.Issue, startKeys map[string]bool) []jira.Issue {
-	curKeys := keySet(cur)
-	isKeys := keySet(is)
-	var added []jira.Issue
+// retained list while the fetch ran: removed keys (attached or gone) are
+// dropped, and added keys (pushed) are prepended in cur's order.
+func reconcileNoEpic(is, cur []jira.Issue, removed, added map[string]bool) []jira.Issue {
+	have := make(map[string]bool, len(is))
+	for _, i := range is {
+		have[i.Key] = true
+	}
+	var out []jira.Issue
 	for _, i := range cur {
-		if !startKeys[i.Key] && !isKeys[i.Key] {
-			added = append(added, i)
+		if added[i.Key] && !have[i.Key] {
+			out = append(out, i)
 		}
 	}
-	out := added
 	for _, i := range is {
-		if startKeys[i.Key] && !curKeys[i.Key] {
-			continue
+		if !removed[i.Key] {
+			out = append(out, i)
 		}
-		out = append(out, i)
 	}
 	return out
 }
 
 // loadNoEpic is stage 2: it fetches the no-epic tickets and stores them unless
-// a newer load replaced this one. startKeys is the retained list the load began with.
-func (s *Service) loadNoEpic(ctx context.Context, boardID int, seq uint64, scope, projectScope string, startKeys map[string]bool) {
+// a newer load replaced this one.
+func (s *Service) loadNoEpic(ctx context.Context, boardID int, seq uint64, scope, projectScope string) {
 	t := time.Now()
 	s.loadProgress(boardID, "noepic", "start", 0, t)
 	is, trunc, err := s.jira.NoEpic(ctx, scope, jira.NoEpicLimit)
@@ -336,7 +325,7 @@ func (s *Service) loadNoEpic(ctx context.Context, boardID int, seq uint64, scope
 	}
 	switch {
 	case err == nil:
-		is = reconcileNoEpic(is, s.c.noEpic, startKeys)
+		is = reconcileNoEpic(is, s.c.noEpic, s.c.noEpicRemoved, s.c.noEpicAdded)
 	case ctx.Err() == context.DeadlineExceeded:
 		log.Error("board load timed out", "board", boardID, "stage", "noepic", "after", loadTimeout)
 		is, trunc, err = nil, false, errors.New(noEpicTimeoutMsg)
@@ -348,6 +337,7 @@ func (s *Service) loadNoEpic(ctx context.Context, boardID int, seq uint64, scope
 		is, trunc = nil, false
 	}
 	s.c.noEpic, s.c.noEpicTruncated, s.c.noEpicErr, s.c.noEpicPending = is, trunc, err, false
+	s.c.noEpicRemoved, s.c.noEpicAdded = nil, nil
 	s.loadProgress(boardID, "noepic", "done", len(is), t)
 	s.publish("noepic.changed", map[string]any{"boardId": boardID})
 }

@@ -1140,6 +1140,38 @@ func TestNoEpicLandingKeepsConcurrentPush(t *testing.T) {
 	}
 }
 
+func TestNoEpicLandingDropsPushedThenAttached(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	e.fake.Mutate(func() { e.fake.NoEpicGate = make(chan struct{}) })
+	if err := e.svc.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	id, err := e.svc.CreateDraft(store.Draft{ProjectKey: "PAY", Summary: "Pushed", Priority: "High"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := e.svc.PushDraft(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.AttachToEpic(context.Background(), []string{key}, "PAY-1"); err != nil {
+		t.Fatal(err)
+	}
+	e.fake.Mutate(func() {
+		e.fake.Issues[key].ParentKey = "" // the stale search still sees it
+		close(e.fake.NoEpicGate)
+		e.fake.NoEpicGate = nil
+	})
+	e.waitNoEpic(t)
+	if slices.Contains(rowKeys(t, e, NoEpicKey), key) {
+		t.Errorf("%s still in noepic after being attached", key)
+	}
+	if !slices.Contains(rowKeys(t, e, "PAY-1"), key) {
+		t.Errorf("%s not under PAY-1", key)
+	}
+}
+
 // drainNoEpicEvents collects the events published up to the quiet moment after
 // the stage-2 worker has finished.
 func drainNoEpicEvents(ch <-chan events.Event) []events.Event {
