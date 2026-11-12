@@ -146,7 +146,7 @@ export function refreshList() {
   const list = el("div", { class: "col__list" });
   for (const r of rows) list.append(rowNode(r));
   ui.body.replaceChildren(list);
-  if (!rows.length && !noEpicPending()) {
+  if (!rows.length && !state.noEpic.loading) {
     ui.body.append(state.neFilter.trim()
       ? empty("search", "No tickets match", "Nothing matches “" + state.neFilter.trim() + "”.")
       : state.noEpic.error
