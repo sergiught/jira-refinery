@@ -1592,6 +1592,61 @@ func TestEpicStatsNewEpicHasNoDone(t *testing.T) {
 	}
 }
 
+func TestEpicStatsPendingForEpicNewDuringGatedRefresh(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	e.fake.Mutate(func() {
+		e.fake.Issues["PAY-99"] = &jiratest.FakeIssue{
+			Key: "PAY-99", Summary: "New epic", IssueType: "Epic", Status: "In Progress",
+			StatusCategory: "indeterminate", ProjectKey: "PAY", Updated: time.Now(), Created: time.Now(),
+		}
+	})
+	release := gateDone(t, e)
+	if err := e.svc.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	e.waitNoEpic(t)
+	st, err := e.svc.EpicStats("PAY-99")
+	if err != nil || !st.DonePending {
+		t.Fatalf("new epic while gated: %+v, %v", st, err)
+	}
+	st, err = e.svc.EpicStats("PAY-1")
+	if err != nil || st.DonePending || st.Counts.Done != 1 {
+		t.Fatalf("retained epic while gated: %+v, %v", st, err)
+	}
+	err = e.svc.standup(context.Background(), nil, jira.Issue{Key: "PAY-99"})
+	if err == nil || !strings.Contains(err.Error(), "still loading") {
+		t.Fatalf("standup err = %v", err)
+	}
+	release()
+	e.waitDone(t)
+	if st, _ = e.svc.EpicStats("PAY-99"); st.DonePending {
+		t.Fatalf("after landing: %+v", st)
+	}
+}
+
+func TestEpicStatsCoveredEpicWithNoFinishedChildrenNotPending(t *testing.T) {
+	e := setup(t)
+	e.fake.Mutate(func() {
+		e.fake.Issues["PAY-99"] = &jiratest.FakeIssue{
+			Key: "PAY-99", Summary: "Empty epic", IssueType: "Epic", Status: "In Progress",
+			StatusCategory: "indeterminate", ProjectKey: "PAY", Updated: time.Now(), Created: time.Now(),
+		}
+	})
+	e.open(t)
+	e.waitDone(t)
+	st, err := e.svc.EpicStats("PAY-99")
+	if err != nil || st.DonePending || st.Counts.Done != 0 {
+		t.Fatalf("stats = %+v, %v", st, err)
+	}
+	e.svc.mu.Lock()
+	_, covered := e.svc.c.done["PAY-99"]
+	e.svc.mu.Unlock()
+	if !covered {
+		t.Fatal("PAY-99 not recorded as covered")
+	}
+}
+
 func rowByKey(t *testing.T, e *env, epic, key string) board.Row {
 	t.Helper()
 	rows, err := e.svc.EpicRows(epic)

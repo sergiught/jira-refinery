@@ -398,7 +398,12 @@ func (s *Service) loadDone(ctx context.Context, boardID int, seq uint64, epicKey
 	var grouped map[string][]jira.Issue
 	var timings map[string]board.Timing
 	if err == nil {
-		grouped = map[string][]jira.Issue{}
+		// Every epic asked about gets an entry, empty when nothing finished, so
+		// "covered, none finished" differs from "not covered".
+		grouped = make(map[string][]jira.Issue, len(epicKeys))
+		for _, k := range epicKeys {
+			grouped[k] = []jira.Issue{}
+		}
 		for _, k := range kids {
 			grouped[k.ParentKey] = append(grouped[k.ParentKey], k)
 		}
@@ -616,11 +621,11 @@ func openKeys(children map[string][]jira.Issue) map[string]bool {
 }
 
 // doneStatusForStats is DoneStatus for stats: pending and failure matter only
-// while no done side exists. A retained or landed one is shown as is.
-func (s *Service) doneStatusForStats() (pending bool, err error) {
+// while the epic has no done side. A retained or landed one is shown as is.
+func (s *Service) doneStatusForStats(epicKey string) (pending bool, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.c.done != nil {
+	if _, ok := s.c.done[epicKey]; ok {
 		return false, nil
 	}
 	return s.c.donePending, s.c.doneErr
@@ -879,7 +884,7 @@ func (s *Service) statsInputs(epicKey string) (rows, done []board.Row, pending b
 		// Read status before done rows: if stage 3 lands in between, worst
 		// case pending with full rows (corrected on done.changed), never zero
 		// done with pending false.
-		pending, doneErr = s.doneStatusForStats()
+		pending, doneErr = s.doneStatusForStats(epicKey)
 		done = s.doneRows(epicKey, rows)
 		s.mu.Lock()
 		same := s.c.loadSeq == seq
