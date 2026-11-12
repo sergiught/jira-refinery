@@ -172,7 +172,7 @@ function statList(title, items) {
 
 function statsNodes(s) {
   const out = [];
-  const bars = el("div", { class: "estats__bars" }, [statBar("Tickets", s.Counts, ""), statBar("Points", s.Points, " points")]);
+  const bars = el("div", { class: "estats__bars" }, [statBar("Tickets", s.Counts, "", s.DonePending, s.DoneErr), statBar("Points", s.Points, " points", s.DonePending, s.DoneErr)]);
   if (s.Unsized > 0) bars.append(el("span", { class: "estats__line", text: s.Unsized + " unsized" }));
   out.push(bars);
   const stuck = (s.Stuck || []).map((t) => {
@@ -193,21 +193,32 @@ function statsNodes(s) {
     out.push(statList("In progress by person", s.ByAssignee.map((a) => el("div", { class: "srow srow--static" }, [el("span", { class: "srow__s", text: a.Name }), el("span", { class: "srow__m", text: String(a.InProgress) })]))));
   }
   const lines = [];
-  lines.push(s.CycleAvgDays == null ? "No finished tickets with history yet." : "Avg cycle time: " + s.CycleAvgDays.toFixed(1) + " working days (" + s.CycleN + " done)");
+  lines.push(s.DonePending ? "Loading finished tickets\u2026" : s.DoneErr ? "Finished tickets unavailable." : s.CycleAvgDays == null ? "No finished tickets with history yet." : "Avg cycle time: " + s.CycleAvgDays.toFixed(1) + " working days (" + s.CycleN + " done)");
   if (s.OldestOpen) lines.push("Oldest open: " + s.OldestOpen.Key + " \u2014 " + s.OldestOpen.Days + " working days");
   out.push(el("div", { class: "estats__lines" }, lines.map((l) => el("p", { class: "estats__line", text: l }))));
   return out;
 }
 
+// refreshDetailStats reloads the open epic's stats box in place (done.changed).
+export function refreshDetailStats() {
+  const box = document.querySelector("#detail-pane .estats");
+  if (box && box.isConnected && state.epicKey) {
+    fillStats(box, state.epicKey);
+  }
+}
+
 // fillStats loads the epic stats into box; a failure leaves one muted line.
 async function fillStats(box, key) {
+  const req = String((Number(box.dataset.req) || 0) + 1);
+  box.dataset.req = req; // overlapping calls can resolve out of order: only the latest may render
   try {
     const s = await api.get("/api/epics/" + encodeURIComponent(key) + "/stats");
-    if (!box.isConnected || state.epicKey !== key) return;
+    if (!box.isConnected || state.epicKey !== key || box.dataset.req !== req) return;
+    clear(box);
     box.append(...statsNodes(s));
   } catch (e) {
     console.warn("epic stats failed:", e.message);
-    if (box.isConnected) box.append(el("p", { class: "none", text: "Stats unavailable" }));
+    if (box.isConnected && box.dataset.req === req) clear(box).append(el("p", { class: "none", text: "Stats unavailable" }));
   }
 }
 

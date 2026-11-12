@@ -20,11 +20,14 @@ type cache struct {
 	projects        []string
 	epics           []jira.Issue
 	children        map[string][]jira.Issue
-	noEpic          []jira.Issue // tickets with no parent, newest first
-	noEpicErr       error        // set when the no-epic search failed; the board still loads
-	noEpicTruncated bool         // the no-epic search hit its limit
-	noEpicPending   bool         // stage 2 has not landed yet
-	loadSeq         uint64       // identifies the load that owns this cache
+	noEpic          []jira.Issue            // tickets with no parent, newest first
+	noEpicErr       error                   // set when the no-epic search failed; the board still loads
+	noEpicTruncated bool                    // the no-epic search hit its limit
+	noEpicPending   bool                    // stage 2 has not landed yet
+	done            map[string][]jira.Issue // finished children by epic key; never rows
+	doneErr         error                   // set when stage 3 failed; board still loads
+	donePending     bool                    // stage 3 has not landed yet
+	loadSeq         uint64                  // identifies the load that owns this cache
 	meta            jira.CreateMeta
 	timings         map[string]board.Timing // by issue key; empty when history is unavailable
 	tickets         map[string]ticketEntry

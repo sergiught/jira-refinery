@@ -52,6 +52,17 @@ func TestEpicStats(t *testing.T) {
 	}
 }
 
+func TestEpicStatsBlockedSkipsDone(t *testing.T) {
+	rows := []Row{
+		{Issue: jira.Issue{Key: "A", StatusCategory: "indeterminate", BlockedBy: []string{"X-1"}}},
+		{Issue: jira.Issue{Key: "F", StatusCategory: "done", BlockedBy: []string{"X-2"}}},
+	}
+	s := EpicStats(rows, time.Now())
+	if len(s.Blocked) != 1 || s.Blocked[0].Key != "A" {
+		t.Errorf("blocked %+v", s.Blocked)
+	}
+}
+
 func groupNames(g []Group) []string {
 	var n []string
 	for _, x := range g {

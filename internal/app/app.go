@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -32,6 +33,7 @@ type JiraAPI interface {
 	BoardProjects(ctx context.Context, boardID int) ([]string, error)
 	Epics(ctx context.Context, projectKeys []string) ([]jira.Issue, error)
 	Children(ctx context.Context, epicKeys []string) ([]jira.Issue, error)
+	DoneChildren(ctx context.Context, epicKeys []string) ([]jira.Issue, error)
 	Issue(ctx context.Context, key string) (jira.IssueDetail, error)
 	BoardFilter(ctx context.Context, boardID int) (int, error)
 	NoEpic(ctx context.Context, scope string, limit int) ([]jira.Issue, bool, error)
@@ -57,6 +59,7 @@ type Service struct {
 
 	loadSeq      uint64             // bumped per stage-1 swap, guarded by mu
 	noEpicCancel context.CancelFunc // cancels the running stage 2, guarded by mu
+	doneCancel   context.CancelFunc // cancels the running stage 3, guarded by mu
 
 	runner ClaudeRunner // guarded by mu
 
@@ -167,6 +170,8 @@ func (s *Service) Loading() bool {
 // loadTimeout bounds each load stage (board, then no-epic tickets).
 var loadTimeout = 2 * time.Minute
 
+const doneTimeoutMsg = "timed out after 2m; stats show open tickets only"
+
 const noEpicTimeoutMsg = "timed out after 2m; the board is loaded without the no-epic list"
 
 var errNoEpicPending = fmt.Errorf("%w: tickets without an epic are still loading", ErrValidation)
@@ -262,6 +267,7 @@ func (s *Service) load(ctx context.Context, boardID int) error {
 	s.loadProgress(boardID, stage, "done", len(timings), t)
 
 	noEpicCtx, noEpicCancel := context.WithTimeout(s.rootCtx, loadTimeout)
+	doneCtx, doneCancel := context.WithTimeout(s.rootCtx, loadTimeout)
 	s.mu.Lock()
 	s.loadSeq++
 	seq := s.loadSeq
@@ -269,6 +275,11 @@ func (s *Service) load(ctx context.Context, boardID int) error {
 		s.noEpicCancel()
 	}
 	s.noEpicCancel = noEpicCancel
+	if s.doneCancel != nil {
+		s.doneCancel()
+	}
+	s.doneCancel = doneCancel
+	var prevDone map[string][]jira.Issue
 	var prevNoEpic []jira.Issue
 	var prevTrunc bool
 	var prevRemoved, prevAdded map[string]bool
@@ -277,6 +288,20 @@ func (s *Service) load(ctx context.Context, boardID int) error {
 		// A still-pending stage 2 leaves markers for edits already applied to
 		// the retained list; the new stage 2 must honour them too.
 		prevRemoved, prevAdded = s.c.noEpicRemoved, s.c.noEpicAdded
+		// Stats keep their last known done side, cycle times included, until
+		// the new stage 3 lands.
+		prevDone = s.c.done
+		open := openKeys(children)
+		for _, kids := range prevDone {
+			for _, k := range kids {
+				if open[k.Key] {
+					continue // reopened: its stage-1 timing, or none, wins
+				}
+				if t, ok := s.c.timings[k.Key]; ok {
+					timings[k.Key] = t
+				}
+			}
+		}
 	}
 	if prevRemoved == nil {
 		prevRemoved = map[string]bool{}
@@ -284,10 +309,13 @@ func (s *Service) load(ctx context.Context, boardID int) error {
 	if prevAdded == nil {
 		prevAdded = map[string]bool{}
 	}
-	s.c = cache{boardID: boardID, projects: projects, epics: epics, children: children, noEpic: prevNoEpic, noEpicTruncated: prevTrunc, noEpicPending: true, noEpicRemoved: prevRemoved, noEpicAdded: prevAdded, meta: meta, timings: timings, tickets: map[string]ticketEntry{}, loadSeq: seq}
+	s.c = cache{boardID: boardID, projects: projects, epics: epics, children: children, noEpic: prevNoEpic, noEpicTruncated: prevTrunc, done: prevDone, donePending: true, noEpicPending: true, noEpicRemoved: prevRemoved, noEpicAdded: prevAdded, meta: meta, timings: timings, tickets: map[string]ticketEntry{}, loadSeq: seq}
 	s.mu.Unlock()
 	if !s.spawn(func() { s.loadNoEpic(noEpicCtx, boardID, seq, scope, projectScope) }) {
 		noEpicCancel()
+	}
+	if !s.spawn(func() { s.loadDone(doneCtx, boardID, seq, keys) }) {
+		doneCancel()
 	}
 	return nil
 }
@@ -358,6 +386,79 @@ func (s *Service) NoEpicStatus() (pending, truncated bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.c.noEpicPending, s.c.noEpicTruncated
+}
+
+// loadDone is stage 3: it fetches the finished children and their timings and
+// stores them unless a newer load replaced this one. Finished children never
+// become rows; only stats and the standup prompt read them.
+func (s *Service) loadDone(ctx context.Context, boardID int, seq uint64, epicKeys []string) {
+	t := time.Now()
+	s.loadProgress(boardID, "done", "start", len(epicKeys), t)
+	kids, err := s.jira.DoneChildren(ctx, epicKeys)
+	var grouped map[string][]jira.Issue
+	var timings map[string]board.Timing
+	if err == nil {
+		// Every epic asked about gets an entry, empty when nothing finished, so
+		// "covered, none finished" differs from "not covered".
+		grouped = make(map[string][]jira.Issue, len(epicKeys))
+		for _, k := range epicKeys {
+			grouped[k] = []jira.Issue{}
+		}
+		for _, k := range kids {
+			grouped[k.ParentKey] = append(grouped[k.ParentKey], k)
+		}
+		timings, err = s.loadTimings(ctx, grouped)
+	}
+	if ctx.Err() == context.Canceled {
+		return // superseded by a newer load, or the service closed
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.c.loadSeq != seq {
+		return
+	}
+	switch {
+	case err == nil:
+		// Readers use the timings map outside mu, so replace it, never write in place.
+		// The previous done side's timings go too: a soft-failed history fetch
+		// must not leave them behind.
+		open := openKeys(s.c.children)
+		merged := make(map[string]board.Timing, len(s.c.timings)+len(timings))
+		maps.Copy(merged, s.c.timings)
+		for _, kids := range s.c.done {
+			for _, k := range kids {
+				if !open[k.Key] {
+					delete(merged, k.Key)
+				}
+			}
+		}
+		s.c.done = grouped
+		for k, t := range timings {
+			if !open[k] { // an open snapshot's timing wins
+				merged[k] = t
+			}
+		}
+		s.c.timings = merged
+	case ctx.Err() == context.DeadlineExceeded:
+		log.Error("board load timed out", "board", boardID, "stage", "done", "after", loadTimeout)
+		err = errors.New(doneTimeoutMsg)
+	default:
+		log.Warn("finished tickets unavailable", "err", err)
+		if errors.Is(err, jira.ErrUnauthorized) {
+			s.publish("jira.auth_error", nil)
+		}
+	}
+	s.c.doneErr, s.c.donePending = err, false
+	s.loadProgress(boardID, "done", "done", len(kids), t)
+	s.publish("done.changed", map[string]any{"boardId": boardID})
+}
+
+// DoneStatus reports whether the finished-children stage is still running and
+// why it failed, if it did.
+func (s *Service) DoneStatus() (pending bool, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.c.donePending, s.c.doneErr
 }
 
 // doneWindow is how long a finished child still gets its history fetched.
@@ -506,6 +607,59 @@ func (s *Service) orphanDrafts() ([]store.Draft, error) {
 
 func draftRow(d store.Draft) board.Row {
 	return board.Row{Issue: jira.Issue{Summary: d.Summary, Priority: d.Priority, Size: d.Size}, DraftID: d.ID}
+}
+
+// openKeys is the set of keys among the open children of any epic.
+func openKeys(children map[string][]jira.Issue) map[string]bool {
+	open := map[string]bool{}
+	for _, kids := range children {
+		for _, k := range kids {
+			open[k.Key] = true
+		}
+	}
+	return open
+}
+
+// doneStatusForStats is DoneStatus for stats: pending and failure matter only
+// while the epic has no done side. A retained or landed one is shown as is.
+func (s *Service) doneStatusForStats(epicKey string) (pending bool, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.c.done[epicKey]; ok {
+		return false, nil
+	}
+	return s.c.donePending, s.c.doneErr
+}
+
+// doneRows builds rows from the cached finished children of an epic, with
+// timing only: stats read them, nothing else does. A ticket also present among
+// the open children of any epic, or among openRows (reopened since, possibly
+// moved to another epic), is skipped.
+func (s *Service) doneRows(epicKey string, openRows []board.Row) []board.Row {
+	s.mu.Lock()
+	kids := append([]jira.Issue(nil), s.c.done[epicKey]...)
+	open := openKeys(s.c.children)
+	for _, r := range openRows {
+		open[r.Issue.Key] = true
+	}
+	for _, k := range s.c.noEpic {
+		open[k.Key] = true // reopened with its epic cleared
+	}
+	timings := s.c.timings
+	s.mu.Unlock()
+	now := time.Now()
+	rows := make([]board.Row, 0, len(kids))
+	for _, k := range kids {
+		if open[k.Key] {
+			continue // reopened: the open side wins
+		}
+		r := board.Row{Issue: k}
+		if t, ok := timings[k.Key]; ok {
+			r.ApplyTiming(t, now)
+		}
+		rows = append(rows, r)
+	}
+	return rows
 }
 
 func (s *Service) EpicRows(epicKey string) ([]board.Row, error) {
@@ -684,22 +838,62 @@ func splitKey(k string) (string, int, bool) {
 	return k[:i], n, err == nil
 }
 
-// EpicStats summarises an epic's children. The orphans pseudo-epic has none.
-func (s *Service) EpicStats(epicKey string) (board.Stats, error) {
+// StatsView is an epic's stats plus the state of the finished-children stage
+// they depend on.
+type StatsView struct {
+	board.Stats
+	DonePending bool
+	DoneErr     string
+}
+
+// EpicStats summarises an epic's children, open and finished. The orphans
+// pseudo-epic has none.
+func (s *Service) EpicStats(epicKey string) (StatsView, error) {
 	if epicKey == OrphansKey {
-		return board.Stats{}, nil
+		return StatsView{}, nil
 	}
 	s.mu.Lock()
 	_, ok := s.c.hasEpic(epicKey)
 	s.mu.Unlock()
 	if !ok {
-		return board.Stats{}, fmt.Errorf("epic %s: %w", epicKey, store.ErrNotFound)
+		return StatsView{}, fmt.Errorf("epic %s: %w", epicKey, store.ErrNotFound)
 	}
-	rows, err := s.EpicRows(epicKey)
+	rows, doneRows, pending, doneErr, err := s.statsInputs(epicKey)
 	if err != nil {
-		return board.Stats{}, err
+		return StatsView{}, err
 	}
-	return board.EpicStats(rows, time.Now()), nil
+	v := StatsView{Stats: board.EpicStats(append(rows, doneRows...), time.Now()), DonePending: pending}
+	if doneErr != nil {
+		v.DoneErr = doneErr.Error()
+	}
+	return v, nil
+}
+
+// statsInputs collects an epic's open rows and finished rows plus the finished
+// side's status, retrying (bounded) if a board refresh swapped the cache while
+// collecting so all inputs come from one load.
+func (s *Service) statsInputs(epicKey string) (rows, done []board.Row, pending bool, doneErr, err error) {
+	const tries = 3
+	for range tries {
+		s.mu.Lock()
+		seq := s.c.loadSeq
+		s.mu.Unlock()
+		if rows, err = s.EpicRows(epicKey); err != nil {
+			return nil, nil, false, nil, err
+		}
+		// Read status before done rows: if stage 3 lands in between, worst
+		// case pending with full rows (corrected on done.changed), never zero
+		// done with pending false.
+		pending, doneErr = s.doneStatusForStats(epicKey)
+		done = s.doneRows(epicKey, rows)
+		s.mu.Lock()
+		same := s.c.loadSeq == seq
+		s.mu.Unlock()
+		if same {
+			break
+		}
+	}
+	return rows, done, pending, doneErr, nil
 }
 
 func (s *Service) Tickets(epicKey, groupBy string, weakOnly bool) ([]board.Group, error) {

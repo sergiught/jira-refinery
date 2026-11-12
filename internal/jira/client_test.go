@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -454,7 +455,7 @@ func TestSearchNStopsAtLimit(t *testing.T) {
 		}
 	})
 	fake.ResetRequests()
-	jql := "parent in (PAY-9) AND issuetype not in subTaskIssueTypes() ORDER BY rank"
+	jql := "parent in (PAY-9) AND issuetype not in subTaskIssueTypes() AND statusCategory != Done ORDER BY rank"
 	got, truncated, err := c.SearchN(context.Background(), jql, 150)
 	if err != nil || len(got) != 150 || !truncated {
 		t.Fatalf("len = %d, truncated = %v, err = %v; want 150, true, nil", len(got), truncated, err)
@@ -518,5 +519,56 @@ func TestNoEpicFilterScope(t *testing.T) {
 	}
 	if is, truncated, err := c.NoEpic(context.Background(), "", NoEpicLimit); is != nil || truncated || err != nil {
 		t.Fatalf("empty scope: %v %v %v", is, truncated, err)
+	}
+}
+
+func TestDoneChildrenReturnsOnlyDone(t *testing.T) {
+	c, fake := seeded(t)
+	got, err := c.DoneChildren(context.Background(), []string{"PAY-1", "PAY-3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys []string
+	for _, is := range got {
+		keys = append(keys, is.Key)
+		if is.StatusCategory != "done" {
+			t.Errorf("%s status category = %q, want done", is.Key, is.StatusCategory)
+		}
+	}
+	if want := []string{"PAY-6", "PAY-13"}; !slices.Equal(keys, want) {
+		t.Errorf("keys = %v, want %v", keys, want)
+	}
+	found := false
+	for _, r := range fake.Requests() {
+		if strings.Contains(string(r.Body), "AND statusCategory = Done ORDER BY rank") {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("no search carried the statusCategory = Done clause")
+	}
+}
+
+func TestChildrenExcludesDone(t *testing.T) {
+	c, fake := seeded(t)
+	got, err := c.Children(context.Background(), []string{"PAY-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys []string
+	for _, is := range got {
+		keys = append(keys, is.Key)
+	}
+	if slices.Contains(keys, "PAY-6") || !slices.Contains(keys, "PAY-4") {
+		t.Errorf("keys = %v", keys)
+	}
+	found := false
+	for _, r := range fake.Requests() {
+		if strings.Contains(string(r.Body), "AND statusCategory != Done ORDER BY rank") {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("no search carried the statusCategory != Done clause")
 	}
 }

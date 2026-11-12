@@ -169,16 +169,19 @@ function filteredGroups() {
   return state.groups.map((g) => ({ ...g, Rows: (g.Rows || []).filter(hit) }));
 }
 
-export function statBar(label, c, unit) {
-  const total = c.New + c.InProgress + c.Done;
-  const bar = el("div", { class: "sbar__bar", attrs: { role: "img", "aria-label": c.New + " to do, " + c.InProgress + " in progress, " + c.Done + " done" + unit } });
-  for (const [cls, n] of [["new", c.New], ["prog", c.InProgress], ["done", c.Done]]) {
+export function statBar(label, c, unit, pending, err) {
+  const noDone = pending || err; // finished side not loaded: draw no done segment
+  const total = c.New + c.InProgress + (noDone ? 0 : c.Done);
+  const doneText = pending ? "done loading\u2026" : err ? "done unavailable" : c.Done + " done";
+  const bar = el("div", { class: "sbar__bar", attrs: { role: "img", "aria-label": c.New + " to do, " + c.InProgress + " in progress, " + doneText + unit } });
+  for (const [cls, n] of [["new", c.New], ["prog", c.InProgress], ["done", noDone ? 0 : c.Done]]) {
     if (!n) continue;
     const seg = el("span", { class: "sbar__seg sbar__seg--" + cls });
     seg.style.width = (n * 100) / total + "%";
     bar.append(seg);
   }
-  const legend = el("span", { class: "sbar__legend", text: c.New + " to do \u00b7 " + c.InProgress + " in progress \u00b7 " + c.Done + " done" });
+  const legend = el("span", { class: "sbar__legend", text: c.New + " to do \u00b7 " + c.InProgress + " in progress \u00b7 " + doneText });
+  if (!pending && err) legend.title = err;
   return el("div", { class: "sbar" }, [el("span", { class: "sbar__l", text: label }), bar, legend]);
 }
 

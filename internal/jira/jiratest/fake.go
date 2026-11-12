@@ -104,6 +104,8 @@ type Fake struct {
 	// until closed or the request context ends.
 	NoEpicGate chan struct{}
 	EpicsGate  chan struct{}
+	// DoneGate, when non-nil, blocks finished-children searches the same way.
+	DoneGate chan struct{}
 	// TimingsGate, when non-nil, blocks changelog requests the same way.
 	TimingsGate chan struct{}
 	// FilterGate, when non-nil, blocks board configuration requests the same way.
@@ -389,7 +391,7 @@ func (f *Fake) handleFields(w http.ResponseWriter, r *http.Request) {
 var (
 	epicsJQL    = regexp.MustCompile(`^project in \(([^)]*)\) AND issuetype = Epic AND statusCategory != Done ORDER BY rank$`)
 	noEpicJQL   = regexp.MustCompile(`^(?:project in \(([^)]*)\)|filter = (\d+)) AND parent is EMPTY AND issuetype != Epic AND issuetype not in subTaskIssueTypes\(\) AND statusCategory != Done ORDER BY created DESC$`)
-	childrenJQL = regexp.MustCompile(`^parent in \(([^)]*)\) AND issuetype not in subTaskIssueTypes\(\) ORDER BY rank$`)
+	childrenJQL = regexp.MustCompile(`^parent in \(([^)]*)\) AND issuetype not in subTaskIssueTypes\(\) AND statusCategory (!=|=) Done ORDER BY rank$`)
 )
 
 func keySet(csv string) map[string]bool {
@@ -425,7 +427,13 @@ func (f *Fake) matchJQL(jql string) ([]*FakeIssue, matchResult) {
 				subtasks[t.Name] = true
 			}
 		}
-		keep = func(i *FakeIssue) bool { return parents[i.ParentKey] && !subtasks[i.IssueType] }
+		op := m[2]
+		keep = func(i *FakeIssue) bool {
+			if !parents[i.ParentKey] || subtasks[i.IssueType] {
+				return false
+			}
+			return op == "" || (op == "=") == (i.StatusCategory == "done")
+		}
 	} else if m := noEpicJQL.FindStringSubmatch(jql); m != nil {
 		projects := keySet(m[1])
 		if m[2] != "" {
@@ -493,6 +501,8 @@ func (f *Fake) handleSearch(w http.ResponseWriter, r *http.Request) {
 	var gate chan struct{}
 	if epicsJQL.MatchString(req.JQL) {
 		gate = f.EpicsGate
+	} else if m := childrenJQL.FindStringSubmatch(req.JQL); m != nil && m[2] == "=" {
+		gate = f.DoneGate
 	} else if m := noEpicJQL.FindStringSubmatch(req.JQL); m != nil {
 		gate = f.NoEpicGate
 		if m[2] != "" && f.FailFilterJQL {
