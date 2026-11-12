@@ -586,7 +586,9 @@ func (s *Service) standup(ctx context.Context, r ClaudeRunner, epic jira.Issue) 
 	var b strings.Builder
 	fmt.Fprintf(&b, "Epic %s — %s\nToday is %s. Changed since = moved into its current status on or after %s.\n\nTickets (key | summary | status | assignee | days in status | flags):\n",
 		epic.Key, flatten(epic.Summary), now.Format("Mon 2006-01-02"), prev.Format("Mon 2006-01-02"))
-	for _, row := range nonDraft(rows) {
+	// Unlike every other view, standup also wants finished tickets, so one
+	// that moved to Done since the previous workday still shows as changed.
+	for _, row := range append(nonDraft(rows), s.doneRows(epic.Key)...) {
 		is := row.Issue
 		assignee := flatten(is.Assignee)
 		if strings.TrimSpace(assignee) == "" {

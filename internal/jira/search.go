@@ -110,7 +110,7 @@ func (c *Client) NoEpic(ctx context.Context, scope string, limit int) ([]Issue, 
 }
 
 func (c *Client) Children(ctx context.Context, epicKeys []string) ([]Issue, error) {
-	return c.children(ctx, epicKeys, "")
+	return c.children(ctx, epicKeys, " AND statusCategory != Done")
 }
 
 // DoneChildren returns only the finished (status category Done) children of the epics.

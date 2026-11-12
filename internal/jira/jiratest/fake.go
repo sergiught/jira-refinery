@@ -391,7 +391,7 @@ func (f *Fake) handleFields(w http.ResponseWriter, r *http.Request) {
 var (
 	epicsJQL    = regexp.MustCompile(`^project in \(([^)]*)\) AND issuetype = Epic AND statusCategory != Done ORDER BY rank$`)
 	noEpicJQL   = regexp.MustCompile(`^(?:project in \(([^)]*)\)|filter = (\d+)) AND parent is EMPTY AND issuetype != Epic AND issuetype not in subTaskIssueTypes\(\) AND statusCategory != Done ORDER BY created DESC$`)
-	childrenJQL = regexp.MustCompile(`^parent in \(([^)]*)\) AND issuetype not in subTaskIssueTypes\(\)(?: AND statusCategory (!=|=) Done)? ORDER BY rank$`)
+	childrenJQL = regexp.MustCompile(`^parent in \(([^)]*)\) AND issuetype not in subTaskIssueTypes\(\) AND statusCategory (!=|=) Done ORDER BY rank$`)
 )
 
 func keySet(csv string) map[string]bool {

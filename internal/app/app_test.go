@@ -55,6 +55,20 @@ func (e *env) open(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.waitNoEpic(t)
+	e.waitDone(t)
+}
+
+// waitDone blocks until the finished-children stage of the current load has landed.
+func (e *env) waitDone(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if pending, _ := e.svc.DoneStatus(); !pending {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("done stage did not finish")
 }
 
 // waitNoEpic blocks until the no-epic stage of the current load has landed.
@@ -106,7 +120,7 @@ func TestOpenBoardLoadsEpicsAndRows(t *testing.T) {
 		t.Fatalf("epics = %d, %v", len(eps), err)
 	}
 	rows, err := e.svc.EpicRows("PAY-3")
-	if err != nil || len(rows) != 4 {
+	if err != nil || len(rows) != 3 {
 		t.Fatalf("rows = %d, %v", len(rows), err)
 	}
 	if e.svc.CurrentBoard() != 1 {
@@ -212,7 +226,7 @@ func TestPushDraftCreatesInJira(t *testing.T) {
 		t.Fatalf("data = %v", ev.Data)
 	}
 	rows, _ := e.svc.EpicRows("PAY-3")
-	if len(rows) != 5 {
+	if len(rows) != 4 {
 		t.Fatalf("rows = %d", len(rows))
 	}
 }
@@ -524,18 +538,22 @@ func TestLoadFillsTimings(t *testing.T) {
 	if want := board.WorkDays(*got.StatusSince, time.Now()); got.DaysInStatus != want || !got.Stuck {
 		t.Fatalf("days = %d (want %d), stuck = %v", got.DaysInStatus, want, got.Stuck)
 	}
-	var bulk []byte
+	// Stage 1 and stage 3 each fetch history. PAY-4 is a "new" child: its id
+	// (10004) must never be requested; PAY-5's must be.
+	var bulks, with5 int
 	for _, r := range e.fake.Requests() {
 		if strings.HasSuffix(r.Path, "/changelog/bulkfetch") {
-			bulk = r.Body
+			bulks++
+			if strings.Contains(string(r.Body), "10004") {
+				t.Fatalf("bulk body = %s", r.Body)
+			}
+			if strings.Contains(string(r.Body), "10005") {
+				with5++
+			}
 		}
 	}
-	if bulk == nil {
-		t.Fatal("no bulkfetch request")
-	}
-	// PAY-4 is a "new" child: its id (10004) must not be requested; PAY-5's must.
-	if strings.Contains(string(bulk), "10004") || !strings.Contains(string(bulk), "10005") {
-		t.Fatalf("bulk body = %s", bulk)
+	if bulks == 0 || with5 != 1 {
+		t.Fatalf("bulkfetch requests = %d, with PAY-5 = %d", bulks, with5)
 	}
 }
 
@@ -1277,5 +1295,112 @@ func TestSupersededNoEpicUnauthorizedPublishesNothing(t *testing.T) {
 	}
 	if auth != 1 {
 		t.Errorf("jira.auth_error events = %d, want 1 (the current load only)", auth)
+	}
+}
+
+func doneKeys(e *env, epic string) []string {
+	e.svc.mu.Lock()
+	defer e.svc.mu.Unlock()
+	var keys []string
+	for _, k := range e.svc.c.done[epic] {
+		keys = append(keys, k.Key)
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+func TestDoneStageLands(t *testing.T) {
+	e := setup(t)
+	e.fake.DoneGate = make(chan struct{})
+	ch, cancel := e.hub.Subscribe()
+	defer cancel()
+	if err := e.svc.OpenBoard(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+	e.waitNoEpic(t)
+	if pending, _ := e.svc.DoneStatus(); !pending {
+		t.Fatal("done stage not pending while gated")
+	}
+	if slices.Contains(rowKeys(t, e, "PAY-1"), "PAY-6") {
+		t.Fatal("finished child is a row")
+	}
+	close(e.fake.DoneGate)
+	waitEvent(t, ch, "done.changed")
+	if pending, err := e.svc.DoneStatus(); pending || err != nil {
+		t.Fatalf("status = %v, %v", pending, err)
+	}
+	if got := doneKeys(e, "PAY-1"); !slices.Equal(got, []string{"PAY-6"}) {
+		t.Fatalf("done = %v", got)
+	}
+	e.svc.mu.Lock()
+	tm := e.svc.c.timings["PAY-6"]
+	e.svc.mu.Unlock()
+	if tm.CycleEnd == nil {
+		t.Fatalf("no timing for finished child: %+v", tm)
+	}
+	if slices.Contains(rowKeys(t, e, "PAY-1"), "PAY-6") {
+		t.Fatal("finished child is a row after landing")
+	}
+}
+
+func TestDoneStageSupersededByRefresh(t *testing.T) {
+	e := setup(t)
+	e.fake.DoneGate = make(chan struct{})
+	if err := e.svc.OpenBoard(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+	e.waitNoEpic(t)
+	e.fake.Mutate(func() {
+		e.fake.Issues["PAY-4"].Status, e.fake.Issues["PAY-4"].StatusCategory = "Done", "done"
+	})
+	if err := e.svc.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	e.waitNoEpic(t)
+	close(e.fake.DoneGate)
+	e.waitDone(t)
+	if got := doneKeys(e, "PAY-1"); !slices.Equal(got, []string{"PAY-4", "PAY-6"}) {
+		t.Fatalf("done = %v", got)
+	}
+	if slices.Contains(rowKeys(t, e, "PAY-1"), "PAY-4") {
+		t.Fatal("finished child is a row")
+	}
+}
+
+func TestDoneRetainedAcrossSameBoardRefresh(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	e.fake.DoneGate = make(chan struct{})
+	if err := e.svc.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if pending, _ := e.svc.DoneStatus(); !pending {
+		t.Fatal("done stage not pending")
+	}
+	if got := doneKeys(e, "PAY-1"); !slices.Equal(got, []string{"PAY-6"}) {
+		t.Fatalf("retained done = %v", got)
+	}
+	e.svc.mu.Lock()
+	_, ok := e.svc.c.timings["PAY-6"]
+	e.svc.mu.Unlock()
+	if !ok {
+		t.Fatal("retained timing lost")
+	}
+	close(e.fake.DoneGate)
+	e.waitDone(t)
+}
+
+func TestDoneStageFailureKeepsBoard(t *testing.T) {
+	e := setup(t)
+	e.fake.FailJQL = map[string]int{"statusCategory = Done": 500}
+	e.open(t)
+	if pending, err := e.svc.DoneStatus(); pending || err == nil {
+		t.Fatalf("status = %v, %v", pending, err)
+	}
+	if eps, err := e.svc.Epics(); err != nil || len(eps) != 3 {
+		t.Fatalf("epics = %d, %v", len(eps), err)
+	}
+	if got := rowKeys(t, e, "PAY-1"); len(got) != 4 {
+		t.Fatalf("rows = %v", got)
 	}
 }

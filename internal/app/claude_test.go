@@ -261,7 +261,7 @@ func addChildren(e *env, epic string, n int) {
 func TestAssessBatchesOf20(t *testing.T) {
 	fr := &fakeRunner{}
 	e := setup(t)
-	addChildren(e, "PAY-3", 41) // the epic itself + 4 seeded + 41 = 46
+	addChildren(e, "PAY-3", 41) // the epic itself + 3 open seeded + 41 = 45
 	e.open(t)
 	e.svc.SetRunner(fr)
 	defer e.svc.Close()
@@ -269,7 +269,7 @@ func TestAssessBatchesOf20(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := waitState(t, e, "PAY-3", "done")
-	if p.Done != 46 || p.Total != 46 {
+	if p.Done != 45 || p.Total != 45 {
 		t.Fatalf("progress = %+v", p)
 	}
 	if n := len(fr.requests()); n != 4 || fr.assessReqs() != 3 {
@@ -278,7 +278,7 @@ func TestAssessBatchesOf20(t *testing.T) {
 	if s, _ := e.st.EpicSummary("PAY-3"); s == nil || s.Summary != "epic summary" {
 		t.Fatalf("summary = %+v", s)
 	}
-	if a, _ := e.st.Assessments("PAY-3"); len(a) != 46 || a["PAY-3"].Verdict != "ready" {
+	if a, _ := e.st.Assessments("PAY-3"); len(a) != 45 || a["PAY-3"].Verdict != "ready" {
 		t.Fatalf("assessments = %d", len(a))
 	}
 }
@@ -309,11 +309,11 @@ func TestAssessDropsInvalidItems(t *testing.T) {
 func TestAssessResumeOnlyMissingOrStale(t *testing.T) {
 	fr := &fakeRunner{}
 	e := withRunner(t, fr)
-	rows, _ := e.svc.EpicRows("PAY-1") // PAY-4..8
-	if len(rows) != 5 {
+	rows, _ := e.svc.EpicRows("PAY-1") // PAY-4,5,7,8 (PAY-6 is finished)
+	if len(rows) != 4 {
 		t.Fatalf("rows = %d", len(rows))
 	}
-	for i, r := range rows[:4] { // rows[4] stays missing
+	for i, r := range rows[:3] { // rows[3] stays missing
 		iu := r.Issue.Updated
 		if i == 0 {
 			iu = iu.Add(-time.Hour) // stale
@@ -337,7 +337,7 @@ func TestAssessResumeOnlyMissingOrStale(t *testing.T) {
 		t.Fatalf("runs = %d", len(rs))
 	}
 	got := keyRE.FindAllStringSubmatch(rs[0].Prompt, -1)
-	if len(got) != 3 || got[0][1] != "PAY-1" || got[1][1] != rows[0].Issue.Key || got[2][1] != rows[4].Issue.Key {
+	if len(got) != 3 || got[0][1] != "PAY-1" || got[1][1] != rows[0].Issue.Key || got[2][1] != rows[3].Issue.Key {
 		t.Fatalf("batch keys = %v", got)
 	}
 	for _, r := range rows { // summary covers all rows
@@ -499,7 +499,7 @@ func TestAssessEpicAlsoJudgesEpicItself(t *testing.T) {
 	}
 	for _, v := range vs {
 		if v.Epic.Key == "PAY-1" {
-			if v.Assessment == nil || v.Assessment.Verdict != "not_ready" || v.Health.NotReady != 0 || v.Health.Assessed != 5 {
+			if v.Assessment == nil || v.Assessment.Verdict != "not_ready" || v.Health.NotReady != 0 || v.Health.Assessed != 4 {
 				t.Fatalf("epic view = %+v", v)
 			}
 			return
