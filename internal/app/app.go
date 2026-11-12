@@ -589,16 +589,35 @@ func draftRow(d store.Draft) board.Row {
 	return board.Row{Issue: jira.Issue{Summary: d.Summary, Priority: d.Priority, Size: d.Size}, DraftID: d.ID}
 }
 
+// doneStatusForStats is DoneStatus for stats: pending and failure matter only
+// while no done side exists. A retained or landed one is shown as is.
+func (s *Service) doneStatusForStats() (pending bool, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.c.done != nil {
+		return false, nil
+	}
+	return s.c.donePending, s.c.doneErr
+}
+
 // doneRows builds rows from the cached finished children of an epic, with
-// timing only: stats read them, nothing else does.
+// timing only: stats read them, nothing else does. A ticket also present among
+// the open children (reopened since) is skipped.
 func (s *Service) doneRows(epicKey string) []board.Row {
 	s.mu.Lock()
 	kids := append([]jira.Issue(nil), s.c.done[epicKey]...)
+	open := make(map[string]bool, len(s.c.children[epicKey]))
+	for _, k := range s.c.children[epicKey] {
+		open[k.Key] = true
+	}
 	timings := s.c.timings
 	s.mu.Unlock()
 	now := time.Now()
 	rows := make([]board.Row, 0, len(kids))
 	for _, k := range kids {
+		if open[k.Key] {
+			continue // reopened: the open side wins
+		}
 		r := board.Row{Issue: k}
 		if t, ok := timings[k.Key]; ok {
 			r.ApplyTiming(t, now)
@@ -811,7 +830,7 @@ func (s *Service) EpicStats(epicKey string) (StatsView, error) {
 	// Read the status before the rows: if stage 3 lands in between, the worst
 	// case is pending with full rows (corrected on done.changed), never zero
 	// done with pending false.
-	pending, doneErr := s.DoneStatus()
+	pending, doneErr := s.doneStatusForStats()
 	doneRows := s.doneRows(epicKey)
 	v := StatsView{Stats: board.EpicStats(append(rows, doneRows...), time.Now()), DonePending: pending}
 	if doneErr != nil {

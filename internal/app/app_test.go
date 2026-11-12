@@ -1310,6 +1310,18 @@ func doneKeys(e *env) []string {
 	return keys
 }
 
+// gateDone makes stage 3 block until the returned release is called; the
+// gate is also released on cleanup so a failed assertion cannot hang the test.
+func gateDone(t *testing.T, e *env) (release func()) {
+	t.Helper()
+	gate := make(chan struct{})
+	e.fake.Mutate(func() { e.fake.DoneGate = gate })
+	var once sync.Once
+	release = func() { once.Do(func() { close(gate) }) }
+	t.Cleanup(release)
+	return release
+}
+
 func TestDoneStageLands(t *testing.T) {
 	e := setup(t)
 	e.fake.DoneGate = make(chan struct{})
@@ -1346,7 +1358,7 @@ func TestDoneStageLands(t *testing.T) {
 
 func TestDoneStageSupersededByRefresh(t *testing.T) {
 	e := setup(t)
-	e.fake.DoneGate = make(chan struct{})
+	release := gateDone(t, e)
 	if err := e.svc.OpenBoard(context.Background(), 1); err != nil {
 		t.Fatal(err)
 	}
@@ -1358,7 +1370,7 @@ func TestDoneStageSupersededByRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.waitNoEpic(t)
-	close(e.fake.DoneGate)
+	release()
 	e.waitDone(t)
 	if got := doneKeys(e); !slices.Equal(got, []string{"PAY-4", "PAY-6"}) {
 		t.Fatalf("done = %v", got)
@@ -1371,7 +1383,7 @@ func TestDoneStageSupersededByRefresh(t *testing.T) {
 func TestDoneRetainedAcrossSameBoardRefresh(t *testing.T) {
 	e := setup(t)
 	e.open(t)
-	e.fake.DoneGate = make(chan struct{})
+	release := gateDone(t, e)
 	if err := e.svc.Refresh(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -1387,7 +1399,7 @@ func TestDoneRetainedAcrossSameBoardRefresh(t *testing.T) {
 	if !ok {
 		t.Fatal("retained timing lost")
 	}
-	close(e.fake.DoneGate)
+	release()
 	e.waitDone(t)
 }
 
@@ -1409,11 +1421,11 @@ func TestDoneStageFailureKeepsBoard(t *testing.T) {
 func TestDoneRetentionKeepsFreshTimingOfReopenedTicket(t *testing.T) {
 	e := setup(t)
 	e.open(t)
+	release := gateDone(t, e)
 	e.fake.Mutate(func() {
 		i := e.fake.Issues["PAY-6"]
 		i.Status, i.StatusCategory = "In Progress", "indeterminate"
 		i.History = append(i.History, jiratest.FakeStatusChange{At: time.Now().Add(-time.Hour), From: "Done", To: "In Progress"})
-		e.fake.DoneGate = make(chan struct{})
 	})
 	if err := e.svc.Refresh(context.Background()); err != nil {
 		t.Fatal(err)
@@ -1428,13 +1440,21 @@ func TestDoneRetentionKeepsFreshTimingOfReopenedTicket(t *testing.T) {
 	if !ok || tm.CycleEnd != nil {
 		t.Fatalf("PAY-6 timing = %+v, want the fresh open-side timing (no CycleEnd)", tm)
 	}
-	close(e.fake.DoneGate)
+	st, err := e.svc.EpicStats("PAY-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := e.svc.EpicRows("PAY-1")
+	if st.Counts.Done != 0 || st.Counts.New+st.Counts.InProgress != len(rows) {
+		t.Fatalf("reopened ticket double counted: %+v for %d rows", st.Counts, len(rows))
+	}
+	release()
 	e.waitDone(t)
 }
 
 func TestSupersededDoneStagePublishesNothing(t *testing.T) {
 	e := setup(t)
-	e.fake.DoneGate = make(chan struct{})
+	release := gateDone(t, e)
 	if err := e.svc.OpenBoard(context.Background(), 1); err != nil {
 		t.Fatal(err)
 	}
@@ -1443,7 +1463,7 @@ func TestSupersededDoneStagePublishesNothing(t *testing.T) {
 	if err := e.svc.Refresh(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	close(e.fake.DoneGate)
+	release()
 	e.waitDone(t)
 	n := 0
 	for _, ev := range drainNoEpicEvents(ch) {
@@ -1498,6 +1518,37 @@ func TestEpicStatsPendingWhileStageThreeRuns(t *testing.T) {
 	st, _ = e.svc.EpicStats("PAY-1")
 	if st.DonePending || st.Counts.Done != 1 {
 		t.Fatalf("after: %+v", st)
+	}
+}
+
+func TestEpicStatsKeepRetainedDoneDuringRefresh(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	release := gateDone(t, e)
+	if err := e.svc.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	e.waitNoEpic(t)
+	st, err := e.svc.EpicStats("PAY-1")
+	if err != nil || st.DonePending || st.Counts.Done != 1 {
+		t.Fatalf("while gated: %+v, %v", st, err)
+	}
+	release()
+	e.waitDone(t)
+}
+
+func TestEpicStatsHideDoneErrWithRetainedDone(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	e.fake.Mutate(func() { e.fake.FailJQL = map[string]int{"statusCategory = Done": 500} })
+	if err := e.svc.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	e.waitNoEpic(t)
+	e.waitDone(t)
+	st, err := e.svc.EpicStats("PAY-1")
+	if err != nil || st.DonePending || st.DoneErr != "" || st.Counts.Done != 1 {
+		t.Fatalf("stats = %+v, %v", st, err)
 	}
 }
 
