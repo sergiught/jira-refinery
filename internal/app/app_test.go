@@ -981,6 +981,50 @@ func TestLoadStage1DeadlineDuringTimings(t *testing.T) {
 	}
 }
 
+func TestLoadStage1CancelDuringBoardFilter(t *testing.T) {
+	e := setup(t)
+	// No project keys: later stages make no requests, so only the filter case can notice the dead context.
+	e.fake.Mutate(func() {
+		e.fake.BoardProjects[1] = nil
+		e.fake.FilterGate = make(chan struct{})
+	})
+	t.Cleanup(func() {
+		e.fake.Mutate(func() {
+			close(e.fake.FilterGate)
+			e.fake.FilterGate = nil
+		})
+	})
+	ch, unsub := e.hub.Subscribe()
+	defer unsub()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	errc := make(chan error, 1)
+	go func() { errc <- e.svc.OpenBoard(ctx, 1) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for inFlight := false; !inFlight; {
+		for _, r := range e.fake.Requests() {
+			if strings.HasSuffix(r.Path, "/configuration") {
+				inFlight = true
+			}
+		}
+		if !inFlight {
+			if time.Now().After(deadline) {
+				t.Fatal("board configuration request never arrived")
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	cancel()
+	if err := <-errc; !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	for _, ev := range drainNoEpicEvents(ch) {
+		if ev.Type == "board.loaded" {
+			t.Errorf("unexpected %s event after cancelled load", ev.Type)
+		}
+	}
+}
+
 func TestLoadStage2Deadline(t *testing.T) {
 	old := loadTimeout
 	loadTimeout = 200 * time.Millisecond

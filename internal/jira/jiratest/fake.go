@@ -106,6 +106,8 @@ type Fake struct {
 	EpicsGate  chan struct{}
 	// TimingsGate, when non-nil, blocks changelog requests the same way.
 	TimingsGate chan struct{}
+	// FilterGate, when non-nil, blocks board configuration requests the same way.
+	FilterGate chan struct{}
 	// FailFilterJQL makes every "filter = N" no-epic search answer 400, as if the filter were not visible.
 	FailFilterJQL bool
 	MetaPageSize  int // page size for createmeta endpoints (default 2)
@@ -329,6 +331,16 @@ func (f *Fake) handleBoardProjects(w http.ResponseWriter, r *http.Request) {
 }
 
 func (f *Fake) handleBoardConfiguration(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	gate := f.FilterGate
+	f.mu.Unlock()
+	if gate != nil {
+		select {
+		case <-gate:
+		case <-r.Context().Done():
+			return
+		}
+	}
 	id, err := strconv.Atoi(r.PathValue("id"))
 	f.mu.Lock()
 	defer f.mu.Unlock()
