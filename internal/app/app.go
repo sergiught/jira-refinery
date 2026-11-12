@@ -808,8 +808,12 @@ func (s *Service) EpicStats(epicKey string) (StatsView, error) {
 	if err != nil {
 		return StatsView{}, err
 	}
+	// Read the status before the rows: if stage 3 lands in between, the worst
+	// case is pending with full rows (corrected on done.changed), never zero
+	// done with pending false.
 	pending, doneErr := s.DoneStatus()
-	v := StatsView{Stats: board.EpicStats(append(rows, s.doneRows(epicKey)...), time.Now()), DonePending: pending}
+	doneRows := s.doneRows(epicKey)
+	v := StatsView{Stats: board.EpicStats(append(rows, doneRows...), time.Now()), DonePending: pending}
 	if doneErr != nil {
 		v.DoneErr = doneErr.Error()
 	}
