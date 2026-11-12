@@ -1591,3 +1591,101 @@ func TestEpicStatsNewEpicHasNoDone(t *testing.T) {
 		t.Fatalf("stats = %+v", st)
 	}
 }
+
+func rowByKey(t *testing.T, e *env, epic, key string) board.Row {
+	t.Helper()
+	rows, err := e.svc.EpicRows(epic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rows {
+		if r.Issue.Key == key {
+			return r
+		}
+	}
+	t.Fatalf("%s not a row of %s", key, epic)
+	return board.Row{}
+}
+
+func TestDoneRetentionSkipsReopenedTicketWithoutFreshTiming(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	release := gateDone(t, e)
+	e.fake.Mutate(func() {
+		i := e.fake.Issues["PAY-6"]
+		i.Status, i.StatusCategory = "To Do", "new"
+	})
+	if err := e.svc.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	e.waitNoEpic(t)
+	if r := rowByKey(t, e, "PAY-1", "PAY-6"); r.StatusSince != nil {
+		t.Fatalf("reopened ticket got the old Done timing: %v", r.StatusSince)
+	}
+	release()
+	e.waitDone(t)
+}
+
+func TestDoneStageKeepsOpenSideTimingOfTicketFinishedMeanwhile(t *testing.T) {
+	e := setup(t)
+	release := gateDone(t, e)
+	if err := e.svc.OpenBoard(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+	e.waitNoEpic(t)
+	before := rowByKey(t, e, "PAY-1", "PAY-7")
+	if before.StatusSince == nil {
+		t.Fatal("PAY-7 has no open-side timing")
+	}
+	e.fake.Mutate(func() {
+		i := e.fake.Issues["PAY-7"]
+		i.Status, i.StatusCategory = "Done", "done"
+		i.History = append(i.History, jiratest.FakeStatusChange{At: time.Now().Add(-time.Minute), From: "In Progress", To: "Done"})
+	})
+	release()
+	e.waitDone(t)
+	after := rowByKey(t, e, "PAY-1", "PAY-7")
+	if after.StatusSince == nil || !after.StatusSince.Equal(*before.StatusSince) || after.DaysInStatus != before.DaysInStatus {
+		t.Fatalf("open timing overwritten: before %v/%d after %v/%d", before.StatusSince, before.DaysInStatus, after.StatusSince, after.DaysInStatus)
+	}
+	st, err := e.svc.EpicStats("PAY-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := e.svc.EpicRows("PAY-1")
+	if st.Counts.New+st.Counts.InProgress+st.Counts.Done != len(rows)+1 { // +PAY-6, finished
+		t.Fatalf("PAY-7 not counted once: %+v for %d rows", st.Counts, len(rows))
+	}
+}
+
+func TestDoneRowsSkipTicketMovedToAnotherEpic(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	release := gateDone(t, e)
+	e.fake.Mutate(func() {
+		i := e.fake.Issues["PAY-6"]
+		i.Status, i.StatusCategory, i.ParentKey = "In Progress", "indeterminate", "PAY-3"
+	})
+	if err := e.svc.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	e.waitNoEpic(t)
+	st, err := e.svc.EpicStats("PAY-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Counts.Done != 0 {
+		t.Fatalf("moved ticket still counted done in old epic: %+v", st.Counts)
+	}
+	release()
+	e.waitDone(t)
+}
+
+func TestDoneRowsSkipPassedOpenKeys(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	open := []board.Row{{Issue: jira.Issue{Key: "PAY-6"}}}
+	if got := e.svc.doneRows("PAY-1", open); len(got) != 0 {
+		t.Fatalf("rows = %d, want PAY-6 skipped", len(got))
+	}
+}

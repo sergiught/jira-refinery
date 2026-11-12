@@ -1004,3 +1004,35 @@ func TestAssessNoEpicReportsLoadError(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestStandupRefusesWhileFinishedSideLoads(t *testing.T) {
+	fr := standupRunner("Done: X")
+	e := setup(t)
+	release := gateDone(t, e)
+	if err := e.svc.OpenBoard(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+	e.waitNoEpic(t)
+	e.svc.SetRunner(fr)
+	t.Cleanup(e.svc.Close)
+	ch, _ := e.hub.Subscribe()
+	if err := e.svc.GenerateStandup("PAY-1"); err != nil {
+		t.Fatal(err)
+	}
+	ev := waitEvent(t, ch, "epic.standup")
+	if m, _ := ev.Data.(map[string]any); m["error"] != "finished tickets are still loading; try standup again in a moment" {
+		t.Fatalf("event = %+v", ev.Data)
+	}
+	if n := len(fr.requests()); n != 0 {
+		t.Fatalf("runner called %d times", n)
+	}
+	release()
+	e.waitDone(t)
+	if err := e.svc.GenerateStandup("PAY-1"); err != nil {
+		t.Fatal(err)
+	}
+	waitEvent(t, ch, "epic.standup")
+	if n := len(fr.requests()); n != 1 {
+		t.Fatalf("runner called %d times after release", n)
+	}
+}
