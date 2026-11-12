@@ -94,7 +94,7 @@ func EpicStats(rows []Row, now time.Time) Stats {
 		if r.Stuck {
 			s.Stuck = append(s.Stuck, StuckItem{is.Key, is.Summary, is.Status, is.Assignee, r.DaysInStatus})
 		}
-		if len(is.BlockedBy) > 0 {
+		if len(is.BlockedBy) > 0 && is.StatusCategory != "done" {
 			s.Blocked = append(s.Blocked, BlockedItem{is.Key, is.Summary, is.BlockedBy})
 		}
 		if is.StatusCategory != "done" && !is.Created.IsZero() && (s.OldestOpen == nil || is.Created.Before(oldestAt)) {
