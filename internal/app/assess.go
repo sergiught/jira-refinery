@@ -450,7 +450,7 @@ func (s *Service) assessBatch(ctx context.Context, r ClaudeRunner, epic string, 
 	}
 	res, err := r.Run(ctx, claude.Request{
 		Mode: claude.ModeStructured, Prompt: b.String(),
-		AppendSystem: AssessSystemPrompt, JSONSchema: json.RawMessage(assessSchema),
+		AppendSystem: AssessSystemPrompt, JSONSchema: json.RawMessage(assessSchema), Effort: "low",
 	}, func(claude.Event) {})
 	if err != nil {
 		return 0, err
@@ -516,7 +516,7 @@ func (s *Service) summarize(ctx context.Context, r ClaudeRunner, epic string) er
 	}
 	res, err := r.Run(ctx, claude.Request{
 		Mode: claude.ModeStructured, Prompt: b.String(),
-		AppendSystem: SummarySystemPrompt, JSONSchema: json.RawMessage(summarySchema),
+		AppendSystem: SummarySystemPrompt, JSONSchema: json.RawMessage(summarySchema), Effort: "low",
 	}, func(claude.Event) {})
 	if err != nil {
 		return err

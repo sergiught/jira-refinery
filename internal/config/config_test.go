@@ -236,3 +236,19 @@ func TestSetValues(t *testing.T) {
 		t.Errorf("result does not load: %v", err)
 	}
 }
+
+func TestLoadDefaultsClaudeModelSonnet(t *testing.T) {
+	for in, want := range map[string]string{
+		"jira_url: https://a.atlassian.net\ndefault_board: 1\nsize_field: x\n":                     "sonnet",
+		"jira_url: https://a.atlassian.net\ndefault_board: 1\nsize_field: x\nclaude_model: \"\"\n": "sonnet",
+		"jira_url: https://a.atlassian.net\ndefault_board: 1\nsize_field: x\nclaude_model: opus\n": "opus",
+	} {
+		c, err := Load(writeFile(t, in))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.ClaudeModel != want {
+			t.Errorf("ClaudeModel = %q, want %q", c.ClaudeModel, want)
+		}
+	}
+}

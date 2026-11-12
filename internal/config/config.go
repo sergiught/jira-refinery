@@ -80,6 +80,9 @@ func Load(path string) (*Config, error) {
 	if c.ClaudeBin == "" {
 		c.ClaudeBin = "claude"
 	}
+	if c.ClaudeModel == "" {
+		c.ClaudeModel = "sonnet"
+	}
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
@@ -181,8 +184,8 @@ size_field: Story Points
 # Optional: path to the claude binary (default "claude").
 claude_bin: claude
 
-# Optional: model passed to claude (empty = claude's default).
-claude_model: ""
+# Optional: model passed to claude (empty = sonnet).
+claude_model: sonnet
 `
 
 // WriteTemplate creates path (and parent dirs) with a commented template, mode 0600.

@@ -38,7 +38,8 @@ const (
 type Request struct {
 	Mode          Mode
 	Prompt        string
-	AppendSystem  string          // --append-system-prompt
+	AppendSystem  string          // ModeStructured: replaces the default system prompt (--system-prompt); ModeChat: appended (--append-system-prompt)
+	Effort        string          // --effort, any mode; empty = claude default
 	ResumeSession string          // ModeChat only
 	JSONSchema    json.RawMessage // ModeStructured only
 	AddDirs       []string        // ModeChat only: extra readable code folders (--add-dir)
@@ -95,6 +96,7 @@ func (r *Runner) Args(req Request) []string {
 		"--verbose",
 		"--permission-mode", "dontAsk",
 		"--settings", string(settings),
+		"--setting-sources", "",
 	}
 	if r.Model != "" {
 		args = append(args, "--model", r.Model)
@@ -120,7 +122,14 @@ func (r *Runner) Args(req Request) []string {
 		}
 	}
 	if req.AppendSystem != "" {
-		args = append(args, "--append-system-prompt", req.AppendSystem)
+		flag := "--append-system-prompt"
+		if req.Mode == ModeStructured {
+			flag = "--system-prompt"
+		}
+		args = append(args, flag, req.AppendSystem)
+	}
+	if req.Effort != "" {
+		args = append(args, "--effort", req.Effort)
 	}
 	return args
 }

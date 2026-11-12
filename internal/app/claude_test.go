@@ -1036,3 +1036,30 @@ func TestStandupRefusesWhileFinishedSideLoads(t *testing.T) {
 		t.Fatalf("runner called %d times after release", n)
 	}
 }
+
+func TestAssessUsesLowEffort(t *testing.T) {
+	fr := &fakeRunner{}
+	e := withRunner(t, fr)
+	if err := e.svc.AssessEpic("PAY-3", false); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, e, "PAY-3", "done")
+	var assess, summary bool
+	for _, r := range fr.requests() {
+		switch string(r.JSONSchema) {
+		case assessSchema:
+			assess = true
+			if r.Effort != "low" {
+				t.Errorf("assess effort = %q", r.Effort)
+			}
+		case summarySchema:
+			summary = true
+			if r.Effort != "low" {
+				t.Errorf("summary effort = %q", r.Effort)
+			}
+		}
+	}
+	if !assess || !summary {
+		t.Fatalf("assess=%v summary=%v", assess, summary)
+	}
+}
