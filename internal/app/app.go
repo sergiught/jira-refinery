@@ -271,10 +271,20 @@ func (s *Service) load(ctx context.Context, boardID int) error {
 	s.noEpicCancel = noEpicCancel
 	var prevNoEpic []jira.Issue
 	var prevTrunc bool
+	var prevRemoved, prevAdded map[string]bool
 	if s.c.boardID == boardID {
 		prevNoEpic, prevTrunc = s.c.noEpic, s.c.noEpicTruncated
+		// A still-pending stage 2 leaves markers for edits already applied to
+		// the retained list; the new stage 2 must honour them too.
+		prevRemoved, prevAdded = s.c.noEpicRemoved, s.c.noEpicAdded
 	}
-	s.c = cache{boardID: boardID, projects: projects, epics: epics, children: children, noEpic: prevNoEpic, noEpicTruncated: prevTrunc, noEpicPending: true, noEpicRemoved: map[string]bool{}, noEpicAdded: map[string]bool{}, meta: meta, timings: timings, tickets: map[string]ticketEntry{}, loadSeq: seq}
+	if prevRemoved == nil {
+		prevRemoved = map[string]bool{}
+	}
+	if prevAdded == nil {
+		prevAdded = map[string]bool{}
+	}
+	s.c = cache{boardID: boardID, projects: projects, epics: epics, children: children, noEpic: prevNoEpic, noEpicTruncated: prevTrunc, noEpicPending: true, noEpicRemoved: prevRemoved, noEpicAdded: prevAdded, meta: meta, timings: timings, tickets: map[string]ticketEntry{}, loadSeq: seq}
 	s.mu.Unlock()
 	if !s.spawn(func() { s.loadNoEpic(noEpicCtx, boardID, seq, scope, projectScope) }) {
 		noEpicCancel()

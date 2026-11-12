@@ -1114,6 +1114,35 @@ func TestNoEpicLandingKeepsConcurrentAttach(t *testing.T) {
 	}
 }
 
+// A second refresh while stage 2 is still pending must carry over the markers
+// of edits made since the first one, or the new stage 2 resurrects them.
+func TestNoEpicMarkersSurviveSecondRefresh(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	e.fake.Mutate(func() { e.fake.NoEpicGate = make(chan struct{}) })
+	if err := e.svc.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.AttachToEpic(context.Background(), []string{"PAY-17"}, "PAY-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	e.fake.Mutate(func() {
+		e.fake.Issues["PAY-17"].ParentKey = "" // the stale search still sees it
+		close(e.fake.NoEpicGate)
+		e.fake.NoEpicGate = nil
+	})
+	e.waitNoEpic(t)
+	if slices.Contains(rowKeys(t, e, NoEpicKey), "PAY-17") {
+		t.Error("PAY-17 resurrected in noepic after the second refresh")
+	}
+	if !slices.Contains(rowKeys(t, e, "PAY-1"), "PAY-17") {
+		t.Error("PAY-17 not under PAY-1")
+	}
+}
+
 func TestNoEpicLandingKeepsConcurrentPush(t *testing.T) {
 	e := setup(t)
 	e.open(t)
