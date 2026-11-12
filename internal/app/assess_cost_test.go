@@ -141,6 +141,19 @@ func TestSummarySkippedWhenInputsUnchanged(t *testing.T) {
 	}
 	waitIdle(t, e)
 
+	// The skip is an avoided call, not a deferred one: a following
+	// missing/stale run makes no requests at all.
+	again := &fakeRunner{}
+	e.svc.SetRunner(again)
+	if err := e.svc.AssessEpic("PAY-3", true); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, e, "PAY-3", "done")
+	waitIdle(t, e)
+	if n := len(again.reqs); n != 0 {
+		t.Fatalf("follow-up missing/stale run made %d requests, want 0", n)
+	}
+
 	flip := &fakeRunner{fn: func(_ context.Context, req claude.Request, _ func(claude.Event)) (claude.Result, error) {
 		if req.AppendSystem != AssessSystemPrompt {
 			return defaultRun(req), nil
