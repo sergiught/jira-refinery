@@ -1689,3 +1689,21 @@ func TestDoneRowsSkipPassedOpenKeys(t *testing.T) {
 		t.Fatalf("rows = %d, want PAY-6 skipped", len(got))
 	}
 }
+
+func TestDoneStageDropsStaleTimingWhenHistoryFails(t *testing.T) {
+	e := setup(t)
+	e.open(t)
+	e.fake.FailBulkChangelog(500)
+	if err := e.svc.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	e.waitNoEpic(t)
+	e.waitDone(t)
+	rows := e.svc.doneRows("PAY-1", nil)
+	if len(rows) != 1 || rows[0].Issue.Key != "PAY-6" {
+		t.Fatalf("done rows = %+v, want PAY-6", rows)
+	}
+	if rows[0].StatusSince != nil {
+		t.Fatalf("PAY-6 kept the previous load's timing: %v", rows[0].StatusSince)
+	}
+}

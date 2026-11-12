@@ -291,9 +291,10 @@ func (s *Service) load(ctx context.Context, boardID int) error {
 		// Stats keep their last known done side, cycle times included, until
 		// the new stage 3 lands.
 		prevDone = s.c.done
+		open := openKeys(children)
 		for _, kids := range prevDone {
 			for _, k := range kids {
-				if openKey(children, k.Key) {
+				if open[k.Key] {
 					continue // reopened: its stage-1 timing, or none, wins
 				}
 				if t, ok := s.c.timings[k.Key]; ok {
@@ -413,12 +414,22 @@ func (s *Service) loadDone(ctx context.Context, boardID int, seq uint64, epicKey
 	}
 	switch {
 	case err == nil:
-		s.c.done = grouped
 		// Readers use the timings map outside mu, so replace it, never write in place.
+		// The previous done side's timings go too: a soft-failed history fetch
+		// must not leave them behind.
+		open := openKeys(s.c.children)
 		merged := make(map[string]board.Timing, len(s.c.timings)+len(timings))
 		maps.Copy(merged, s.c.timings)
+		for _, kids := range s.c.done {
+			for _, k := range kids {
+				if !open[k.Key] {
+					delete(merged, k.Key)
+				}
+			}
+		}
+		s.c.done = grouped
 		for k, t := range timings {
-			if !openKey(s.c.children, k) { // an open snapshot's timing wins
+			if !open[k] { // an open snapshot's timing wins
 				merged[k] = t
 			}
 		}
@@ -593,16 +604,15 @@ func draftRow(d store.Draft) board.Row {
 	return board.Row{Issue: jira.Issue{Summary: d.Summary, Priority: d.Priority, Size: d.Size}, DraftID: d.ID}
 }
 
-// openKey reports whether key is among the open children of any epic.
-func openKey(children map[string][]jira.Issue, key string) bool {
+// openKeys is the set of keys among the open children of any epic.
+func openKeys(children map[string][]jira.Issue) map[string]bool {
+	open := map[string]bool{}
 	for _, kids := range children {
 		for _, k := range kids {
-			if k.Key == key {
-				return true
-			}
+			open[k.Key] = true
 		}
 	}
-	return false
+	return open
 }
 
 // doneStatusForStats is DoneStatus for stats: pending and failure matter only
@@ -623,14 +633,9 @@ func (s *Service) doneStatusForStats() (pending bool, err error) {
 func (s *Service) doneRows(epicKey string, openRows []board.Row) []board.Row {
 	s.mu.Lock()
 	kids := append([]jira.Issue(nil), s.c.done[epicKey]...)
-	open := make(map[string]bool, len(openRows))
+	open := openKeys(s.c.children)
 	for _, r := range openRows {
 		open[r.Issue.Key] = true
-	}
-	for _, children := range s.c.children {
-		for _, k := range children {
-			open[k.Key] = true
-		}
 	}
 	timings := s.c.timings
 	s.mu.Unlock()
