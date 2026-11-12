@@ -247,7 +247,7 @@ func TestSetupPicksBoardByNumber(t *testing.T) {
 	if body := readFile(t, p); !strings.Contains(body, "default_board: 5") {
 		t.Errorf("config = %s", body)
 	}
-	for _, want := range []string{"  1) Alpha board (9)\n", "  2) Zeta board (5)\n", "Default board: Zeta board (5)\n", "Default board (number from the list, a board ID, or blank to choose in the UI): "} {
+	for _, want := range []string{"  1) Alpha board (9)\n", "  2) Zeta board (5)\n", "Default board: Zeta board (5)\n", "Default board (number from the list, #<board ID>, or blank to choose in the UI): "} {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("stderr missing %q:\n%s", want, errOut)
 		}
@@ -267,6 +267,40 @@ func TestSetupPicksBoardByID(t *testing.T) {
 	}
 	if body := readFile(t, p); !strings.Contains(body, "default_board: 9") {
 		t.Errorf("config = %s", body)
+	}
+}
+
+func TestSetupPicksHiddenBoardByHash(t *testing.T) {
+	authSetup(t)
+	f := jiratest.New()
+	for i := 1; i <= maxCandidates; i++ {
+		id := 100 + i
+		f.Boards = append(f.Boards, jiratest.FakeBoard{ID: id, Name: fmt.Sprintf("Board %02d", i), Type: "scrum"})
+		f.BoardProjects[id] = []string{"P"}
+	}
+	// sorts last, so it is not displayed
+	f.Boards = append(f.Boards, jiratest.FakeBoard{ID: 5, Name: "Zzz hidden", Type: "scrum"})
+	f.BoardProjects[5] = []string{"Z"}
+	srv := httptest.NewServer(f)
+	t.Cleanup(srv.Close)
+
+	for _, tc := range []struct {
+		input, echo, config string
+	}{
+		{"#5", "Default board: Zzz hidden (5)\n", "default_board: 5"},
+		{"5", "Default board: Board 05 (105)\n", "default_board: 105"},
+	} {
+		p := filepath.Join(t.TempDir(), "config.yaml")
+		_, errOut, err := runAuth(t, srv.URL+"\n"+canaryEmail+"\n"+canaryToken+"\n1\n"+tc.input+"\n", "login", "--config", p)
+		if err != nil {
+			t.Fatalf("%s: err = %v\nstderr: %s", tc.input, err, errOut)
+		}
+		if !strings.Contains(errOut, tc.echo) {
+			t.Errorf("%s: stderr missing %q:\n%s", tc.input, tc.echo, errOut)
+		}
+		if body := readFile(t, p); !strings.Contains(body, tc.config) {
+			t.Errorf("%s: config = %s", tc.input, body)
+		}
 	}
 }
 

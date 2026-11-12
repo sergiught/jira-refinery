@@ -213,10 +213,10 @@ func pickDefaultBoard(ctx context.Context, jc *jira.Client, r *bufio.Reader, pro
 		_, _ = fmt.Fprintf(prompt, "  %d) %s (%d)\n", i+1, b.Name, b.ID)
 	}
 	if len(boards) > len(shown) {
-		_, _ = fmt.Fprintf(prompt, "  … and %d more; type a board ID\n", len(boards)-len(shown))
+		_, _ = fmt.Fprintf(prompt, "  … and %d more; type #<board ID>\n", len(boards)-len(shown))
 	}
 	for {
-		_, _ = fmt.Fprint(prompt, "Default board (number from the list, a board ID, or blank to choose in the UI): ")
+		_, _ = fmt.Fprint(prompt, "Default board (number from the list, #<board ID>, or blank to choose in the UI): ")
 		line, err := readLine(r)
 		if err != nil {
 			if errors.Is(err, io.EOF) {
@@ -228,7 +228,16 @@ func pickDefaultBoard(ctx context.Context, jc *jira.Client, r *bufio.Reader, pro
 		if line == "" {
 			return 0, nil
 		}
-		if n, err := strconv.Atoi(line); err == nil {
+		if id, ok := strings.CutPrefix(line, "#"); ok {
+			if n, err := strconv.Atoi(id); err == nil {
+				for _, b := range boards {
+					if b.ID == n {
+						_, _ = fmt.Fprintf(prompt, "Default board: %s (%d)\n", b.Name, b.ID)
+						return n, nil
+					}
+				}
+			}
+		} else if n, err := strconv.Atoi(line); err == nil {
 			if n >= 1 && n <= len(shown) {
 				b := shown[n-1]
 				_, _ = fmt.Fprintf(prompt, "Default board: %s (%d)\n", b.Name, b.ID)
