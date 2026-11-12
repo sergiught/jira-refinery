@@ -369,7 +369,10 @@ func (s *Service) summaryInputs(epic string) ([]board.Row, string, error) {
 	} else {
 		b.WriteString(epic)
 	}
-	for _, row := range rows {
+	// Hash in key order so a rank-only reorder does not invalidate the summary.
+	sorted := append([]board.Row(nil), rows...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Issue.Key < sorted[j].Issue.Key })
+	for _, row := range sorted {
 		verdict, missing := "not assessed", ""
 		if a := row.Assessment; a != nil {
 			verdict = a.Verdict

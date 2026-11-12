@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -316,5 +317,28 @@ func TestAssessShortcutSkipsUnsupportedOnly(t *testing.T) {
 	rs := fr.requests()
 	if len(rs) != 1 || !strings.Contains(rs[0].Prompt, "### PAY-94 ") {
 		t.Fatalf("unsupported-only ticket should reach Claude: %+v", rs)
+	}
+}
+
+func TestSummaryInputHashIgnoresRankOrder(t *testing.T) {
+	e := assessedEpic(t)
+	h1, err := e.svc.summaryInputHash("PAY-3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.svc.mu.Lock()
+	kids := e.svc.c.children["PAY-3"]
+	if len(kids) < 2 {
+		e.svc.mu.Unlock()
+		t.Fatalf("need at least 2 children, have %d", len(kids))
+	}
+	slices.Reverse(kids)
+	e.svc.mu.Unlock()
+	h2, err := e.svc.summaryInputHash("PAY-3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h1 != h2 {
+		t.Fatal("rank-only reorder altered the fingerprint")
 	}
 }
