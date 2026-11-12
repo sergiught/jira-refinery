@@ -63,8 +63,11 @@ func launchFolder(wd, home string, protected []string) (string, string) {
 	return p, ""
 }
 
-// pickBoard returns the last opened board, else the configured default, else 0.
+// pickBoard returns the configured default board, else the last opened board, else 0.
 func pickBoard(st *store.Store, def int) int {
+	if def > 0 {
+		return def
+	}
 	if v, err := st.Get("last_board"); err == nil {
 		if id, err := strconv.Atoi(v); err == nil && id > 0 {
 			return id
@@ -72,7 +75,7 @@ func pickBoard(st *store.Store, def int) int {
 	} else if !errors.Is(err, store.ErrNotFound) {
 		log.Warn("read last_board failed", "err", err)
 	}
-	return def
+	return 0
 }
 
 func randToken() (string, error) {

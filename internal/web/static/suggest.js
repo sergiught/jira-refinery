@@ -2,7 +2,7 @@ import { api } from "./api.js";
 import { el, clear, icon, toast as domToast } from "./dom.js";
 import { state, set } from "./state.js";
 import { empty } from "./tickets.js";
-import { tick, refreshList, shownRows, isDraft } from "./noepic.js";
+import { tick, refreshList, shownRows, isDraft, noEpicPending } from "./noepic.js";
 
 const toast = (msg, bad) => domToast(msg, "suggest", bad);
 const ACTIVE = new Set(["queued", "running"]);
@@ -136,7 +136,7 @@ export function renderSuggestions() {
   if (!suggestions.length) {
     const keys = listedKeys();
     const go = el("button", { class: "btn btn--sm", attrs: { type: "button", id: "noepic-suggest" } }, [icon("sparkle"), document.createTextNode("Suggest groups for " + keys.length + " tickets")]);
-    go.disabled = !keys.length || suggestBusy();
+    go.disabled = !keys.length || suggestBusy() || noEpicPending();
     go.addEventListener("click", () => startSuggest(listedKeys()));
     const card = empty("sparkle", "Nothing suggested yet", "Suggest groups asks Claude to propose existing epics to add the listed tickets to, or new epics to create. Nothing is written to JIRA until you add them.");
     card.append(go);

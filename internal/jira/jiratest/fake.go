@@ -23,6 +23,7 @@ const TimeLayout = "2006-01-02T15:04:05.000-0700"
 type FakeBoard struct {
 	ID         int
 	Name, Type string
+	FilterID   int // board configuration filter id; 0 means none
 }
 
 type FakeIssue struct {
@@ -89,15 +90,27 @@ type Fake struct {
 
 	Boards        []FakeBoard
 	BoardProjects map[int][]string
-	Issues        map[string]*FakeIssue
-	SizeField     FakeSizeField
-	ExtraFields   []FakeField
-	Sizes         []string
-	Priorities    []string
-	IssueTypes    []FakeIssueType
+	// FailBoards, when > 0, makes GET /rest/agile/1.0/board answer with that status.
+	FailBoards  int
+	Issues      map[string]*FakeIssue
+	SizeField   FakeSizeField
+	ExtraFields []FakeField
+	Sizes       []string
+	Priorities  []string
+	IssueTypes  []FakeIssueType
 	// CreateGate, when non-nil, blocks POST /rest/api/3/issue until it is closed or receives.
-	CreateGate   chan struct{}
-	MetaPageSize int // page size for createmeta endpoints (default 2)
+	CreateGate chan struct{}
+	// NoEpicGate and EpicsGate, when non-nil, block no-epic and epics searches
+	// until closed or the request context ends.
+	NoEpicGate chan struct{}
+	EpicsGate  chan struct{}
+	// TimingsGate, when non-nil, blocks changelog requests the same way.
+	TimingsGate chan struct{}
+	// FilterGate, when non-nil, blocks board configuration requests the same way.
+	FilterGate chan struct{}
+	// FailFilterJQL makes every "filter = N" no-epic search answer 400, as if the filter were not visible.
+	FailFilterJQL bool
+	MetaPageSize  int // page size for createmeta endpoints (default 2)
 	// BulkPageSize caps the status changes per bulkfetch page (0 = unlimited).
 	BulkPageSize int
 	// BulkEpochMillis makes bulkfetch return "created" as epoch milliseconds.
@@ -106,6 +119,8 @@ type Fake struct {
 	ChangelogPageSize int
 	// FailJQL makes searches whose JQL contains a key fail with that HTTP status.
 	FailJQL map[string]int
+	// UpdateGate, when non-nil, blocks issue update requests the same way.
+	UpdateGate chan struct{}
 	// FailUpdate makes PUT /rest/api/3/issue/{key} for a key fail with that HTTP status.
 	FailUpdate map[string]int
 	// FailGet makes GET /rest/api/3/issue/{key} for a key fail with that HTTP status.
@@ -253,6 +268,7 @@ func (f *Fake) routes() {
 	})
 	f.mux.HandleFunc("GET /rest/agile/1.0/board", f.handleBoards)
 	f.mux.HandleFunc("GET /rest/agile/1.0/board/{id}/project", f.handleBoardProjects)
+	f.mux.HandleFunc("GET /rest/agile/1.0/board/{id}/configuration", f.handleBoardConfiguration)
 	f.mux.HandleFunc("GET /rest/api/3/issue/{key}", f.handleIssue)
 	f.mux.HandleFunc("POST /rest/api/3/issue", f.handleCreate)
 	f.mux.HandleFunc("PUT /rest/api/3/issue/{key}", f.handleUpdate)
@@ -287,6 +303,10 @@ func window(startAt, size, total int) (int, int) {
 func (f *Fake) handleBoards(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.FailBoards > 0 {
+		writeJSON(w, f.FailBoards, map[string]any{"errorMessages": []string{"forced failure"}})
+		return
+	}
 	startAt, max := intParam(r, "startAt", 0), intParam(r, "maxResults", 50)
 	lo, hi := window(startAt, max, len(f.Boards))
 	vals := []map[string]any{}
@@ -310,6 +330,36 @@ func (f *Fake) handleBoardProjects(w http.ResponseWriter, r *http.Request) {
 		vals = append(vals, map[string]any{"key": k, "name": k + " project"})
 	}
 	writeJSON(w, 200, map[string]any{"values": vals, "startAt": 0, "maxResults": 50, "isLast": true})
+}
+
+func (f *Fake) handleBoardConfiguration(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	gate := f.FilterGate
+	f.mu.Unlock()
+	if gate != nil {
+		select {
+		case <-gate:
+		case <-r.Context().Done():
+			return
+		}
+	}
+	id, err := strconv.Atoi(r.PathValue("id"))
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.BoardProjects[id]; err != nil || !ok {
+		writeJSON(w, 404, map[string]any{"errorMessages": []string{"board not found"}})
+		return
+	}
+	resp := map[string]any{"id": id}
+	for _, b := range f.Boards {
+		if b.ID == id {
+			resp["type"] = b.Type
+			if b.FilterID != 0 {
+				resp["filter"] = map[string]any{"id": strconv.Itoa(b.FilterID), "self": ""}
+			}
+		}
+	}
+	writeJSON(w, 200, resp)
 }
 
 func schemaFor(kind string) map[string]any {
@@ -338,7 +388,7 @@ func (f *Fake) handleFields(w http.ResponseWriter, r *http.Request) {
 
 var (
 	epicsJQL    = regexp.MustCompile(`^project in \(([^)]*)\) AND issuetype = Epic AND statusCategory != Done ORDER BY rank$`)
-	noEpicJQL   = regexp.MustCompile(`^project in \(([^)]*)\) AND parent is EMPTY AND issuetype != Epic AND issuetype not in subTaskIssueTypes\(\) AND statusCategory != Done ORDER BY created DESC$`)
+	noEpicJQL   = regexp.MustCompile(`^(?:project in \(([^)]*)\)|filter = (\d+)) AND parent is EMPTY AND issuetype != Epic AND issuetype not in subTaskIssueTypes\(\) AND statusCategory != Done ORDER BY created DESC$`)
 	childrenJQL = regexp.MustCompile(`^parent in \(([^)]*)\) AND issuetype not in subTaskIssueTypes\(\) ORDER BY rank$`)
 )
 
@@ -350,9 +400,17 @@ func keySet(csv string) map[string]bool {
 	return set
 }
 
-// matchJQL returns the issues matching one of the two supported JQL shapes, ordered by rank.
+type matchResult int
+
+const (
+	matchNone      matchResult = iota // unsupported JQL
+	matchOK                           // supported JQL
+	matchBadFilter                    // filter = N names no known board filter
+)
+
+// matchJQL returns the issues matching one of the supported JQL shapes, ordered by rank.
 // The caller must hold f.mu.
-func (f *Fake) matchJQL(jql string) ([]*FakeIssue, bool) {
+func (f *Fake) matchJQL(jql string) ([]*FakeIssue, matchResult) {
 	var keep func(*FakeIssue) bool
 	if m := epicsJQL.FindStringSubmatch(jql); m != nil {
 		projects := keySet(m[1])
@@ -370,6 +428,22 @@ func (f *Fake) matchJQL(jql string) ([]*FakeIssue, bool) {
 		keep = func(i *FakeIssue) bool { return parents[i.ParentKey] && !subtasks[i.IssueType] }
 	} else if m := noEpicJQL.FindStringSubmatch(jql); m != nil {
 		projects := keySet(m[1])
+		if m[2] != "" {
+			filterID, _ := strconv.Atoi(m[2])
+			if filterID == 0 {
+				return nil, matchBadFilter
+			}
+			found := false
+			for _, b := range f.Boards {
+				if b.FilterID == filterID {
+					projects, found = keySet(strings.Join(f.BoardProjects[b.ID], ",")), true
+					break
+				}
+			}
+			if !found {
+				return nil, matchBadFilter
+			}
+		}
 		keep = func(i *FakeIssue) bool {
 			return projects[i.ProjectKey] && i.ParentKey == "" && i.IssueType != "Epic" && !f.isSubtask(i.IssueType) && i.StatusCategory != "done"
 		}
@@ -385,9 +459,9 @@ func (f *Fake) matchJQL(jql string) ([]*FakeIssue, bool) {
 			}
 			return out[a].Key > out[b].Key
 		})
-		return out, true
+		return out, matchOK
 	} else {
-		return nil, false
+		return nil, matchNone
 	}
 	var out []*FakeIssue
 	for _, i := range f.Issues {
@@ -401,7 +475,7 @@ func (f *Fake) matchJQL(jql string) ([]*FakeIssue, bool) {
 		}
 		return out[a].Key < out[b].Key
 	})
-	return out, true
+	return out, matchOK
 }
 
 func (f *Fake) handleSearch(w http.ResponseWriter, r *http.Request) {
@@ -416,6 +490,26 @@ func (f *Fake) handleSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f.mu.Lock()
+	var gate chan struct{}
+	if epicsJQL.MatchString(req.JQL) {
+		gate = f.EpicsGate
+	} else if m := noEpicJQL.FindStringSubmatch(req.JQL); m != nil {
+		gate = f.NoEpicGate
+		if m[2] != "" && f.FailFilterJQL {
+			f.mu.Unlock()
+			writeJSON(w, 400, map[string]any{"errorMessages": []string{"filter does not exist or you do not have permission"}})
+			return
+		}
+	}
+	f.mu.Unlock()
+	if gate != nil {
+		select {
+		case <-gate:
+		case <-r.Context().Done():
+			return
+		}
+	}
+	f.mu.Lock()
 	defer f.mu.Unlock()
 	for sub, status := range f.FailJQL {
 		if strings.Contains(req.JQL, sub) {
@@ -423,9 +517,13 @@ func (f *Fake) handleSearch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	matched, ok := f.matchJQL(req.JQL)
-	if !ok {
+	matched, res := f.matchJQL(req.JQL)
+	switch res {
+	case matchNone:
 		writeJSON(w, 400, map[string]any{"errorMessages": []string{"unsupported JQL: " + req.JQL}})
+		return
+	case matchBadFilter:
+		writeJSON(w, 400, map[string]any{"errorMessages": []string{"filter does not exist or you do not have permission"}})
 		return
 	}
 	size := req.MaxResults
@@ -541,7 +639,27 @@ func (f *Fake) linksJSON(i *FakeIssue) []map[string]any {
 	return links
 }
 
+// waitTimingsGate blocks while TimingsGate is set; it reports false when the
+// request context ended first.
+func (f *Fake) waitTimingsGate(r *http.Request) bool {
+	f.mu.Lock()
+	gate := f.TimingsGate
+	f.mu.Unlock()
+	if gate == nil {
+		return true
+	}
+	select {
+	case <-gate:
+		return true
+	case <-r.Context().Done():
+		return false
+	}
+}
+
 func (f *Fake) handleBulkChangelog(w http.ResponseWriter, r *http.Request) {
+	if !f.waitTimingsGate(r) {
+		return
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.failBulk != 0 {
@@ -602,6 +720,9 @@ func (f *Fake) handleBulkChangelog(w http.ResponseWriter, r *http.Request) {
 }
 
 func (f *Fake) handleChangelog(w http.ResponseWriter, r *http.Request) {
+	if !f.waitTimingsGate(r) {
+		return
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	i, ok := f.Issues[r.PathValue("key")]
@@ -856,6 +977,16 @@ func (f *Fake) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
 		writeJSON(w, 400, map[string]any{"errorMessages": []string{"bad body"}})
 		return
+	}
+	f.mu.Lock()
+	gate := f.UpdateGate
+	f.mu.Unlock()
+	if gate != nil {
+		select {
+		case <-gate:
+		case <-r.Context().Done():
+			return
+		}
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()

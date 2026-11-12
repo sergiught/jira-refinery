@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/sergiught/jira-refinery/internal/store"
 )
 
 func TestDenyReadPaths(t *testing.T) {
@@ -124,5 +126,25 @@ func TestDenyReadPathsRuntimeDirAndGlobs(t *testing.T) {
 	}
 	if slices.Contains(got, "//**/.env*") {
 		t.Error("over-broad .env* glob present")
+	}
+}
+
+func TestPickBoard(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if got := pickBoard(st, 0); got != 0 {
+		t.Errorf("nothing set: got %d, want 0", got)
+	}
+	if err := st.Set("last_board", "7"); err != nil {
+		t.Fatal(err)
+	}
+	if got := pickBoard(st, 0); got != 7 {
+		t.Errorf("default 0: got %d, want last_board 7", got)
+	}
+	if got := pickBoard(st, 3); got != 3 {
+		t.Errorf("default set: got %d, want default 3", got)
 	}
 }

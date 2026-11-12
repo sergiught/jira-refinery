@@ -104,7 +104,15 @@ func (s *Service) attachLocked(ctx context.Context, keys []string, epicKey strin
 		s.mu.Lock()
 		if i := s.c.noEpicIndex(key); i >= 0 {
 			s.c.noEpic = slices.Delete(s.c.noEpic, i, i+1)
-			s.c.children[epicKey] = append(s.c.children[epicKey], is)
+		}
+		if s.c.noEpicRemoved != nil {
+			s.c.noEpicRemoved[key] = true
+		}
+		delete(s.c.noEpicAdded, key)
+		// Stage 2 may have dropped the key already (the index saw the new
+		// parent), so the epic's children are updated regardless.
+		if kids, ok := s.c.children[epicKey]; ok && !slices.ContainsFunc(kids, func(k jira.Issue) bool { return k.Key == key }) {
+			s.c.children[epicKey] = append(kids, is)
 		}
 		delete(s.c.tickets, key)
 		s.mu.Unlock()
@@ -123,5 +131,9 @@ func (s *Service) removeNoEpic(key string) {
 	if i := s.c.noEpicIndex(key); i >= 0 {
 		s.c.noEpic = slices.Delete(s.c.noEpic, i, i+1)
 	}
+	if s.c.noEpicRemoved != nil {
+		s.c.noEpicRemoved[key] = true
+	}
+	delete(s.c.noEpicAdded, key)
 	delete(s.c.tickets, key)
 }

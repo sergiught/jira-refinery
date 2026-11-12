@@ -237,7 +237,11 @@ func SetValues(path string, values map[string]string) error {
 			node = &yaml.Node{Kind: yaml.ScalarNode}
 			m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: k}, node)
 		}
-		*node = yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: val, LineComment: comment}
+		tag := "!!str"
+		if k == "default_board" {
+			tag = "!!int"
+		}
+		*node = yaml.Node{Kind: yaml.ScalarNode, Tag: tag, Value: val, LineComment: comment}
 	}
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)

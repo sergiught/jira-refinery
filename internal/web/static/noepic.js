@@ -24,7 +24,7 @@ export async function loadNoEpic() {
     g = await api.get("/api/noepic");
   } catch (e) {
     if (my !== seq) return;
-    state.noEpic = { ...state.noEpic, loaded: true, error: e.message };
+    state.noEpic = { ...state.noEpic, loaded: true, error: e.message, loading: false, truncated: false };
     renderViewSwitch();
     if (state.view === "noepic") renderNoEpic();
     return;
@@ -37,7 +37,7 @@ export async function loadNoEpic() {
   if (my !== seq) return;
   const keys = new Set(rows.filter((r) => !isDraft(r)).map((r) => r.Issue.Key));
   for (const k of [...state.ticked]) if (!keys.has(k)) state.ticked.delete(k);
-  state.noEpic = { rows, loaded: true, error: "" };
+  state.noEpic = { rows, loaded: true, error: "", loading: !!g.loading, truncated: !!g.truncated };
   renderViewSwitch();
   if (state.view === "noepic") renderNoEpic();
 }
@@ -146,7 +146,7 @@ export function refreshList() {
   const list = el("div", { class: "col__list" });
   for (const r of rows) list.append(rowNode(r));
   ui.body.replaceChildren(list);
-  if (!rows.length) {
+  if (!rows.length && !state.noEpic.loading) {
     ui.body.append(state.neFilter.trim()
       ? empty("search", "No tickets match", "Nothing matches “" + state.neFilter.trim() + "”.")
       : state.noEpic.error
@@ -157,12 +157,12 @@ export function refreshList() {
   const n = state.ticked.size;
   ui.sel.textContent = n + " selected";
   const busy = ACTIVE.has(state.assess.epics[NOEPIC]?.state);
-  ui.check.disabled = n === 0 || busy;
+  ui.check.disabled = n === 0 || busy || noEpicPending();
   ui.count.textContent = String(state.noEpic.rows.filter((r) => !isDraft(r)).length);
   ui.add.disabled = n === 0;
   const projects = new Set(state.noEpic.rows.filter((r) => !isDraft(r) && state.ticked.has(r.Issue.Key)).map(ticketProject));
   const why = projects.size > 1 ? "All selected tickets must be in one project" : epicTypeId === "" ? "This project has no Epic issue type" : "";
-  ui.newEpic.disabled = n === 0 || !!why;
+  ui.newEpic.disabled = n === 0 || !!why || noEpicPending();
   if (why) ui.newEpic.title = why;
   else ui.newEpic.removeAttribute("title");
   ui.add.textContent = "";
@@ -192,6 +192,10 @@ async function newTicket() {
   }
   set({ draftSeed: { EpicKey: "", ProjectKey: projects[0] || "" }, ticketKey: null, draftId: "new" });
 }
+
+export const noEpicPending = () => !!(state.noEpic.loading && !state.noEpic.rows.length);
+// noEpicRequested reports whether a no-epic fetch has been started at least once.
+export const noEpicRequested = () => seq > 0;
 
 export function renderNoEpic() {
   renderSuggestions();
@@ -257,7 +261,8 @@ export function renderNoEpic() {
     renderSuggestions(); // keeps the "Suggest groups for N tickets" label current
   });
   sort.addEventListener("change", () => set({ neSort: sort.value }));
-  p.append(head, filterRow, tools, body);
+  const note = state.noEpic.loading ? "Loading tickets without an epic…" : state.noEpic.truncated ? "Showing the newest 500 tickets without an epic. Older ones are not listed." : "";
+  p.append(head, filterRow, ...(note ? [el("p", { class: "field__hint", text: note })] : []), tools, body);
   refreshList();
   ui.body.scrollTop = prevTop;
   if (epicTypeId === null) {

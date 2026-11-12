@@ -90,6 +90,12 @@ func (e *env) open(t *testing.T) {
 	if err := e.svc.OpenBoard(context.Background(), 1); err != nil {
 		t.Fatal(err)
 	}
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if pending, _ := e.svc.NoEpicStatus(); !pending {
+			return
+		}
+	}
+	t.Fatal("no-epic stage did not finish")
 }
 
 var noRedirect = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -678,9 +684,30 @@ func TestNoEpicRoute(t *testing.T) {
 	e := setup(t)
 	e.open(t)
 	resp, body := e.do(t, "GET", "/api/noepic", "")
-	var out struct{ Rows []json.RawMessage }
-	if resp.StatusCode != 200 || json.Unmarshal([]byte(body), &out) != nil || len(out.Rows) != 6 {
+	var out struct {
+		Rows      []json.RawMessage
+		Truncated bool
+		Loading   bool
+	}
+	if resp.StatusCode != 200 || json.Unmarshal([]byte(body), &out) != nil || len(out.Rows) != 6 || out.Truncated || out.Loading {
 		t.Fatalf("noepic: %d %s", resp.StatusCode, body)
+	}
+}
+
+func TestNoEpicRouteWhilePending(t *testing.T) {
+	e := setup(t)
+	e.fake.Mutate(func() { e.fake.NoEpicGate = make(chan struct{}) })
+	t.Cleanup(func() { e.fake.Mutate(func() { close(e.fake.NoEpicGate); e.fake.NoEpicGate = nil }) })
+	if err := e.svc.OpenBoard(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+	resp, body := e.do(t, "GET", "/api/noepic", "")
+	var out struct {
+		Rows    []json.RawMessage
+		Loading bool
+	}
+	if resp.StatusCode != 200 || json.Unmarshal([]byte(body), &out) != nil || len(out.Rows) != 0 || !out.Loading {
+		t.Fatalf("noepic while pending: %d %s", resp.StatusCode, body)
 	}
 }
 

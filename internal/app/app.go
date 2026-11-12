@@ -33,7 +33,8 @@ type JiraAPI interface {
 	Epics(ctx context.Context, projectKeys []string) ([]jira.Issue, error)
 	Children(ctx context.Context, epicKeys []string) ([]jira.Issue, error)
 	Issue(ctx context.Context, key string) (jira.IssueDetail, error)
-	NoEpic(ctx context.Context, projectKeys []string) ([]jira.Issue, error)
+	BoardFilter(ctx context.Context, boardID int) (int, error)
+	NoEpic(ctx context.Context, scope string, limit int) ([]jira.Issue, bool, error)
 	SetParent(ctx context.Context, key, parentKey string) error
 	CreateMeta(ctx context.Context, projectKey string) (jira.CreateMeta, error)
 	CreateIssue(ctx context.Context, f jira.IssueFields) (string, error)
@@ -53,6 +54,9 @@ type Service struct {
 	mu      sync.Mutex
 	c       cache
 	loading int // board loads in progress, guarded by mu
+
+	loadSeq      uint64             // bumped per stage-1 swap, guarded by mu
+	noEpicCancel context.CancelFunc // cancels the running stage 2, guarded by mu
 
 	runner ClaudeRunner // guarded by mu
 
@@ -160,42 +164,83 @@ func (s *Service) Loading() bool {
 	return s.loading > 0
 }
 
-// load fetches everything without holding the lock, then swaps the cache.
+// loadTimeout bounds each load stage (board, then no-epic tickets).
+var loadTimeout = 2 * time.Minute
+
+const noEpicTimeoutMsg = "timed out after 2m; the board is loaded without the no-epic list"
+
+var errNoEpicPending = fmt.Errorf("%w: tickets without an epic are still loading", ErrValidation)
+
+// loadProgress logs a stage transition and publishes load.progress.
+func (s *Service) loadProgress(boardID int, stage, state string, count int, t time.Time) {
+	ms := time.Since(t).Milliseconds()
+	log.Info("load stage", "board", boardID, "stage", stage, "state", state, "count", count, "ms", ms)
+	s.publish("load.progress", map[string]any{"boardId": boardID, "stage": stage, "state": state, "count": count, "ms": ms})
+}
+
+// stageErr turns a deadline error into a message naming the stage; other
+// errors go through wrap.
+func (s *Service) stageErr(ctx context.Context, stage string, boardID int, err error) error {
+	if ctx.Err() == context.DeadlineExceeded {
+		log.Error("board load timed out", "board", boardID, "stage", stage, "after", loadTimeout)
+		return fmt.Errorf("board load timed out during %s after %s", stage, loadTimeout)
+	}
+	return s.wrap(err)
+}
+
+// load fetches the board without holding the lock, swaps the cache, then
+// starts the no-epic stage in the background.
 func (s *Service) load(ctx context.Context, boardID int) error {
 	defer s.Busy()()
+	ctx, cancel := context.WithTimeout(ctx, loadTimeout)
+	defer cancel()
+	stage := "projects"
+	t := time.Now()
+	s.loadProgress(boardID, stage, "start", 0, t)
 	projects, err := s.jira.BoardProjects(ctx, boardID)
 	if err != nil {
-		return s.wrap(err)
+		return s.stageErr(ctx, stage, boardID, err)
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	type noEpicResult struct {
-		issues []jira.Issue
-		err    error
+	projectScope := ""
+	if len(projects) > 0 {
+		projectScope = fmt.Sprintf("project in (%s)", strings.Join(projects, ","))
 	}
-	noEpicCh := make(chan noEpicResult, 1)
-	go func() {
-		is, err := s.jira.NoEpic(ctx, projects)
-		noEpicCh <- noEpicResult{is, err}
-	}()
+	scope := projectScope
+	switch id, err := s.jira.BoardFilter(ctx, boardID); {
+	case errors.Is(err, jira.ErrUnauthorized) || (err != nil && ctx.Err() != nil):
+		return s.stageErr(ctx, stage, boardID, err)
+	case err != nil:
+		log.Warn("board filter unavailable, scoping by project", "board", boardID, "err", err)
+	default:
+		scope = fmt.Sprintf("filter = %d", id)
+	}
+	s.loadProgress(boardID, stage, "done", len(projects), t)
+
+	stage, t = "epics", time.Now()
+	s.loadProgress(boardID, stage, "start", 0, t)
 	epics, err := s.jira.Epics(ctx, projects)
 	if err != nil {
-		return s.wrap(err)
+		return s.stageErr(ctx, stage, boardID, err)
 	}
+	s.loadProgress(boardID, stage, "done", len(epics), t)
 	keys := make([]string, len(epics))
 	for i, e := range epics {
 		keys[i] = e.Key
 	}
+
+	stage, t = "children", time.Now()
+	s.loadProgress(boardID, stage, "start", len(epics), t)
 	var kids []jira.Issue
 	if len(keys) > 0 {
 		if kids, err = s.jira.Children(ctx, keys); err != nil {
-			return s.wrap(err)
+			return s.stageErr(ctx, stage, boardID, err)
 		}
 	}
+	s.loadProgress(boardID, stage, "done", len(kids), t)
 	var meta jira.CreateMeta
 	if len(projects) > 0 {
 		if meta, err = s.jira.CreateMeta(ctx, projects[0]); err != nil {
-			return s.wrap(err)
+			return s.stageErr(ctx, "children", boardID, err)
 		}
 	}
 	children := map[string][]jira.Issue{}
@@ -207,29 +252,119 @@ func (s *Service) load(ctx context.Context, boardID int) error {
 			children[k.ParentKey] = append(children[k.ParentKey], k)
 		}
 	}
+
+	stage, t = "timings", time.Now()
+	s.loadProgress(boardID, stage, "start", 0, t)
 	timings, err := s.loadTimings(ctx, children)
 	if err != nil {
-		return s.wrap(err)
+		return s.stageErr(ctx, stage, boardID, err)
 	}
-	ne := <-noEpicCh
-	if errors.Is(ne.err, jira.ErrUnauthorized) {
-		return s.wrap(ne.err)
+	s.loadProgress(boardID, stage, "done", len(timings), t)
+
+	noEpicCtx, noEpicCancel := context.WithTimeout(s.rootCtx, loadTimeout)
+	s.mu.Lock()
+	s.loadSeq++
+	seq := s.loadSeq
+	if s.noEpicCancel != nil {
+		s.noEpicCancel()
 	}
-	if ne.err != nil {
-		log.Warn("tickets with no epic unavailable", "err", ne.err)
-		ne.issues = nil
+	s.noEpicCancel = noEpicCancel
+	var prevNoEpic []jira.Issue
+	var prevTrunc bool
+	var prevRemoved, prevAdded map[string]bool
+	if s.c.boardID == boardID {
+		prevNoEpic, prevTrunc = s.c.noEpic, s.c.noEpicTruncated
+		// A still-pending stage 2 leaves markers for edits already applied to
+		// the retained list; the new stage 2 must honour them too.
+		prevRemoved, prevAdded = s.c.noEpicRemoved, s.c.noEpicAdded
+	}
+	if prevRemoved == nil {
+		prevRemoved = map[string]bool{}
+	}
+	if prevAdded == nil {
+		prevAdded = map[string]bool{}
+	}
+	s.c = cache{boardID: boardID, projects: projects, epics: epics, children: children, noEpic: prevNoEpic, noEpicTruncated: prevTrunc, noEpicPending: true, noEpicRemoved: prevRemoved, noEpicAdded: prevAdded, meta: meta, timings: timings, tickets: map[string]ticketEntry{}, loadSeq: seq}
+	s.mu.Unlock()
+	if !s.spawn(func() { s.loadNoEpic(noEpicCtx, boardID, seq, scope, projectScope) }) {
+		noEpicCancel()
+	}
+	return nil
+}
+
+// reconcileNoEpic applies to the fetched list is the changes made to the
+// retained list while the fetch ran: removed keys (attached or gone) are
+// dropped, and added keys (pushed) are prepended in cur's order.
+func reconcileNoEpic(is, cur []jira.Issue, removed, added map[string]bool) []jira.Issue {
+	have := make(map[string]bool, len(is))
+	for _, i := range is {
+		have[i.Key] = true
+	}
+	var out []jira.Issue
+	for _, i := range cur {
+		if added[i.Key] && !have[i.Key] {
+			out = append(out, i)
+		}
+	}
+	for _, i := range is {
+		if !removed[i.Key] {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+// loadNoEpic is stage 2: it fetches the no-epic tickets and stores them unless
+// a newer load replaced this one.
+func (s *Service) loadNoEpic(ctx context.Context, boardID int, seq uint64, scope, projectScope string) {
+	t := time.Now()
+	s.loadProgress(boardID, "noepic", "start", 0, t)
+	is, trunc, err := s.jira.NoEpic(ctx, scope, jira.NoEpicLimit)
+	var apiErr *jira.APIError
+	if errors.As(err, &apiErr) && apiErr.Status == 400 && scope != projectScope {
+		log.Warn("board filter unavailable, scoping by project", "board", boardID, "err", err)
+		is, trunc, err = s.jira.NoEpic(ctx, projectScope, jira.NoEpicLimit)
+	}
+	if ctx.Err() == context.Canceled {
+		return // superseded by a newer load, or the service closed
 	}
 	s.mu.Lock()
-	s.c = cache{boardID: boardID, projects: projects, epics: epics, children: children, noEpic: ne.issues, noEpicErr: ne.err, meta: meta, timings: timings, tickets: map[string]ticketEntry{}}
-	s.mu.Unlock()
-	return nil
+	defer s.mu.Unlock()
+	if s.c.loadSeq != seq {
+		return
+	}
+	switch {
+	case err == nil:
+		is = reconcileNoEpic(is, s.c.noEpic, s.c.noEpicRemoved, s.c.noEpicAdded)
+	case ctx.Err() == context.DeadlineExceeded:
+		log.Error("board load timed out", "board", boardID, "stage", "noepic", "after", loadTimeout)
+		is, trunc, err = nil, false, errors.New(noEpicTimeoutMsg)
+	default:
+		log.Warn("tickets with no epic unavailable", "err", err)
+		if errors.Is(err, jira.ErrUnauthorized) {
+			s.publish("jira.auth_error", nil)
+		}
+		is, trunc = nil, false
+	}
+	s.c.noEpic, s.c.noEpicTruncated, s.c.noEpicErr, s.c.noEpicPending = is, trunc, err, false
+	s.c.noEpicRemoved, s.c.noEpicAdded = nil, nil
+	s.loadProgress(boardID, "noepic", "done", len(is), t)
+	s.publish("noepic.changed", map[string]any{"boardId": boardID})
+}
+
+// NoEpicStatus reports whether the no-epic stage is still running and whether
+// its result was cut at the limit.
+func (s *Service) NoEpicStatus() (pending, truncated bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.c.noEpicPending, s.c.noEpicTruncated
 }
 
 // doneWindow is how long a finished child still gets its history fetched.
 const doneWindow = 90 * 24 * time.Hour
 
 // loadTimings derives timings for started children (done ones only when
-// recently updated). Only an auth failure is returned; anything else is logged
+// recently updated). Only an auth failure or a cancelled or expired ctx is returned; anything else is logged
 // and leaves the timings empty.
 func (s *Service) loadTimings(ctx context.Context, children map[string][]jira.Issue) (map[string]board.Timing, error) {
 	timings := map[string]board.Timing{}
@@ -248,7 +383,7 @@ func (s *Service) loadTimings(ctx context.Context, children map[string][]jira.Is
 	}
 	hist, err := s.jira.StatusHistory(ctx, eligible)
 	if err != nil {
-		if errors.Is(err, jira.ErrUnauthorized) {
+		if errors.Is(err, jira.ErrUnauthorized) || ctx.Err() != nil {
 			return nil, err
 		}
 		log.Warn("status history unavailable", "err", err)
@@ -429,21 +564,29 @@ func (s *Service) EpicRows(epicKey string) ([]board.Row, error) {
 // NoEpicRows lists no-epic drafts of the board's projects, then the cached
 // tickets that have no parent.
 func (s *Service) NoEpicRows() ([]board.Row, error) {
+	rows, _, _, err := s.NoEpicList()
+	return rows, err
+}
+
+// NoEpicList is NoEpicRows plus the pending and truncated flags, all read from
+// one snapshot of the cache.
+func (s *Service) NoEpicList() ([]board.Row, bool, bool, error) {
 	s.mu.Lock()
 	tickets := append([]jira.Issue(nil), s.c.noEpic...)
 	projects := append([]string(nil), s.c.projects...)
 	noEpicErr := s.c.noEpicErr
+	pending, truncated := s.c.noEpicPending, s.c.noEpicTruncated
 	s.mu.Unlock()
 	if noEpicErr != nil {
-		return nil, fmt.Errorf("tickets with no epic unavailable: %w", noEpicErr)
+		return nil, false, false, fmt.Errorf("tickets with no epic unavailable: %w", noEpicErr)
 	}
 	assess, err := s.store.Assessments(NoEpicKey)
 	if err != nil {
-		return nil, err
+		return nil, false, false, err
 	}
 	drafts, err := s.store.Drafts()
 	if err != nil {
-		return nil, err
+		return nil, false, false, err
 	}
 	rows := []board.Row{}
 	for _, d := range drafts {
@@ -459,7 +602,7 @@ func (s *Service) NoEpicRows() ([]board.Row, error) {
 	}
 	editKeys, err := s.store.EditKeys()
 	if err != nil {
-		return nil, err
+		return nil, false, false, err
 	}
 	for _, k := range tickets {
 		r := board.Row{Issue: k, Flags: board.LocalFlags(k)}
@@ -470,7 +613,7 @@ func (s *Service) NoEpicRows() ([]board.Row, error) {
 		}
 		rows = append(rows, r)
 	}
-	return rows, nil
+	return rows, pending, truncated, nil
 }
 
 // AttentionRow is a ticket needing attention plus the epic it belongs to.

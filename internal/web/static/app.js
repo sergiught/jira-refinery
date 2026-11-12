@@ -2,7 +2,7 @@ import { api, events } from "./api.js";
 import { state, set, subscribe, hooks, lsGet } from "./state.js";
 import { loadEpics, renderEpics } from "./epics.js";
 import { loadAttention, renderAttention } from "./attention.js";
-import { loadNoEpic, renderNoEpic, renderViewSwitch } from "./noepic.js";
+import { loadNoEpic, noEpicRequested, renderNoEpic, renderViewSwitch } from "./noepic.js";
 import { loadTickets, renderTickets, moveSelection } from "./tickets.js";
 import { renderDetail, onDetailEvent, resetStandup } from "./detail.js";
 import { initAssess, onAssessEvent, loadAssessStatus } from "./assess.js";
@@ -204,6 +204,19 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && Date.now() - lastRefresh > 5 * 60 * 1000) refreshNow();
 });
 
+// setLoaderText swaps the text after the spinner in the startup loader; no-op once it is gone.
+function setLoaderText(text) {
+  const m = $("loader-msg");
+  if (m) m.lastChild.textContent = text;
+}
+
+function stageText(d) {
+  if (d.stage === "epics") return "Loading epics…";
+  if (d.stage === "children") return "Loading tickets (" + d.count + " epics)…";
+  if (d.stage === "timings") return "Loading timings…";
+  return "";
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // waitForBoard holds the startup loader while the server is still fetching the board from JIRA,
@@ -254,6 +267,7 @@ async function main() {
         if (type === "draft.pushed") loadAttention().catch(() => {});
       }
       if (type === "edit.pushed" || (type === "assess.progress" && data.state === "done")) loadAttention().catch(() => {});
+      if (type === "load.progress" && data.state === "start" && stageText(data)) setLoaderText(stageText(data));
       if (type === "noepic.changed") {
         loadNoEpic().catch(() => {});
         loadAttention().catch(() => {});
@@ -270,6 +284,7 @@ async function main() {
       resetStandup();
       loadAssessStatus().catch(() => {});
       loadSuggestStatus().catch(() => {});
+      if (noEpicRequested()) loadNoEpic().catch(() => {}); // a noepic.changed lost while SSE was down must not strand the card
     },
   );
   await waitForBoard();

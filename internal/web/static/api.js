@@ -68,5 +68,5 @@ export function events(onEvent, onOpen) {
 const defaultTypes = [
   "board.loaded", "jira.auth_error", "assess.progress", "assessment.saved", "epic.summary", "epic.standup",
   "chat.event", "chat.error", "chat.done", "draft.created", "draft.updated", "draft.deleted",
-  "draft.pushed", "edit.proposed", "edit.discarded", "edit.pushed", "noepic.changed", "suggest.progress", "suggestions.saved",
+  "draft.pushed", "edit.proposed", "edit.discarded", "edit.pushed", "noepic.changed", "suggest.progress", "suggestions.saved", "load.progress",
 ];
