@@ -72,7 +72,7 @@ func TestPushDraftAssessesEpic(t *testing.T) {
 	fr := &fakeRunner{}
 	e := withRunner(t, fr)
 	assessAllCurrent(t, e, "PAY-3")
-	id, err := e.svc.CreateDraft(store.Draft{EpicKey: "PAY-3", Summary: "Fresh"})
+	id, err := e.svc.CreateDraft(store.Draft{EpicKey: "PAY-3", Summary: "Fresh", DescriptionMD: "Some detail."})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestPushIgnoresAssessBusy(t *testing.T) {
 	if err := e.svc.PushEdit(ctx, "PAY-12", PushOpts{}); err != nil {
 		t.Fatalf("push result affected by ErrBusy: %v", err)
 	}
-	id, _ := e.svc.CreateDraft(store.Draft{EpicKey: "PAY-3", Summary: "Fresh"})
+	id, _ := e.svc.CreateDraft(store.Draft{EpicKey: "PAY-3", Summary: "Fresh", DescriptionMD: "Some detail."})
 	if _, err := e.svc.PushDraft(ctx, id); err != nil {
 		t.Fatalf("push result affected by ErrBusy: %v", err)
 	}

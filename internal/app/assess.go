@@ -220,7 +220,7 @@ func (s *Service) AssessAll() error {
 			go func() {
 				defer func() { done <- struct{}{} }()
 				for j := range ch {
-					s.runEpic(j.ctx, r, j.key, false)
+					s.runEpic(j.ctx, r, j.key, true)
 				}
 			}()
 		}
@@ -319,16 +319,67 @@ func (s *Service) runEpic(ctx context.Context, r ClaudeRunner, epic string, only
 			return
 		}
 	}
+	before, beforeErr := s.store.Assessments(epic)
 	if !s.runRows(ctx, r, epic, todo) {
 		return
 	}
 	p := EpicProgress{Done: len(todo), Total: len(todo)}
+	if beforeErr == nil && !s.verdictsChanged(epic, todo, before) {
+		if sum, err := s.store.EpicSummary(epic); err == nil && sum != nil {
+			p.State = stateDone
+			s.setProgress(epic, p)
+			return
+		}
+	}
 	if err := s.summarize(ctx, r, epic); err != nil {
 		s.failRun(ctx, epic, p, err)
 		return
 	}
 	p.State = stateDone
 	s.setProgress(epic, p)
+}
+
+// verdictsChanged reports whether any todo row has a new verdict or missing
+// set compared with before. A read error counts as changed.
+func (s *Service) verdictsChanged(epic string, todo []board.Row, before map[string]store.Assessment) bool {
+	after, err := s.store.Assessments(epic)
+	if err != nil {
+		return true
+	}
+	for _, row := range todo {
+		k := row.Issue.Key
+		b, ok := before[k]
+		a, ok2 := after[k]
+		if !ok {
+			if ok2 {
+				return true
+			}
+			continue // dropped by Claude and still unassessed
+		}
+		if !ok2 {
+			continue
+		}
+		if a.Verdict != b.Verdict || !sameSet(a.Missing, b.Missing) {
+			return true
+		}
+	}
+	return false
+}
+
+func sameSet(a, b []string) bool {
+	m := map[string]int{}
+	for _, x := range a {
+		m[x]++
+	}
+	for _, x := range b {
+		m[x]--
+	}
+	for _, n := range m {
+		if n != 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // failRun records a failed or, if ctx is done, cancelled run.
@@ -453,6 +504,8 @@ func assessmentStale(a store.Assessment, is jira.Issue) bool {
 	return contentHash(is) != a.ContentHash
 }
 
+const noDescReason = "The ticket has no description."
+
 func rowDescMD(row board.Row) string {
 	md, _, err := descMD(row.Issue)
 	if err != nil {
@@ -464,23 +517,39 @@ func rowDescMD(row board.Row) string {
 func (s *Service) assessBatch(ctx context.Context, r ClaudeRunner, epic string, batch []board.Row) (int, error) {
 	var b strings.Builder
 	keys := map[string]jira.Issue{}
+	shortcut := 0
 	for _, row := range batch {
 		is := row.Issue
+		if md, _, err := descMD(is); err == nil && strings.TrimSpace(md) == "" {
+			if err := s.store.SaveAssessment(store.Assessment{
+				IssueKey: is.Key, EpicKey: epic, Verdict: "not_ready",
+				Reason: noDescReason, Missing: []string{"context", "acceptance_criteria", "clear_ask"},
+				AssessedAt: time.Now().UTC(), IssueUpdated: is.Updated, ContentHash: contentHash(is),
+			}); err != nil {
+				return shortcut, err
+			}
+			shortcut++
+			s.publish("assessment.saved", map[string]any{"issue_key": is.Key, "epic_key": epic})
+			continue
+		}
 		keys[is.Key] = is
 		fmt.Fprintf(&b, "### %s — %s\n%s/%s/%s\n\n%s\n\n", is.Key, is.Summary, is.Priority, is.Size, is.Status, rowDescMD(row))
+	}
+	if len(keys) == 0 {
+		return shortcut, nil
 	}
 	res, err := r.Run(ctx, claude.Request{
 		Mode: claude.ModeStructured, Prompt: b.String(),
 		AppendSystem: AssessSystemPrompt, JSONSchema: json.RawMessage(assessSchema), Effort: "low",
 	}, func(claude.Event) {})
 	if err != nil {
-		return 0, err
+		return shortcut, err
 	}
 	var out struct {
 		Items []assessItem `json:"items"`
 	}
 	if err := json.Unmarshal(res.Structured, &out); err != nil {
-		return 0, fmt.Errorf("parse assessment result: %w", err)
+		return shortcut, fmt.Errorf("parse assessment result: %w", err)
 	}
 	saved := map[string]bool{}
 	defer func() {
@@ -505,12 +574,12 @@ func (s *Service) assessBatch(ctx context.Context, r ClaudeRunner, epic string, 
 			Reason: it.Reason, Missing: it.Missing, AssessedAt: time.Now().UTC(), IssueUpdated: iss.Updated,
 			ContentHash: contentHash(iss),
 		}); err != nil {
-			return len(saved), err
+			return shortcut + len(saved), err
 		}
 		saved[it.Key] = true
 		s.publish("assessment.saved", map[string]any{"issue_key": it.Key, "epic_key": epic})
 	}
-	return len(saved), nil
+	return shortcut + len(saved), nil
 }
 
 func (s *Service) summarize(ctx context.Context, r ClaudeRunner, epic string) error {

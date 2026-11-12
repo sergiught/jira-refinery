@@ -74,7 +74,7 @@ export function initAssess() {
   hooks.assessAll = () => {
     const n = state.epics.filter((e) => e.Epic.Key !== "_orphans").length;
     if (!n) return;
-    if (window.confirm("Assess " + n + " epics? This runs Claude over every ticket in each epic and may take a while.")) post({});
+    if (window.confirm("Assess " + n + " epics? Only tickets that were never assessed or changed since are sent to Claude.")) post({});
   };
   hooks.cancelAssess = async () => {
     try {
