@@ -2,7 +2,7 @@ import { api, events } from "./api.js";
 import { state, set, subscribe, hooks, lsGet } from "./state.js";
 import { loadEpics, renderEpics } from "./epics.js";
 import { loadAttention, renderAttention } from "./attention.js";
-import { loadNoEpic, renderNoEpic, renderViewSwitch } from "./noepic.js";
+import { loadNoEpic, noEpicRequested, renderNoEpic, renderViewSwitch } from "./noepic.js";
 import { loadTickets, renderTickets, moveSelection } from "./tickets.js";
 import { renderDetail, onDetailEvent, resetStandup } from "./detail.js";
 import { initAssess, onAssessEvent, loadAssessStatus } from "./assess.js";
@@ -284,7 +284,7 @@ async function main() {
       resetStandup();
       loadAssessStatus().catch(() => {});
       loadSuggestStatus().catch(() => {});
-      if (state.noEpic.loading) loadNoEpic().catch(() => {});
+      if (noEpicRequested()) loadNoEpic().catch(() => {}); // a noepic.changed lost while SSE was down must not strand the card
     },
   );
   await waitForBoard();

@@ -194,6 +194,8 @@ async function newTicket() {
 }
 
 export const noEpicPending = () => !!(state.noEpic.loading && !state.noEpic.rows.length);
+// noEpicRequested reports whether a no-epic fetch has been started at least once.
+export const noEpicRequested = () => seq > 0;
 
 export function renderNoEpic() {
   renderSuggestions();
