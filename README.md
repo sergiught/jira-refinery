@@ -86,7 +86,9 @@ The config file is `$XDG_CONFIG_HOME/refinery/config.yaml`, or `~/.config/refine
 | `default_board` | `0` | Board id to open at start. `0` or omitted means none. |
 | `size_field` | `Story Points` | Story-size field: its display name or `customfield_NNNNN`. Required. |
 | `claude_bin` | `claude` | Path to the `claude` binary. |
-| `claude_model` | empty | Model passed to `claude`. Empty uses claude's default. |
+| `claude_model` | `sonnet` | Model passed to `claude`. Empty also means `sonnet`. |
+
+Refinery runs `claude` with `--setting-sources ""`, so your `~/.claude/settings.json` (its `env`, `apiKeyHelper`, hooks, permissions) and CLAUDE.md are not loaded. Sign in with `claude` OAuth, or set auth through real environment variables.
 
 ## Credentials
 

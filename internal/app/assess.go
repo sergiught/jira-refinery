@@ -2,9 +2,12 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -218,7 +221,7 @@ func (s *Service) AssessAll() error {
 			go func() {
 				defer func() { done <- struct{}{} }()
 				for j := range ch {
-					s.runEpic(j.ctx, r, j.key, false)
+					s.runEpic(j.ctx, r, j.key, true)
 				}
 			}()
 		}
@@ -311,22 +314,76 @@ func (s *Service) runEpic(ctx context.Context, r ClaudeRunner, epic string, only
 		}
 		todo = append(todo, row)
 	}
-	if onlyMissingOrStale && len(todo) == 0 {
-		if sum, err := s.store.EpicSummary(epic); err == nil && sum != nil {
-			s.setProgress(epic, EpicProgress{State: stateDone})
-			return
-		}
+	if onlyMissingOrStale && len(todo) == 0 && s.summaryCurrent(epic) {
+		s.setProgress(epic, EpicProgress{State: stateDone})
+		return
 	}
 	if !s.runRows(ctx, r, epic, todo) {
 		return
 	}
 	p := EpicProgress{Done: len(todo), Total: len(todo)}
+	if s.summaryCurrent(epic) {
+		p.State = stateDone
+		s.setProgress(epic, p)
+		return
+	}
 	if err := s.summarize(ctx, r, epic); err != nil {
 		s.failRun(ctx, epic, p, err)
 		return
 	}
 	p.State = stateDone
 	s.setProgress(epic, p)
+}
+
+// summaryCurrent reports whether a stored summary exists whose input
+// fingerprint matches the epic's current inputs. Legacy summaries (empty
+// fingerprint) and any read error count as not current.
+func (s *Service) summaryCurrent(epic string) bool {
+	sum, err := s.store.EpicSummary(epic)
+	if err != nil || sum == nil || sum.InputHash == "" {
+		return false
+	}
+	h, err := s.summaryInputHash(epic)
+	return err == nil && h == sum.InputHash
+}
+
+// summaryInputHash fingerprints everything the epic summary is written from.
+// Reasons are excluded on purpose: Claude rewords them on every run.
+func (s *Service) summaryInputHash(epic string) (string, error) {
+	_, h, err := s.summaryInputs(epic)
+	return h, err
+}
+
+// summaryInputs returns the non-draft rows the summary is built from and
+// their fingerprint.
+func (s *Service) summaryInputs(epic string) ([]board.Row, string, error) {
+	rows, err := s.EpicRows(epic)
+	if err != nil {
+		return nil, "", err
+	}
+	rows = nonDraft(rows)
+	var b strings.Builder
+	if e, ok := s.CachedIssue(epic); ok {
+		md, _, _ := descMD(e)
+		b.WriteString(e.Key + "\x00" + e.Summary + "\x00" + md)
+	} else {
+		b.WriteString(epic)
+	}
+	// Hash in key order so a rank-only reorder does not invalidate the summary.
+	sorted := append([]board.Row(nil), rows...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Issue.Key < sorted[j].Issue.Key })
+	for _, row := range sorted {
+		verdict, missing := "not assessed", ""
+		if a := row.Assessment; a != nil {
+			verdict = a.Verdict
+			m := append([]string(nil), a.Missing...)
+			sort.Strings(m)
+			missing = strings.Join(m, ",")
+		}
+		b.WriteString("\n" + row.Issue.Key + "\x00" + row.Issue.Summary + "\x00" + verdict + "\x00" + missing)
+	}
+	h := sha256.Sum256([]byte(b.String()))
+	return rows, hex.EncodeToString(h[:]), nil
 }
 
 // failRun records a failed or, if ctx is done, cancelled run.
@@ -426,11 +483,32 @@ func (s *Service) epicSelfRow(epic string) (board.Row, bool) {
 	if own, err := s.store.Assessments(epic); err == nil {
 		if a, ok := own[epic]; ok {
 			row.Assessment = &a
-			row.Stale = e.Updated.After(a.IssueUpdated)
+			row.Stale = assessmentStale(a, e)
 		}
 	}
 	return row, true
 }
+
+// contentHash fingerprints what Claude sees when assessing an issue.
+func contentHash(is jira.Issue) string {
+	md, unsupported, err := descMD(is)
+	if err != nil {
+		md = ""
+	}
+	h := sha256.Sum256([]byte(is.Summary + "\x00" + md + "\x00" + is.Priority + "\x00" + is.Size + "\x00" + strings.Join(unsupported, ",")))
+	return hex.EncodeToString(h[:])
+}
+
+// assessmentStale reports whether the issue changed since it was assessed.
+// Pre-hash assessments fall back to JIRA's updated time.
+func assessmentStale(a store.Assessment, is jira.Issue) bool {
+	if a.ContentHash == "" {
+		return is.Updated.After(a.IssueUpdated)
+	}
+	return contentHash(is) != a.ContentHash
+}
+
+const noDescReason = "The ticket has no description."
 
 func rowDescMD(row board.Row) string {
 	md, _, err := descMD(row.Issue)
@@ -442,24 +520,40 @@ func rowDescMD(row board.Row) string {
 
 func (s *Service) assessBatch(ctx context.Context, r ClaudeRunner, epic string, batch []board.Row) (int, error) {
 	var b strings.Builder
-	keys := map[string]time.Time{}
+	keys := map[string]jira.Issue{}
+	shortcut := 0
 	for _, row := range batch {
 		is := row.Issue
-		keys[is.Key] = is.Updated
+		if md, unsupported, err := descMD(is); err == nil && strings.TrimSpace(md) == "" && len(unsupported) == 0 {
+			if err := s.store.SaveAssessment(store.Assessment{
+				IssueKey: is.Key, EpicKey: epic, Verdict: "not_ready",
+				Reason: noDescReason, Missing: []string{"context", "acceptance_criteria", "clear_ask"},
+				AssessedAt: time.Now().UTC(), IssueUpdated: is.Updated, ContentHash: contentHash(is),
+			}); err != nil {
+				return shortcut, err
+			}
+			shortcut++
+			s.publish("assessment.saved", map[string]any{"issue_key": is.Key, "epic_key": epic})
+			continue
+		}
+		keys[is.Key] = is
 		fmt.Fprintf(&b, "### %s — %s\n%s/%s/%s\n\n%s\n\n", is.Key, is.Summary, is.Priority, is.Size, is.Status, rowDescMD(row))
+	}
+	if len(keys) == 0 {
+		return shortcut, nil
 	}
 	res, err := r.Run(ctx, claude.Request{
 		Mode: claude.ModeStructured, Prompt: b.String(),
-		AppendSystem: AssessSystemPrompt, JSONSchema: json.RawMessage(assessSchema),
+		AppendSystem: AssessSystemPrompt, JSONSchema: json.RawMessage(assessSchema), Effort: "low",
 	}, func(claude.Event) {})
 	if err != nil {
-		return 0, err
+		return shortcut, err
 	}
 	var out struct {
 		Items []assessItem `json:"items"`
 	}
 	if err := json.Unmarshal(res.Structured, &out); err != nil {
-		return 0, fmt.Errorf("parse assessment result: %w", err)
+		return shortcut, fmt.Errorf("parse assessment result: %w", err)
 	}
 	saved := map[string]bool{}
 	defer func() {
@@ -470,7 +564,7 @@ func (s *Service) assessBatch(ctx context.Context, r ClaudeRunner, epic string, 
 		}
 	}()
 	for _, it := range out.Items {
-		upd, ok := keys[it.Key]
+		iss, ok := keys[it.Key]
 		valid := ok && validVerdict(it.Verdict)
 		for _, m := range it.Missing {
 			valid = valid && validMissing(m)
@@ -481,22 +575,22 @@ func (s *Service) assessBatch(ctx context.Context, r ClaudeRunner, epic string, 
 		}
 		if err := s.store.SaveAssessment(store.Assessment{
 			IssueKey: it.Key, EpicKey: epic, Verdict: it.Verdict,
-			Reason: it.Reason, Missing: it.Missing, AssessedAt: time.Now().UTC(), IssueUpdated: upd,
+			Reason: it.Reason, Missing: it.Missing, AssessedAt: time.Now().UTC(), IssueUpdated: iss.Updated,
+			ContentHash: contentHash(iss),
 		}); err != nil {
-			return len(saved), err
+			return shortcut + len(saved), err
 		}
 		saved[it.Key] = true
 		s.publish("assessment.saved", map[string]any{"issue_key": it.Key, "epic_key": epic})
 	}
-	return len(saved), nil
+	return shortcut + len(saved), nil
 }
 
 func (s *Service) summarize(ctx context.Context, r ClaudeRunner, epic string) error {
-	rows, err := s.EpicRows(epic)
+	rows, inputHash, err := s.summaryInputs(epic)
 	if err != nil {
 		return err
 	}
-	rows = nonDraft(rows)
 	if len(rows) == 0 {
 		return nil
 	}
@@ -516,7 +610,7 @@ func (s *Service) summarize(ctx context.Context, r ClaudeRunner, epic string) er
 	}
 	res, err := r.Run(ctx, claude.Request{
 		Mode: claude.ModeStructured, Prompt: b.String(),
-		AppendSystem: SummarySystemPrompt, JSONSchema: json.RawMessage(summarySchema),
+		AppendSystem: SummarySystemPrompt, JSONSchema: json.RawMessage(summarySchema), Effort: "low",
 	}, func(claude.Event) {})
 	if err != nil {
 		return err
@@ -530,7 +624,7 @@ func (s *Service) summarize(ctx context.Context, r ClaudeRunner, epic string) er
 	if out.Summary == "" {
 		return errors.New("empty epic summary")
 	}
-	if err := s.store.SaveEpicSummary(store.EpicSummary{EpicKey: epic, Summary: out.Summary, CreatedAt: time.Now().UTC()}); err != nil {
+	if err := s.store.SaveEpicSummary(store.EpicSummary{EpicKey: epic, Summary: out.Summary, InputHash: inputHash, CreatedAt: time.Now().UTC()}); err != nil {
 		return err
 	}
 	s.publish("epic.summary", map[string]any{"epic_key": epic})

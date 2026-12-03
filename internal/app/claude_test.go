@@ -16,6 +16,7 @@ import (
 
 	"github.com/sergiught/jira-refinery/internal/claude"
 	"github.com/sergiught/jira-refinery/internal/folders"
+	"github.com/sergiught/jira-refinery/internal/jira"
 	"github.com/sergiught/jira-refinery/internal/jira/jiratest"
 	"github.com/sergiught/jira-refinery/internal/store"
 )
@@ -258,10 +259,23 @@ func addChildren(e *env, epic string, n int) {
 	})
 }
 
+// describeAll gives every seeded issue without a description one, so it
+// reaches Claude instead of the no-description shortcut.
+func describeAll(e *env) {
+	e.fake.Mutate(func() {
+		for _, is := range e.fake.Issues {
+			if len(is.Description) == 0 {
+				is.Description = json.RawMessage(`{"type":"doc","version":1,"content":[{"type":"paragraph","content":[{"type":"text","text":"Some detail."}]}]}`)
+			}
+		}
+	})
+}
+
 func TestAssessBatchesOf20(t *testing.T) {
 	fr := &fakeRunner{}
 	e := setup(t)
 	addChildren(e, "PAY-3", 41) // the epic itself + 3 open seeded + 41 = 45
+	describeAll(e)
 	e.open(t)
 	e.svc.SetRunner(fr)
 	defer e.svc.Close()
@@ -298,7 +312,8 @@ func TestAssessDropsInvalidItems(t *testing.T) {
 	_ = e.svc.AssessEpic("PAY-1", false)
 	waitState(t, e, "PAY-1", "done")
 	a, _ := e.st.Assessments("PAY-1")
-	if len(a) != 1 || a["PAY-4"].Verdict != "not_ready" || a["PAY-4"].EpicKey != "PAY-1" || len(a["PAY-4"].Missing) != 1 {
+	// PAY-1 (the epic) and PAY-8 have no description: judged without Claude.
+	if len(a) != 3 || a["PAY-1"].Reason != noDescReason || a["PAY-8"].Reason != noDescReason || a["PAY-4"].Verdict != "not_ready" || a["PAY-4"].EpicKey != "PAY-1" || len(a["PAY-4"].Missing) != 1 {
 		t.Fatalf("assessments = %+v", a)
 	}
 	if iss, _ := e.svc.CachedIssue("PAY-4"); !a["PAY-4"].IssueUpdated.Equal(iss.Updated) {
@@ -337,7 +352,8 @@ func TestAssessResumeOnlyMissingOrStale(t *testing.T) {
 		t.Fatalf("runs = %d", len(rs))
 	}
 	got := keyRE.FindAllStringSubmatch(rs[0].Prompt, -1)
-	if len(got) != 3 || got[0][1] != "PAY-1" || got[1][1] != rows[0].Issue.Key || got[2][1] != rows[3].Issue.Key {
+	// the epic itself and rows[3] (PAY-8) have no description and skip Claude
+	if len(got) != 1 || got[0][1] != rows[0].Issue.Key {
 		t.Fatalf("batch keys = %v", got)
 	}
 	for _, r := range rows { // summary covers all rows
@@ -365,6 +381,7 @@ func TestAssessCancelKeepsPartial(t *testing.T) {
 	}}
 	e := setup(t)
 	addChildren(e, "PAY-3", 41)
+	describeAll(e)
 	e.open(t)
 	e.svc.SetRunner(fr)
 	defer e.svc.Close()
@@ -488,7 +505,11 @@ func TestAssessEpicAlsoJudgesEpicItself(t *testing.T) {
 		b, _ := json.Marshal(map[string]any{"items": items})
 		return claude.Result{Structured: b}, nil
 	}}
-	e := withRunner(t, fr)
+	e := setup(t)
+	describeAll(e)
+	e.open(t)
+	e.svc.SetRunner(fr)
+	t.Cleanup(e.svc.Close)
 	if err := e.svc.AssessEpic("PAY-1", false); err != nil {
 		t.Fatal(err)
 	}
@@ -907,6 +928,7 @@ func TestAssessNoEpicBatches(t *testing.T) {
 	fr := &fakeRunner{}
 	e := setup(t)
 	addNoEpicIssues(e, 19) // 6 seeded open + 19 = 25
+	describeAll(e)
 	e.open(t)
 	e.svc.SetRunner(fr)
 	defer e.svc.Close()
@@ -1034,5 +1056,104 @@ func TestStandupRefusesWhileFinishedSideLoads(t *testing.T) {
 	waitEvent(t, ch, "epic.standup")
 	if n := len(fr.requests()); n != 1 {
 		t.Fatalf("runner called %d times after release", n)
+	}
+}
+
+func TestAssessUsesLowEffort(t *testing.T) {
+	fr := &fakeRunner{}
+	e := withRunner(t, fr)
+	if err := e.svc.AssessEpic("PAY-3", false); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, e, "PAY-3", "done")
+	var assess, summary bool
+	for _, r := range fr.requests() {
+		switch string(r.JSONSchema) {
+		case assessSchema:
+			assess = true
+			if r.Effort != "low" {
+				t.Errorf("assess effort = %q", r.Effort)
+			}
+		case summarySchema:
+			summary = true
+			if r.Effort != "low" {
+				t.Errorf("summary effort = %q", r.Effort)
+			}
+		}
+	}
+	if !assess || !summary {
+		t.Fatalf("assess=%v summary=%v", assess, summary)
+	}
+}
+
+func TestContentHashIgnoresStatusAndUpdated(t *testing.T) {
+	base := jira.Issue{Key: "A-1", Summary: "s", Priority: "High", Size: "M", Status: "To Do"}
+	h := contentHash(base)
+	moved := base
+	moved.Status = "Done"
+	moved.Updated = time.Now()
+	if contentHash(moved) != h {
+		t.Fatal("status/updated changed the hash")
+	}
+	for name, mod := range map[string]func(*jira.Issue){
+		"summary":  func(i *jira.Issue) { i.Summary = "t" },
+		"priority": func(i *jira.Issue) { i.Priority = "Low" },
+		"size":     func(i *jira.Issue) { i.Size = "L" },
+	} {
+		c := base
+		mod(&c)
+		if contentHash(c) == h {
+			t.Fatalf("%s change kept the hash", name)
+		}
+	}
+}
+
+func TestContentHashSeesUnsupportedOnlyDescription(t *testing.T) {
+	empty := jira.Issue{Key: "A-1", Summary: "s", DescriptionADF: json.RawMessage(`{"type":"doc","version":1,"content":[]}`)}
+	media := empty
+	media.DescriptionADF = json.RawMessage(`{"type":"doc","version":1,"content":[{"type":"mediaSingle","content":[{"type":"media","attrs":{"id":"x","type":"file"}}]}]}`)
+	if contentHash(empty) == contentHash(media) {
+		t.Fatal("image-only and empty descriptions hash the same")
+	}
+}
+
+func TestAssessmentStale(t *testing.T) {
+	now := time.Now()
+	is := jira.Issue{Key: "A-1", Summary: "s", Updated: now}
+	legacy := store.Assessment{IssueUpdated: now.Add(-time.Hour)}
+	if !assessmentStale(legacy, is) {
+		t.Fatal("empty hash must fall back to Updated")
+	}
+	if assessmentStale(store.Assessment{IssueUpdated: now}, is) {
+		t.Fatal("legacy fresh row reported stale")
+	}
+	a := store.Assessment{IssueUpdated: now.Add(-time.Hour), ContentHash: contentHash(is)}
+	if assessmentStale(a, is) {
+		t.Fatal("matching hash must not be stale despite newer Updated")
+	}
+	is.Summary = "changed"
+	if !assessmentStale(a, is) {
+		t.Fatal("changed content must be stale")
+	}
+}
+
+func TestEpicRowsStaleByContentHash(t *testing.T) {
+	e := withRunner(t, &fakeRunner{})
+	rows, _ := e.svc.EpicRows("PAY-1")
+	for i, r := range rows[:2] {
+		h := contentHash(r.Issue)
+		if i == 1 {
+			h = "different"
+		}
+		if err := e.st.SaveAssessment(store.Assessment{
+			IssueKey: r.Issue.Key, EpicKey: "PAY-1", Verdict: "ready",
+			AssessedAt: time.Now(), IssueUpdated: r.Issue.Updated.Add(-time.Hour), ContentHash: h,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, _ := e.svc.EpicRows("PAY-1")
+	if got[0].Stale || !got[1].Stale {
+		t.Fatalf("stale = %v %v", got[0].Stale, got[1].Stale)
 	}
 }

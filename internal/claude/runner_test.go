@@ -180,7 +180,7 @@ func TestArgsNeverDangerous(t *testing.T) {
 	} {
 		args := testRunner().Args(req)
 		for i, a := range args {
-			if i > 0 && (args[i-1] == "--append-system-prompt" || args[i-1] == "--resume") {
+			if i > 0 && (args[i-1] == "--append-system-prompt" || args[i-1] == "--system-prompt" || args[i-1] == "--resume") {
 				if a != hostile {
 					t.Errorf("%s: value altered: %q", name, a)
 				}
@@ -486,5 +486,46 @@ func TestRunTimeout(t *testing.T) {
 	}
 	if d := time.Since(start); d > 4*time.Second {
 		t.Errorf("took %v", d)
+	}
+}
+
+func hasPair(args []string, k, v string) bool {
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == k && args[i+1] == v {
+			return true
+		}
+	}
+	return false
+}
+
+func TestArgsStructuredReplacesSystemPrompt(t *testing.T) {
+	args := testRunner().Args(Request{Mode: ModeStructured, AppendSystem: "SYS"})
+	if !hasPair(args, "--system-prompt", "SYS") || slices.Contains(args, "--append-system-prompt") {
+		t.Errorf("args = %q", args)
+	}
+	chat := testRunner().Args(Request{Mode: ModeChat, AppendSystem: "SYS"})
+	if !hasPair(chat, "--append-system-prompt", "SYS") || slices.Contains(chat, "--system-prompt") {
+		t.Errorf("chat args = %q", chat)
+	}
+}
+
+func TestArgsSettingSourcesEmpty(t *testing.T) {
+	for _, m := range []Mode{ModeChat, ModeStructured} {
+		args := testRunner().Args(Request{Mode: m})
+		if !hasPair(args, "--setting-sources", "") {
+			t.Errorf("mode %d: missing --setting-sources \"\": %q", m, args)
+		}
+		if v, _ := argAfter(args, "--settings"); !strings.Contains(v, `"deny"`) {
+			t.Errorf("mode %d: --settings = %q", m, v)
+		}
+	}
+}
+
+func TestArgsEffort(t *testing.T) {
+	if !hasPair(testRunner().Args(Request{Mode: ModeStructured, Effort: "low"}), "--effort", "low") {
+		t.Error("missing --effort low")
+	}
+	if slices.Contains(testRunner().Args(Request{Mode: ModeStructured}), "--effort") {
+		t.Error("--effort without Effort")
 	}
 }

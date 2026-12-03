@@ -36,10 +36,12 @@ type Assessment struct {
 	IssueKey, EpicKey, Verdict, Reason string
 	Missing                            []string
 	AssessedAt, IssueUpdated           time.Time // IssueUpdated = JIRA updated at assessment time
+	ContentHash                        string    // hash of the content Claude saw; "" for pre-v3 rows
 }
 
 type EpicSummary struct {
 	EpicKey, Summary string
+	InputHash        string // fingerprint of what the summary was written from; "" pre-fingerprint
 	CreatedAt        time.Time
 }
 
@@ -127,13 +129,18 @@ CREATE TABLE suggestions (id INTEGER PRIMARY KEY AUTOINCREMENT, board_id INTEGER
 CREATE INDEX idx_suggestions_board ON suggestions(board_id);
 PRAGMA user_version = 2;`
 
-// migrate upgrades a v1 database (schema.sql tables) to v2 in one transaction.
+const schemaV3 = `
+ALTER TABLE assessments ADD COLUMN content_hash TEXT NOT NULL DEFAULT '';
+ALTER TABLE epic_summaries ADD COLUMN input_hash TEXT NOT NULL DEFAULT '';
+PRAGMA user_version = 3;`
+
+// migrate upgrades a database stepwise (v1 -> v2 -> v3) in one transaction.
 func migrate(db *sql.DB) error {
 	var v int
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
 		return err
 	}
-	if v >= 2 {
+	if v >= 3 {
 		return nil
 	}
 	tx, err := db.Begin()
@@ -141,7 +148,12 @@ func migrate(db *sql.DB) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.Exec(schemaV2); err != nil {
+	if v < 2 {
+		if _, err := tx.Exec(schemaV2); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(schemaV3); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -162,17 +174,18 @@ func (s *Store) SaveAssessment(a Assessment) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`INSERT INTO assessments(issue_key,epic_key,verdict,reason,missing,assessed_at,issue_updated)
-VALUES(?,?,?,?,?,?,?)
+	_, err = s.db.Exec(`INSERT INTO assessments(issue_key,epic_key,verdict,reason,missing,assessed_at,issue_updated,content_hash)
+VALUES(?,?,?,?,?,?,?,?)
 ON CONFLICT(issue_key) DO UPDATE SET epic_key=excluded.epic_key, verdict=excluded.verdict,
- reason=excluded.reason, missing=excluded.missing, assessed_at=excluded.assessed_at, issue_updated=excluded.issue_updated`,
-		a.IssueKey, a.EpicKey, a.Verdict, a.Reason, string(mj), ts(a.AssessedAt), ts(a.IssueUpdated))
+ reason=excluded.reason, missing=excluded.missing, assessed_at=excluded.assessed_at, issue_updated=excluded.issue_updated,
+ content_hash=excluded.content_hash`,
+		a.IssueKey, a.EpicKey, a.Verdict, a.Reason, string(mj), ts(a.AssessedAt), ts(a.IssueUpdated), a.ContentHash)
 	return err
 }
 
 // Assessments returns the assessments for an epic, keyed by issue key.
 func (s *Store) Assessments(epicKey string) (map[string]Assessment, error) {
-	rows, err := s.db.Query(`SELECT issue_key,epic_key,verdict,reason,missing,assessed_at,issue_updated
+	rows, err := s.db.Query(`SELECT issue_key,epic_key,verdict,reason,missing,assessed_at,issue_updated,content_hash
 FROM assessments WHERE epic_key=?`, epicKey)
 	if err != nil {
 		return nil, err
@@ -182,7 +195,7 @@ FROM assessments WHERE epic_key=?`, epicKey)
 	for rows.Next() {
 		var a Assessment
 		var mj, at, iu string
-		if err := rows.Scan(&a.IssueKey, &a.EpicKey, &a.Verdict, &a.Reason, &mj, &at, &iu); err != nil {
+		if err := rows.Scan(&a.IssueKey, &a.EpicKey, &a.Verdict, &a.Reason, &mj, &at, &iu, &a.ContentHash); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(mj), &a.Missing); err != nil {
@@ -203,9 +216,9 @@ FROM assessments WHERE epic_key=?`, epicKey)
 }
 
 func (s *Store) SaveEpicSummary(e EpicSummary) error {
-	_, err := s.db.Exec(`INSERT INTO epic_summaries(epic_key,summary,created_at) VALUES(?,?,?)
-ON CONFLICT(epic_key) DO UPDATE SET summary=excluded.summary, created_at=excluded.created_at`,
-		e.EpicKey, e.Summary, ts(e.CreatedAt))
+	_, err := s.db.Exec(`INSERT INTO epic_summaries(epic_key,summary,created_at,input_hash) VALUES(?,?,?,?)
+ON CONFLICT(epic_key) DO UPDATE SET summary=excluded.summary, created_at=excluded.created_at, input_hash=excluded.input_hash`,
+		e.EpicKey, e.Summary, ts(e.CreatedAt), e.InputHash)
 	return err
 }
 
@@ -213,8 +226,8 @@ ON CONFLICT(epic_key) DO UPDATE SET summary=excluded.summary, created_at=exclude
 func (s *Store) EpicSummary(epicKey string) (*EpicSummary, error) {
 	var e EpicSummary
 	var c string
-	err := s.db.QueryRow(`SELECT epic_key,summary,created_at FROM epic_summaries WHERE epic_key=?`, epicKey).
-		Scan(&e.EpicKey, &e.Summary, &c)
+	err := s.db.QueryRow(`SELECT epic_key,summary,created_at,input_hash FROM epic_summaries WHERE epic_key=?`, epicKey).
+		Scan(&e.EpicKey, &e.Summary, &c, &e.InputHash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

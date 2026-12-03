@@ -417,7 +417,7 @@ func TestMigrateV1Database(t *testing.T) {
 			t.Fatalf("%+v", d)
 		}
 		var v int
-		if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != 2 {
+		if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != 3 {
 			t.Fatalf("version %d %v", v, err)
 		}
 		_ = s.Close()
@@ -520,5 +520,54 @@ func TestEditKeys(t *testing.T) {
 	keys, err = s.EditKeys()
 	if err != nil || len(keys) != 2 || !keys["A-1"] || !keys["A-2"] {
 		t.Fatalf("%v %v", keys, err)
+	}
+}
+
+func TestMigrateV3AddsContentHash(t *testing.T) {
+	for _, from := range []int{1, 2} {
+		path := filepath.Join(t.TempDir(), "state.db")
+		db, err := sql.Open("sqlite", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(schemaV1); err != nil {
+			t.Fatal(err)
+		}
+		if from == 2 {
+			if _, err := db.Exec(schemaV2); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := db.Exec(`INSERT INTO assessments(issue_key,epic_key,verdict,reason,missing,assessed_at,issue_updated) VALUES('A-1','E','ready','r','[]',?,?)`, ts(time.Now()), ts(time.Now())); err != nil {
+			t.Fatal(err)
+		}
+		_ = db.Close()
+
+		s, err := Open(path)
+		if err != nil {
+			t.Fatalf("from v%d: %v", from, err)
+		}
+		var v int
+		if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != 3 {
+			t.Fatalf("from v%d: version %d %v", from, v, err)
+		}
+		got, err := s.Assessments("E")
+		if err != nil || got["A-1"].ContentHash != "" {
+			t.Fatalf("from v%d: %v %+v", from, err, got)
+		}
+		if err := s.SaveAssessment(Assessment{IssueKey: "A-1", EpicKey: "E", Verdict: "ready", AssessedAt: time.Now(), IssueUpdated: time.Now(), ContentHash: "abc"}); err != nil {
+			t.Fatal(err)
+		}
+		got, err = s.Assessments("E")
+		if err != nil || got["A-1"].ContentHash != "abc" {
+			t.Fatalf("from v%d: %v %+v", from, err, got)
+		}
+		if err := s.SaveEpicSummary(EpicSummary{EpicKey: "E", Summary: "x", CreatedAt: time.Now(), InputHash: "h1"}); err != nil {
+			t.Fatal(err)
+		}
+		if es, err := s.EpicSummary("E"); err != nil || es == nil || es.InputHash != "h1" {
+			t.Fatalf("from v%d: input hash %v %+v", from, err, es)
+		}
+		_ = s.Close()
 	}
 }
