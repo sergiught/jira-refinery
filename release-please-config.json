@@ -4,7 +4,7 @@
   "pull-request-title-pattern": "release: v${version}",
   "packages": {
     ".": {
-      "initial-version": "0.1.0",
+      "initial-version": "0.159.0",
       "include-component-in-tag": false,
       "changelog-path": "CHANGELOG.md",
       "changelog-type": "default",
